@@ -77,6 +77,15 @@ def _relative_path(value) -> bool:
             and all(part not in {"", ".", ".."} for part in value.split("/")))
 
 
+def _report_source(value) -> bool:
+    """Validate provenance only; never open archive members on the client."""
+    if isinstance(value, str) and value.startswith("archive:"):
+        archive, separator, member = value[len("archive:"):].partition("!/")
+        return (bool(separator) and _relative_path(archive) and archive.endswith(".zip")
+                and _relative_path(member) and "!" not in archive + member)
+    return _relative_path(value)
+
+
 def _validate_response(data, *, top_k: int, query_path: str) -> list[str]:
     if (not isinstance(data, dict) or data.get("similarity") != "cosine"
             or data.get("same_patient_excluded") is not True or data.get("identical_image_excluded") is not True
@@ -92,7 +101,7 @@ def _validate_response(data, *, top_k: int, query_path: str) -> list[str]:
                 or any(not isinstance(row.get(field), str) or not row[field].strip()
                        for field in ("evidence_id", "study_id", "image_id"))
                 or not isinstance(row.get("report"), str)
-                or not _relative_path(row.get("report_path"))
+                or not _report_source(row.get("report_path"))
                 or not _number(row.get("score"), minimum=-1, maximum=1)):
             raise ValueError("Invalid search result")
         reference = _image_path(row.get("image_path"))

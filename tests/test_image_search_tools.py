@@ -268,3 +268,30 @@ def test_runner_saves_retrieved_report_and_accepts_source_citation(dummy, tmp_pa
     assert any(message.get("tool_call_id") == "retrieve" and "SYNTHETIC REPORT" in message["content"]
                for message in history)
     assert KEY not in json.dumps(history)
+
+
+@pytest.mark.parametrize("source", [
+    "reports/p11/p11000001/s050000002.txt",
+    "archive:mimic-cxr-reports.zip!/files/p11/p11000001/s050000002.txt",
+])
+def test_report_provenance_preserved_without_opening_files(dummy, monkeypatch, source):
+    dummy["payload"]["results"][0]["report_path"] = source
+    monkeypatch.setattr(Path, "open", lambda *args, **kwargs: pytest.fail("Opened report provenance"))
+    result = search.image_search(QUERY)
+    assert json.loads(result.text)["results"][0]["report_path"] == source
+    assert result.evidence_ids == ["mimic-train:050000002"]
+
+
+@pytest.mark.parametrize("source", [
+    "archive:/reports.zip!/files/report.txt", "archive:../reports.zip!/files/report.txt",
+    "archive:reports.zip!/../report.txt", "archive:reports.zip!//report.txt",
+    "archive:reports.zip!/files/./report.txt", "archive:reports.zip!/files\\report.txt",
+    "archive:reports.zip!/files/report.txt\x00", "archive:reports.zip!/http:report.txt",
+    "archive:reports.zip", "archive:reports.tar!/files/report.txt",
+    "archive:reports.zip!/", "archive:reports.zip!/nested.zip!/report.txt",
+])
+def test_invalid_archive_provenance_releases_no_evidence(dummy, source):
+    dummy["payload"]["results"][0]["report_path"] = source
+    result = search.image_search(QUERY)
+    assert json.loads(result.text)["error"] == "invalid_response"
+    assert result.evidence_ids == []
