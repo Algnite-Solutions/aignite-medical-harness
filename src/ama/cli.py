@@ -63,6 +63,12 @@ def _eval_run(run_dir: Path, scorer_override=None):
 
 
 def main(argv=None):
+    # Regression preflight must not load .env, instantiate models or run tools.
+    import sys
+    arguments = sys.argv[1:] if argv is None else argv
+    if arguments and arguments[0] == 'regression':
+        from .regression.cli import main as regression_main
+        return regression_main(arguments[1:])
     _load_dotenv()
     parser = argparse.ArgumentParser(prog="ama", description="One Agent, dataset runs and exploratory chat")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -83,6 +89,7 @@ def main(argv=None):
     evaluate = sub.add_parser("eval", help="separate scoring; reads references only here")
     evaluate.add_argument("run_dir", type=Path)
     evaluate.add_argument("--scorer")
+    sub.add_parser("regression", help="offline list / check / prepare (see ama regression --help)")
     from .importers import register_importers
     importer = sub.add_parser("import")
     register_importers(importer.add_subparsers(dest="import_kind", required=True))

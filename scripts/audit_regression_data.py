@@ -8,8 +8,10 @@ import json
 from pathlib import Path
 
 from ama.data import load_dataset, validate_dataset
-from scripts.pathvqa import prepare
-from scripts.verify_mimic_cxr_snapshot import verify_snapshot, LOCK_PATH
+from ama.regression.snapshots import prepare_pathvqa as prepare
+from ama.regression.snapshots import verify_snapshot
+
+LOCK_PATH = Path(__file__).resolve().parents[1] / 'datasets/mimic_cxr/findings100-v1.lock.json'
 
 KNOWN = {'mimic-cdm', 'mimic-cxr', 'pathvqa', 'rocov2', 'symptom2disease'}
 

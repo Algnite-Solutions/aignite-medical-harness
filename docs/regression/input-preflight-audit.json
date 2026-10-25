@@ -1,0 +1,191 @@
+{
+  "schema": "ama-regression-input-audit-v1",
+  "date": "2026-10-25",
+  "storage_mode": "nas_readonly_reference",
+  "acceptance": "not_run",
+  "remote_readiness": "not_checked",
+  "preparation": [
+    {
+      "schema": "ama-regression-prepare-report-v1",
+      "stage": "offline_preparation",
+      "acceptance": "not_run",
+      "benchmark": "mimic-cxr",
+      "suite": "sample",
+      "storage_mode": "nas_readonly_reference",
+      "status": "prepared",
+      "episodes": 100,
+      "turns": 100,
+      "images": 164,
+      "unique_images": 164
+    },
+    {
+      "schema": "ama-regression-prepare-report-v1",
+      "stage": "offline_preparation",
+      "acceptance": "not_run",
+      "benchmark": "pathvqa",
+      "suite": "sample",
+      "storage_mode": "nas_readonly_reference",
+      "status": "prepared",
+      "episodes": 100,
+      "turns": 100,
+      "images": 100,
+      "unique_images": 87
+    },
+    {
+      "schema": "ama-regression-prepare-report-v1",
+      "stage": "offline_preparation",
+      "acceptance": "not_run",
+      "benchmark": "pathvqa",
+      "suite": "full",
+      "storage_mode": "nas_readonly_reference",
+      "status": "prepared",
+      "episodes": 6719,
+      "turns": 6719,
+      "images": 6719,
+      "unique_images": 858
+    },
+    {
+      "schema": "ama-regression-prepare-report-v1",
+      "stage": "offline_preparation",
+      "acceptance": "not_run",
+      "benchmark": "mimic-cxr",
+      "suite": "full",
+      "storage_mode": "nas_readonly_reference",
+      "status": "prepared",
+      "episodes": 2138,
+      "turns": 2138,
+      "images": 3506,
+      "unique_images": 3506
+    }
+  ],
+  "preflight": [
+    {
+      "schema": "ama-regression-report-v1",
+      "stage": "input_preflight",
+      "suite": "sample",
+      "acceptance": "not_run",
+      "remote_readiness": "not_checked",
+      "storage_mode": "nas_readonly_reference",
+      "benchmarks": [
+        {
+          "benchmark": "mimic-cdm",
+          "status": "blocked",
+          "category": "scope_not_configured"
+        },
+        {
+          "benchmark": "mimic-cxr",
+          "status": "blocked",
+          "category": "model_not_configured",
+          "input_status": "verified",
+          "evaluation_status": "not_checked",
+          "episodes": 100,
+          "turns": 100,
+          "images": 164,
+          "unique_images": 164,
+          "model_status": "not_configured",
+          "budget_status": "not_configured",
+          "tool_data_status": "not_applicable",
+          "issues": [
+            "model_not_configured",
+            "budget_not_configured"
+          ]
+        },
+        {
+          "benchmark": "pathvqa",
+          "status": "blocked",
+          "category": "model_not_configured",
+          "input_status": "verified",
+          "evaluation_status": "not_checked",
+          "episodes": 100,
+          "turns": 100,
+          "images": 100,
+          "unique_images": 87,
+          "model_status": "not_configured",
+          "budget_status": "not_configured",
+          "tool_data_status": "not_applicable",
+          "issues": [
+            "model_not_configured",
+            "budget_not_configured"
+          ]
+        },
+        {
+          "benchmark": "rocov2",
+          "status": "disabled"
+        },
+        {
+          "benchmark": "symptom2disease",
+          "status": "disabled"
+        }
+      ],
+      "summary": {
+        "ready": 0,
+        "blocked": 3,
+        "disabled": 2
+      }
+    },
+    {
+      "schema": "ama-regression-report-v1",
+      "stage": "input_preflight",
+      "suite": "full",
+      "acceptance": "not_run",
+      "remote_readiness": "not_checked",
+      "storage_mode": "nas_readonly_reference",
+      "benchmarks": [
+        {
+          "benchmark": "mimic-cdm",
+          "status": "blocked",
+          "category": "scope_not_configured"
+        },
+        {
+          "benchmark": "mimic-cxr",
+          "status": "blocked",
+          "category": "model_not_configured",
+          "input_status": "verified",
+          "evaluation_status": "not_checked",
+          "episodes": 2138,
+          "turns": 2138,
+          "images": 3506,
+          "unique_images": 3506,
+          "model_status": "not_configured",
+          "budget_status": "not_configured",
+          "tool_data_status": "not_applicable",
+          "issues": [
+            "model_not_configured",
+            "budget_not_configured"
+          ]
+        },
+        {
+          "benchmark": "pathvqa",
+          "status": "blocked",
+          "category": "model_not_configured",
+          "input_status": "verified",
+          "evaluation_status": "not_checked",
+          "episodes": 6719,
+          "turns": 6719,
+          "images": 6719,
+          "unique_images": 858,
+          "model_status": "not_configured",
+          "budget_status": "not_configured",
+          "tool_data_status": "not_applicable",
+          "issues": [
+            "model_not_configured",
+            "budget_not_configured"
+          ]
+        },
+        {
+          "benchmark": "rocov2",
+          "status": "disabled"
+        },
+        {
+          "benchmark": "symptom2disease",
+          "status": "disabled"
+        }
+      ],
+      "summary": {
+        "ready": 0,
+        "blocked": 3,
+        "disabled": 2
+      }
+    }
+  ]
+}

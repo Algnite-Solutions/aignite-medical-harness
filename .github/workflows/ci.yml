@@ -33,4 +33,6 @@ jobs:
       - name: Run deterministic tests
         run: python -m pytest -q
       - name: Check installed CLI
-        run: ama --help
+        run: |
+          ama --help
+          ama regression list
