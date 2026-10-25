@@ -80,7 +80,8 @@ NAS始终只读；四个scope仅在忽略的local_data中保存约4 MiB小型met
 | PathVQA sample pr100 | 100题 verified | 100 / 87 |
 | PathVQA full 完整test | 6719题 verified | 6719 / 858 |
 
-以上只表示输入身份通过。实际站点模型和预算仍为null，整体check保留blocked / 退出2；不为完成预检填入未经测量的容量参数。
+以上只表示输入身份通过。该次审计的基础站点模型和预算为null，整体check保留blocked / 退出2；不为完成预检填入未经测量的容量参数。
+随后确认MedAI DeepSeek与DGX Qwen3.6基座均运行全部启用任务，已另建两份私有模型站点配置；所需能力尚未验证、预算仍未设置，继续阻塞。配置和600条sample矩阵见[双模型站点配置](config-and-input-preflight.zh-CN.md#双模型站点配置)。历史聚合报告不改写为新模型验收记录。
 MIMIC-CDM原open100仍未找到，sample / full配置保持阻塞；ROCOv2、Symptom2Disease禁用且不访问数据。
 报告固定storage_mode=nas_readonly_reference、stage=input_preflight、acceptance=not_run、remote_readiness=not_checked，不代表服务或模型验收。
 

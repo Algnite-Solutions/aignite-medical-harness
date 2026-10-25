@@ -69,8 +69,9 @@ class ModelConfig(Strict):
     base_url: str = Field(min_length=1)
     model: str = Field(min_length=1)
     api_key_env: str = Field(pattern=r'^[A-Za-z_][A-Za-z0-9_]*$')
-    vision: bool
-    tools: bool
+    # Null records an unverified capability; it must never satisfy a requirement.
+    vision: bool | None
+    tools: bool | None
     identity: str | None = None
     temperature: float = 0.0
     max_tokens: int | None = Field(default=None, gt=0)

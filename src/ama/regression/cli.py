@@ -79,8 +79,13 @@ def check(site, *, suite='sample', names=None, base=Path('.')):
             issues = []
             if scope.model is None:
                 issues.append('model_not_configured')
-            elif (REGISTRY[name].vision and not scope.model.vision) or (REGISTRY[name].tools and not scope.model.tools):
-                issues.append('model_capability_missing')
+            else:
+                required = [getattr(scope.model, capability) for capability in ('vision', 'tools')
+                            if getattr(REGISTRY[name], capability)]
+                if False in required:
+                    issues.append('model_capability_missing')
+                elif None in required:
+                    issues.append('model_capability_unverified')
             if scope.budget is None:
                 issues.append('budget_not_configured')
             if REGISTRY[name].tools and (scope.tool_data is None or scope.tool_data.status != 'prepared'):

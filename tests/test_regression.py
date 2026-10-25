@@ -66,6 +66,29 @@ def row(config, suite='sample'):
     return result['benchmarks'][0]
 
 
+@pytest.mark.parametrize('capability', ['vision', 'tools'])
+@pytest.mark.parametrize('value,category', [(None, 'model_capability_unverified'),
+                                           (False, 'model_capability_missing'),
+                                           (True, None)])
+def test_unverified_model_capability_cannot_satisfy_requirement(bundle, monkeypatch, capability, value, category):
+    from dataclasses import replace
+    _, _, config = bundle
+    monkeypatch.setitem(REGISTRY, 'rocov2', replace(REGISTRY['rocov2'],
+                       vision=capability == 'vision', tools=capability == 'tools'))
+    model = config['benchmarks']['rocov2']['sample']['model']
+    model.update(vision=None, tools=None)
+    model[capability] = value
+    result = row(config)
+    capability_issues = [issue for issue in result.get('issues', []) if issue.startswith('model_capability_')]
+    assert capability_issues == ([category] if category else [])
+    if category:
+        assert result['status'] == 'blocked'
+    if capability == 'vision' and value is True:
+        assert result['status'] == 'ready'  # Unneeded tools capability remains unknown.
+    options = Site.model_validate(config).benchmarks['rocov2'].sample.model.request_config()
+    assert 'vision' not in options and 'tools' not in options
+
+
 def rewrite_lock(out, config, mutate):
     path = out / 'inputs/input-lock.json'
     lock = read_json(path)

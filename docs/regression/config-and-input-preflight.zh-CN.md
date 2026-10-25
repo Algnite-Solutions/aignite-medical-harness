@@ -66,6 +66,7 @@ ama regression prepare --help
 check 只做评分锁目录的词法布局检查，不解析、遍历、stat 或打开该评分目录，也不校验 scoring lock 的内容。本地评分锁目录或NAS评分资源不可访问也不影响输入预检，报告始终明确 `evaluation_status=not_checked`。
 
 模型能力为站点声明，按任务需求静态检查；不发请求证明服务真的支持图像 / 工具。
+`vision` / `tools` 可显式为null，表示尚未验证；所需能力为null时阻塞并报告`model_capability_unverified`，为false时报告`model_capability_missing`。不需要的能力未验证不会阻塞该任务。
 模型请求参数可无损转换为现有 `ama.Model` 配置，支持 `temperature`、`max_tokens`、JSON `chat_template_kwargs` 和 `tool_call_parser=antangel`，不会引入第二套推理逻辑。
 密钥仅接受 `api_key_env` 变量名，不接受明文 key；端点 URL 禁止用户信息、query 和 fragment。模型只提供别名时允许预检通过，但报告明确 `alias_only` 复现限制。
 
@@ -75,6 +76,23 @@ check 只做评分锁目录的词法布局检查，不解析、遍历、stat 或
 
 需要工具的任务必须声明 `tool_data`：`source_version`、`transform_version`、`data_sha256` / `database_sha256` / `index_sha256` 与 `status=unprepared|prepared`。
 prepared 至少提供一种身份，可通过 `resource_root` 描述 NAS 工具源资源根。该描述不等于远端就绪；阶段3才定义服务协议与实际就绪检查。check 不读取工具数据库、病例文件或索引。
+
+### 双模型站点配置
+
+本站确定MedAI `deepseek-v4-flash`与Spark `qwen3.6`基座均运行全部三个启用任务。当前schema每个scope只绑定一个model，因此使用两份私有site文件；相同任务的inputs、evaluation、tool_data与版本完全一致，只替换model并分别设置预算。不存在自动fallback或按模型跳过视觉任务。
+
+- `local_data/regression-step2/site.medai-deepseek-v4-flash.json`：MedAI端点及请求ID复用根目录ama.json已有的`deepseek-v4-flash`，密钥变量为`MEDAI_API_KEY`。
+- `local_data/regression-step2/site.dgx-qwen36.json`：私有Spark地址，请求ID为`qwen3.6`，密钥变量为`DGX_API_KEY`；当前服务清单查询不要求认证，但现有ama.Model仍要求环境变量非空。无认证部署可由操作者设置非敏感占位值；启用认证后使用实际token，不硬编码在配置中。
+- 同目录`models.json`为标准ama模型配置，保存两个模型的请求参数，供后续标准run使用；它不声明回归范围或模型能力。
+
+这三份本地文件不提交，也不是全局默认值。所选模型能力暂为`vision: null, tools: null`、不可变identity为null，budget仍为null；CDM scope仍为null。未提供的能力 / 数据 / 容量证据继续阻塞，不能将用户选定模型误记为服务验收通过。
+
+```sh
+ama regression check --config local_data/regression-step2/site.medai-deepseek-v4-flash.json
+ama regression check --config local_data/regression-step2/site.dgx-qwen36.json
+```
+
+两个check仍为离线预检，不读取key、不调用模型。阶段5才实现双模型运行编排；sample总量为600个episode，各模型结果独立，模型变化时不与另一个模型的记录直接判定回归。
 
 ## 显式离线 prepare
 
