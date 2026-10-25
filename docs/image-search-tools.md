@@ -1,130 +1,145 @@
 # MedHEB similar-image retrieval
 
-The optional tool file `src/ama/image_search_tools.py` registers one function:
-
-```python
-image_search(image_path, top_k=5)
-```
-
-The service encodes a server-prepared MIMIC-CXR JPEG with `google/medsiglip-448`
-(1152-dimensional, L2-normalized image embeddings) and retrieves similar training
-images from Qdrant. Reports are paired content, not whole-report embeddings. AMA
-only calls the retrieval API; no encoder or database client is installed locally.
+Load `src/ama/image_search_tools.py` with AMA's `--tools` option. The DGX service
+encodes query images with `google/medsiglip-448` (1152-dimensional, L2-normalized
+vectors), searches similar training images in Qdrant, and returns their paired
+original reports. Reports are stored text, not text embeddings. AMA needs only
+the HTTP client; it does not install the encoder or connect to Qdrant.
 
 ## Connection and credentials
 
-Set these in the environment or ignored local `.env`:
+Configure these environment variables:
 
-- `MEDHEB_SEARCH_URL`: default `http://127.0.0.1:8766` when AMA shares the service host/network.
-- `MEDHEB_SEARCH_KEY`: API key supplied securely by the service maintainer.
-- `MEDHEB_SEARCH_KEY_FILE`: optional protected UTF-8 file containing the key. A nonempty
-  environment key takes precedence. Do not commit the file or its contents.
+- `MEDHEB_SEARCH_URL`: default `http://127.0.0.1:8766` on the service host.
+- `MEDHEB_SEARCH_KEY`: securely supplied API key; or use `MEDHEB_SEARCH_KEY_FILE`,
+  a protected UTF-8 file. A nonempty environment key takes precedence.
+- `MEDHEB_QUERY_LOOKUP`: required for dataset-bound tools; path to a trusted JSON
+  mapping of exact image SHA256 hashes to prepared server paths.
 
-When running on a separate machine, an authorized user can create a tunnel in a
-separate terminal and leave it running:
+Credentials and dataset-specific mappings belong in ignored local storage, not Git.
+The CLI reads exported environment variables; the examples do not assume automatic
+`.env` loading. For AMA on a separate machine, keep this tunnel running:
 
 ```bash
 ssh -N -L 18766:127.0.0.1:8766 aignitelab@10.214.105.106
 ```
 
-Then set `MEDHEB_SEARCH_URL=http://127.0.0.1:18766`. The DGX service listens on its
-loopback address, so `http://10.214.105.106:8766` is not the client endpoint. In a
-container, localhost refers to that container; on the same Docker network the
-service may be reachable as `http://api:8766`.
+Use `MEDHEB_SEARCH_URL=http://127.0.0.1:18766`. The service listens only on DGX
+loopback, so its LAN address with port 8766 is not a client endpoint. Inside a
+container, localhost means that container; configure its network separately.
+On the service's Docker network the API may be available at `http://api:8766`.
 
-An optional manual startup check is:
+`GET /health` requires no key. It checks API readiness and Qdrant availability,
+returning the live `gallery_size`; it does not read NAS query images or assess
+retrieval quality. The tool does not call health before every search.
 
 ```bash
 curl --noproxy '*' http://127.0.0.1:18766/health
 ```
 
-`GET /health` needs no key. Its `status`, `device`, `collection`, and startup
-`gallery_size` indicate startup readiness; it does not probe NAS/database health
-on each call or test retrieval quality. The tool does not automatically call it
-before every search.
+## Dataset-bound queries
 
-## Inputs and loading
+AMA calls `make_tools(dataset_dir, episode_id)` for each episode. For a single-turn
+image episode the registered function is:
 
-`image_path` must be an actual path obtained from the server's prepared manifest:
+```python
+image_search(image_id, top_k=5)
+```
+
+The model chooses an image evidence ID from the current episode's enum. The factory
+reads `episodes.jsonl` and only that episode's `type: image` files, computes their
+SHA256 hashes, and resolves prepared paths through `MEDHEB_QUERY_LOOKUP`. It never
+reads targets or private provenance. It rejects paths escaping the dataset,
+including symlinks, and refuses multi-turn episodes because the factory has no
+observation-release state. No images are uploaded.
+
+The trusted lookup has this shape (values below are placeholders):
 
 ```text
-files/pXX/pPATIENT_ID/sSTUDY_ID/DICOM_ID.jpg
+{"<64 lowercase hexadecimal SHA256 characters>": "files/pXX/pPATIENT_ID/sSTUDY_ID/IMAGE_ID.jpg"}
 ```
 
-This is a format placeholder, not a real case. The server resolves the path under
-`/mnt/nas/data/incoming/MedEmbed/prepared/chest-20261018-160202/MIMIC-CXR-JPG-2.1.0-medheb`
-and validates existence/permission against its prepared data. The client accepts
-1-512 characters and checks the relative JPEG layout. It does not read the image,
-upload bytes, accept image URLs/Base64, or map AMA-local artifact filenames to
-server paths. Provide the authorized query's actual server path in the observation
-or user input; loading the tool alone does not create this mapping.
-
-`top_k` must be an integer from 1 to 10; the default is 5. Booleans, strings, and
-floats are rejected. Only these two fields go into `POST /search/image`, with
-`Content-Type: application/json`, `Content-Length`, and `X-API-Key` headers.
-
-For a processed MIMIC-CXR dataset, replace these placeholders with actual paths,
-episode ID, and a configured model supporting tools/images:
+Obtain it from the service maintainer. The current DGX copy is
+`/home/aignitelab/projects/cwb/medembed/vector-service/catalog/query_lookup.json`.
+For authorized access, copy it into ignored local storage:
 
 ```bash
-ama chat /path/to/processed/mimic_cxr --episode STUDY_ID --model MODEL --tools src/ama/image_search_tools.py
+mkdir -p local_data/medheb
+scp aignitelab@10.214.105.106:/home/aignitelab/projects/cwb/medembed/vector-service/catalog/query_lookup.json local_data/medheb/query_lookup.json
+export MEDHEB_QUERY_LOOKUP="$PWD/local_data/medheb/query_lookup.json"
+export MEDHEB_SEARCH_URL='http://127.0.0.1:18766'
+# Set MEDHEB_SEARCH_KEY_FILE to the protected key file supplied separately.
 ```
 
-No flag means no tools. This module works with the existing Agent and does not
-change its image input, history, scoring, or model configuration.
-
-## Outputs and interpretation
-
-The JSON tool result preserves `results`, `similarity`, `elapsed_seconds`, `model`,
-`collection`, `same_patient_excluded`, `identical_image_excluded`, and the free-text
-`scope`. Each match preserves its string study/image IDs, original report and
-newlines, image/report server paths, train split, evidence ID, and cosine score.
-
-- There may be 0 to `top_k` matches; fewer candidates are not padded.
-- Multiple images may share `mimic-train:<study_id>`. Image-level results remain
-  separate, while `ToolResult.evidence_ids` releases each citeable ID once.
-- Remote image/report paths are provenance, not downloadable URLs or local file
-  attachments. `ToolResult.images` is empty.
-- Cosine similarity is not diagnostic confidence. Similar reports are external
-  reference cases, not the query's ground truth or verified findings.
-- The service requires train-only results and excludes the query patient and
-  SHA256-identical images. The client validates the returned flags, train split,
-  patient IDs in paths, identity consistency, score bounds/order, and result count
-  before releasing evidence. It cannot independently recompute SHA256 exclusions
-  without the server's image contents/hashes.
-- Inspect `collection` and `scope`. The supplied service contract describes a
-  32-patient demonstration gallery; a separately building batch collection is not
-  automatically selected. No gallery size or collection name is hardcoded here.
-
-Reports become ordinary tool text in the Agent's saved conversation. Use the
-project's restricted storage arrangements for credentialed MIMIC data and runs.
-Credentials are never included in tool definitions, results, or client errors.
-
-## Failure behavior and dummy tests
-
-Each request has a 180-second client timeout. Proxy environment variables are
-ignored, and redirects are not followed so the key is not forwarded to another
-endpoint. There are no automatic retries. The client imposes an 8 MiB response cap.
-
-HTTP status is checked before JSON parsing. Known statuses map to the documented
-`invalid_request_or_image` (400), `unauthorized` (401), `not_found` (404), and
-`retrieval_failed` (503) errors, retaining `http_status`. Other statuses use
-`http_error`; error bodies may be HTML and are not echoed into the conversation.
-Connection failures/timeouts return `transport_error`; malformed or inconsistent
-successful responses return `invalid_response`. Oversized responses return
-`response_too_large`. Missing/bad client settings return `client_configuration`.
-Invalid tool arguments use the existing Agent tool-error handling. Errors release
-no evidence IDs.
+Run from the repository root, replacing dataset, episode and model placeholders:
 
 ```bash
-python -m pytest -q tests/test_image_search_tools.py tests/test_agent.py
+ama chat /path/to/processed/dataset --episode EPISODE_ID --model MODEL --tools src/ama/image_search_tools.py
 ```
 
-The tests start a dummy HTTP server on an ephemeral loopback port, use synthetic
-paths/reports and a fake credential, and drive the tool through a deterministic
-FakeModel. They check request framing/authentication, proxy bypass, zero/short
-results, duplicate study citations, train/patient exclusions, malformed payloads,
-HTTP errors including HTML and redirects, timeout handling, key-file loading, and
-the Agent call/result round trip. No DGX, SSH session, Qdrant connection, real
-credential, model-provider call, or clinical image is required. They establish
-client protocol behavior, not real-service connectivity or retrieval quality.
+Before running a model, inspect bindings locally using `make_tools` and the same
+lookup. For each image enum, the bound handler returns `query_not_prepared` without
+an HTTP request if its hash is absent; other mapped views/episodes remain usable.
+An invalid/missing lookup, missing/unsafe local image, or unsupported episode fails
+at tool loading with `ValueError`. Fix that preparation before starting a run.
+Changing image bytes, such as resizing/recompression, invalidates an exact hash
+mapping. A valid lookup entry still needs a readable prepared image on the server.
+Preparing additional query images does not require rebuilding reference embeddings.
+
+For manual use without dataset/episode context, `make_tools(None, None)` retains
+the original `image_search(image_path, top_k=5)` tool. `image_path` must be an actual
+server-prepared JPEG path, not an AMA-local artifact, URL or Base64. The HTTP
+function `image_search(image_path, top_k=5)` also remains available to Python callers.
+
+In both modes `top_k` is an integer from 1 to 10, default 5. The HTTP request stays
+`POST /search/image` with only `image_path` and `top_k`, plus `X-API-Key`. Registering
+the tool makes it available; the model decides whether to call it.
+
+## Results and current service scope
+
+Results preserve original report text/newlines, image/report provenance, string
+study/image IDs, train split, cosine score and evidence ID. The complete JSON,
+including runtime dataset, collection, gallery size and scope fields, becomes tool
+text. Unique `mimic-train:<study_id>` IDs are registered for citations. Multiple
+images from one study remain separate results. There may be 0 to `top_k` matches.
+
+Report provenance accepts relative paths and
+`archive:mimic-cxr-reports.zip!/files/...txt`. The client validates the archive and
+member paths but never opens them. Reports are already inline; provenance is not
+a URL or local attachment. `ToolResult.images` remains empty.
+
+The current DGX API queries the growing MIMIC train collection
+`mimic_train_medsiglip448_9cea28a_cpu_bf16_expanded_v1`. It is no longer limited to
+the original 32-case demo. Other dataset collections are not automatically searched;
+there is currently no dataset selector. Read runtime `collection`, `gallery_size`
+and `scope`; freeze the gallery version for controlled evaluation.
+
+Train-only, same-patient and identical-image exclusions are required. The client
+checks flags, patient IDs, result identity, score range/order and result count.
+Identical-image filtering is enforced by the server and cannot be recomputed from
+this response alone. Cosine scores are not diagnostic confidence. Other patients'
+reports are references, not ground truth for the query patient. Tool text and
+citations are saved in AMA conversations under the project's data access rules.
+
+## Errors and validation
+
+Each request has a 180-second client timeout, no automatic retry, an 8 MiB response
+cap, proxy bypass and no redirect following. A timeout does not cancel server work.
+HTTP errors map to `invalid_request_or_image` (400), `unauthorized` (401),
+`not_found` (404), `retrieval_failed` (503), or `http_error` for other statuses.
+Other errors include `transport_error`, `invalid_response`, `response_too_large`,
+`client_configuration` and the local `query_not_prepared`. Errors release no
+citations. Invalid arguments use AMA's existing tool-error handling. Keys and
+HTTP error bodies are not included in results.
+
+```bash
+python -m pytest -q tests/test_image_search_tools.py tests/test_agent.py tests/test_cli.py
+```
+
+Tests use a dummy HTTP service and FakeModel, synthetic images/reports and a fake
+credential. They cover archive provenance, episode binding/isolation, exact hashes,
+unmapped views, unsafe paths, configuration, protocol validation, failures and a
+runner → tool → HTTP → report/citation round trip. They establish local behavior,
+not live DGX connectivity, clinical retrieval quality or downstream improvement.
+For a live check, configure the tunnel/key/lookup, choose a mapped single-turn case,
+and verify its tool result and citations in saved AMA history before a batch run.
