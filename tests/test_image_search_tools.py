@@ -1,5 +1,6 @@
 """Dummy HTTP service + FakeModel only; no DGX, real keys, images or patient data."""
 import copy
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -253,20 +254,40 @@ def test_agent_handles_unknown_arguments_and_server_failure(dummy):
     assert '"http_status": 503' in agent.history[4]["content"]
 
 
-def test_runner_saves_retrieved_report_and_accepts_source_citation(dummy, tmp_path):
-    from ama.runner import execute
-    from test_cli import dataset, messages, rows
+@pytest.fixture
+def bound_dataset(tmp_path, monkeypatch):
+    from PIL import Image
+    from test_data import write_dataset
 
-    model = FakeModel(calls(call("image_search", json.dumps({"image_path": QUERY}), id="retrieve")),
-                      decision(answer={"findings": "Synthetic prediction"}, citations=["mimic-train:050000002"]),
-                      decision("t2"))
-    run = execute(dataset(tmp_path), model, tools_path=Path("src/ama/image_search_tools.py"),
-                  runs_root=tmp_path / "runs")
+    root = tmp_path / "data"
+    (root / "artifacts").mkdir(parents=True)
+    image = root / "artifacts/frontal.png"
+    Image.new("RGB", (2, 2), "white").save(image)
+    episode = {"id": "ep", "turns": [{"id": "t1", "evidence": [
+        {"id": "frontal", "type": "image", "file": "artifacts/frontal.png"},
+    ]}]}
+    write_dataset(root, [episode])
+    (root / "instructions.txt").write_text("Describe the observed image.")
+    lookup = tmp_path / "query_lookup.json"
+    lookup.write_text(json.dumps({hashlib.sha256(image.read_bytes()).hexdigest(): QUERY}))
+    monkeypatch.setenv("MEDHEB_QUERY_LOOKUP", str(lookup))
+    return root, episode, lookup
+
+
+def test_runner_saves_retrieved_report_and_accepts_source_citation(dummy, bound_dataset, tmp_path):
+    from ama.runner import execute
+    from test_cli import messages, rows
+
+    root, _, _ = bound_dataset
+    model = FakeModel(calls(call("image_search", json.dumps({"image_id": "frontal"}), id="retrieve")),
+                      decision(answer={"findings": "Synthetic prediction"}, citations=["mimic-train:050000002"]))
+    run = execute(root, model, tools_path=Path("src/ama/image_search_tools.py"), runs_root=tmp_path / "runs")
     assert rows(run)[0]["termination"] == "completed"
     assert rows(run)[0]["decision"]["citations"] == ["mimic-train:050000002"]
     history = messages(run)
     assert any(message.get("tool_call_id") == "retrieve" and "SYNTHETIC REPORT" in message["content"]
                for message in history)
+    assert json.loads(dummy["requests"][0]["body"])["image_path"] == QUERY
     assert KEY not in json.dumps(history)
 
 
@@ -295,3 +316,88 @@ def test_invalid_archive_provenance_releases_no_evidence(dummy, source):
     result = search.image_search(QUERY)
     assert json.loads(result.text)["error"] == "invalid_response"
     assert result.evidence_ids == []
+
+
+
+def test_episode_binding_reads_only_current_images_and_no_answers(dummy, bound_dataset, monkeypatch):
+    root, episode, _ = bound_dataset
+    other = {"id": "other", "turns": [{"id": "t1", "evidence": [
+        {"id": "hidden", "type": "image", "file": "artifacts/missing.png"}]}]}
+    (root / "episodes.jsonl").write_text(json.dumps(other) + "\n" + json.dumps(episode) + "\n")
+    original = Path.open
+    allowed = {"episodes.jsonl", "frontal.png", "query_lookup.json"}
+    def guarded(path, *args, **kwargs):
+        assert path.name in allowed, f"Unexpected read: {path.name}"
+        return original(path, *args, **kwargs)
+    monkeypatch.setattr(Path, "open", guarded)
+    tool, = search.make_tools(root, "ep")
+    assert tool.parameters["properties"]["image_id"]["enum"] == ["frontal"]
+    assert QUERY not in json.dumps(tool.definition())
+    assert "error" not in json.loads(tool.invoke('{"image_id":"frontal","top_k":2}').text)
+    assert json.loads(dummy["requests"][0]["body"]) == {"image_path": QUERY, "top_k": 2}
+    with pytest.raises(ValueError, match="image_id"):
+        tool.invoke('{"image_id":"hidden"}')
+    with pytest.raises(TypeError):
+        tool.invoke(json.dumps({"image_path": QUERY}))
+    assert len(dummy["requests"]) == 1
+
+
+def test_unmapped_image_fails_locally_but_other_views_work(dummy, bound_dataset):
+    root, episode, _ = bound_dataset
+    (root / "artifacts/lateral.png").write_bytes(b"different image bytes")
+    episode["turns"][0]["evidence"].append({"id": "lateral", "type": "image", "file": "artifacts/lateral.png"})
+    (root / "episodes.jsonl").write_text(json.dumps(episode))
+    tool, = search.make_tools(root, "ep")
+    result = tool.invoke('{"image_id":"lateral"}')
+    assert json.loads(result.text)["error"] == "query_not_prepared"
+    assert not result.evidence_ids and not dummy["requests"]
+    assert "error" not in json.loads(tool.invoke('{"image_id":"frontal"}').text)
+
+
+@pytest.mark.parametrize("change", ["bytes", "missing", "traversal", "symlink", "duplicate", "multiturn"])
+def test_binding_rejects_wrong_bytes_unsafe_paths_and_future_turns(dummy, bound_dataset, tmp_path, change):
+    root, episode, _ = bound_dataset
+    evidence = episode["turns"][0]["evidence"][0]
+    if change == "bytes":
+        (root / evidence["file"]).write_bytes(b"changed image")
+    elif change == "missing":
+        evidence["file"] = "artifacts/absent.png"
+    elif change == "traversal":
+        evidence["file"] = "../outside.png"
+    elif change == "symlink":
+        outside = tmp_path / "outside.png"
+        outside.write_bytes(b"outside")
+        (root / "artifacts/link.png").symlink_to(outside)
+        evidence["file"] = "artifacts/link.png"
+    elif change == "duplicate":
+        episode["turns"][0]["evidence"].append(dict(evidence))
+    else:
+        episode["turns"].append({"id": "future", "evidence": []})
+    (root / "episodes.jsonl").write_text(json.dumps(episode))
+    if change == "bytes":
+        tool, = search.make_tools(root, "ep")
+        assert json.loads(tool.invoke('{"image_id":"frontal"}').text)["error"] == "query_not_prepared"
+    else:
+        with pytest.raises(ValueError):
+            search.make_tools(root, "ep")
+    assert not dummy["requests"]
+
+
+@pytest.mark.parametrize("value", [[], {"not-a-hash": QUERY}, {"0" * 64: "../image.jpg"}])
+def test_invalid_lookup_is_rejected(bound_dataset, value):
+    root, _, lookup = bound_dataset
+    lookup.write_text(json.dumps(value))
+    with pytest.raises(ValueError, match="Invalid MEDHEB_QUERY_LOOKUP"):
+        search.make_tools(root, "ep")
+
+
+def test_binding_configuration_and_missing_episode(bound_dataset, monkeypatch):
+    root, _, _ = bound_dataset
+    with pytest.raises(ValueError, match="single-turn"):
+        search.make_tools(root, "absent")
+    with pytest.raises(ValueError, match="both"):
+        search.make_tools(root, None)
+    monkeypatch.delenv("MEDHEB_QUERY_LOOKUP")
+    with pytest.raises(ValueError, match="Set MEDHEB_QUERY_LOOKUP"):
+        search.make_tools(root, "ep")
+    assert search.make_tools(None, None) is search.TOOLS

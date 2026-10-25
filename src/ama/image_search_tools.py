@@ -1,10 +1,12 @@
 """MedHEB similar-image retrieval: --tools src/ama/image_search_tools.py.
 
-Only the retrieval API is contacted. Paths refer to server-prepared JPEGs;
-the client does not read/upload images or connect to Qdrant.
+Only the retrieval API is contacted. Paths refer to server-prepared JPEGs.
+Episode binding reads local observation images to resolve their SHA256;
+images are never uploaded and the client does not connect to Qdrant.
 """
 from __future__ import annotations
 
+import hashlib
 from http.client import HTTPException
 import json
 import math
@@ -180,3 +182,82 @@ TOOLS = [Tool(
     }, "required": ["image_path"], "additionalProperties": False},
     handler=image_search,
 )]
+
+
+def make_tools(dataset_dir: Path | None, episode_id: str | None) -> list[Tool]:
+    """Bind single-turn observation IDs to prepared paths by exact image bytes.
+
+    Only episodes.jsonl and that episode's images are read; targets and private
+    provenance are never used. Multi-turn release state is not available here.
+    Calls for unmapped images fail locally, allowing other episodes/views to run.
+    """
+    if dataset_dir is None and episode_id is None:
+        return TOOLS  # Explicit server paths remain available for manual use.
+    if dataset_dir is None or episode_id is None:
+        raise ValueError("Supply both dataset_dir and episode_id for image search")
+    root = Path(dataset_dir).resolve()
+    episode = None
+    with (root / "episodes.jsonl").open(encoding="utf-8") as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            candidate = json.loads(line)
+            if candidate.get("id") == episode_id:
+                episode = candidate
+                break
+    if episode is None or len(episode.get("turns", [])) != 1:
+        raise ValueError("Image search binding requires an existing single-turn episode")
+    lookup_file = os.environ.get("MEDHEB_QUERY_LOOKUP")
+    if not lookup_file:
+        raise ValueError("Set MEDHEB_QUERY_LOOKUP to the prepared SHA256-to-server-path JSON")
+    try:
+        lookup = json.loads(Path(lookup_file).expanduser().read_text(encoding="utf-8"))
+        if not isinstance(lookup, dict):
+            raise ValueError
+        for digest, server_path in lookup.items():
+            if re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+                raise ValueError
+            _image_path(server_path)
+    except (OSError, UnicodeError, ValueError, TypeError):
+        raise ValueError("Invalid MEDHEB_QUERY_LOOKUP; expected SHA256-to-server-path JSON") from None
+
+    bound: dict[str, str | None] = {}
+    for evidence in episode["turns"][0].get("evidence", []):
+        if evidence.get("type") != "image":
+            continue
+        image_id, file = evidence.get("id"), evidence.get("file")
+        if not isinstance(image_id, str) or not image_id.strip() or image_id in bound:
+            raise ValueError("Observation image IDs must be nonempty and unique")
+        if not _relative_path(file):
+            raise ValueError("Unsafe observation image path")
+        path = (root / file).resolve()
+        if not path.is_relative_to(root) or not path.is_file():
+            raise ValueError("Observation image must be a file within the dataset")
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        bound[image_id] = lookup.get(digest)
+    if not bound:
+        raise ValueError("No image observations in this episode")
+
+    def search_observation(image_id: str, top_k: int = 5) -> ToolResult:
+        if not isinstance(image_id, str) or image_id not in bound:
+            raise ValueError("image_id must refer to this episode observation")
+        if type(top_k) is not int or not 1 <= top_k <= 10:
+            raise ValueError("top_k must be an integer between 1 and 10 (not a boolean)")
+        server_path = bound[image_id]
+        if server_path is None:
+            return _error("query_not_prepared", message="This observation image has no prepared server mapping")
+        return image_search(server_path, top_k)
+
+    return [Tool(
+        name="image_search",
+        description=("Retrieve similar training chest images and their paired original reports for an observed "
+                     "image in this episode. Choose its image_id; the tool resolves the prepared server path. "
+                     "References are other patients, not verified findings for this patient. Cosine scores are "
+                     "not diagnostic confidence. Cite returned evidence IDs. An unprepared query returns an error."),
+        parameters={"type": "object", "properties": {
+            "image_id": {"type": "string", "enum": sorted(bound)},
+            "top_k": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5},
+        }, "required": ["image_id"], "additionalProperties": False},
+        handler=search_observation,
+    )]
