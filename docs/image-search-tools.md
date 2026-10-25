@@ -143,3 +143,21 @@ runner → tool → HTTP → report/citation round trip. They establish local be
 not live DGX connectivity, clinical retrieval quality or downstream improvement.
 For a live check, configure the tunnel/key/lookup, choose a mapped single-turn case,
 and verify its tool result and citations in saved AMA history before a batch run.
+
+### Opt-in live service probe
+
+After configuring the tunnel, key and lookup, choose an existing **single-turn**
+episode whose image hashes are all mapped. Run from the repository root:
+
+```bash
+export MEDHEB_LIVE_DATASET='/path/to/processed/dataset'
+export MEDHEB_LIVE_EPISODE='ACTUAL_EPISODE_ID'
+RUN_MEDHEB_LIVE_TESTS=1 python -m pytest -q -s tests/test_image_search_live.py
+```
+
+This sends one real `top_k=2` search for the first image evidence ID in that episode.
+A FakeModel drives AMA's actual Agent/tool loop: it checks that nonempty reports
+reach the next model context and reference IDs become citeable. It prints only a
+summary, without report text or patient identifiers. It does not call an LLM
+provider or measure clinical quality. The test is skipped by default; enabling it
+uses the configured service and consumes query-encoding resources.
