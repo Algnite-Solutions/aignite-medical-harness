@@ -176,7 +176,8 @@ def prepare_bundle(*, source: Path, out: Path, benchmark: str, suite: str,
                      'database_sha256': None, 'index_sha256': None,
                      'resource_root': str(source.resolve()) if tool_hashes else None,
                      'status': 'prepared' if tool_hashes else 'unprepared'}
-        write_json(tools / 'tool-data.json', {**tool_data, 'files': tool_hashes})
+        write_json(tools / 'tool-data.json', {**tool_data, 'files': tool_hashes,
+                   'input_lock_sha256': input_sha, 'source_lock_sha256': source_sha})
         binding = {'version': version, 'scorer': REGISTRY[benchmark].scorer,
                    'inputs': {'directory': str(inputs.resolve()), 'lock_sha256': input_sha,
                               'artifact_root': str(artifact_root.resolve()) if artifact_root else None},

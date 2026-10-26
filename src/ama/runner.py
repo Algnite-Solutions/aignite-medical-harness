@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import mimetypes
 from pathlib import Path
+from contextlib import nullcontext
 
 from .agent import Agent, CallLimitExceeded
 from .data import Decision, load_dataset, resolve_dataset_dir, validate_visible_files
@@ -59,6 +60,7 @@ def exchange(agent, recorder, message, *, episode_id, turn_id):
     """Always persist the history produced so far, including on API error or Ctrl-C."""
     start, calls = len(agent.history), len(agent.calls)
     releases = len(agent.evidence_releases)
+    tool_events = len(agent.tool_events)
     reply, reason, error = None, "completed", None
     try:
         reply = agent.chat(message)
@@ -74,6 +76,8 @@ def exchange(agent, recorder, message, *, episode_id, turn_id):
         recorder.history(agent, episode_id=episode_id)
         for release in agent.evidence_releases[releases:]:
             recorder.event("evidence_release", episode_id=episode_id, turn_id=turn_id, **release)
+        for event in agent.tool_events[tool_events:]:
+            recorder.event("tool_call", episode_id=episode_id, turn_id=turn_id, **event)
         for call in agent.calls[calls:]:
             recorder.event("model_call", episode_id=episode_id, turn_id=turn_id, **call)
     new_calls = agent.calls[calls:]
@@ -84,6 +88,7 @@ def exchange(agent, recorder, message, *, episode_id, turn_id):
            "usage": {k: sum(u.get(k, 0) for u in usage) for k in ("prompt_tokens", "completion_tokens", "total_tokens")}
            if usage else None}
     row["message_range"] = [start, len(agent.history)]
+    row["tool_failures"] = sum(e["status"] != "ok" for e in agent.tool_events[tool_events:])
     if error:
         recorder.event("error", episode_id=episode_id, turn_id=turn_id,
                        termination=reason, error=error)
@@ -91,7 +96,16 @@ def exchange(agent, recorder, message, *, episode_id, turn_id):
 
 
 def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, runs_root=Path("runs"),
-            instruction_file=None, tools_path=None, max_calls=8, input_fn=None) -> Path:
+            instruction_file=None, tools_path=None, max_calls=8, input_fn=None, remote_tools=None) -> Path:
+    remote_client = None
+    if remote_tools is not None:
+        if tools_path is not None:
+            raise ValueError("choose local or remote tools")
+        from .remote_tools.client import ClientConfig, RemoteClient
+        remote_client = remote_tools if isinstance(remote_tools, RemoteClient) else RemoteClient(
+            ClientConfig.model_validate(json.loads(Path(remote_tools).read_text())))
+    remote_event_start = len(remote_client.events) if remote_client else 0
+    remote_agent_events = []
     dataset = load_dataset(resolve_dataset_dir(dataset_dir))
     validate_visible_files(dataset)
     if episode_ids and split:
@@ -123,44 +137,58 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                         "decision": None, "termination": "not_executed", "error": "interrupted",
                         "model_calls": 0, "duration_ms": 0, "usage": None})
                 continue
-            agent = Agent(model, system=system,
-                          tools=load_tools(tools_path, dataset_dir=dataset.folder, episode_id=episode.id),
-                          max_calls=max_calls)
-            recorder.event("episode_start", episode_id=episode.id,
-                           tools=[tool.definition() for tool in agent.tools.values()])
-            recorder.history(agent, episode_id=episode.id)
-            if mode == "chat":
-                termination = explore(dataset, episode, agent, recorder, input_fn or input)
-                break
-            visible = set()
-            stopped = None
-            for turn in episode.turns:
-                if stopped:
-                    row = {"episode_id": episode.id, "turn_id": turn.id,
-                           "decision": None, "termination": "not_executed", "error": stopped,
-                           "model_calls": 0, "duration_ms": 0, "usage": None}
-                else:
-                    visible.update(e.id for e in turn.evidence)
-                    message = render(turn, dataset.folder)
-                    message.append(f"Final Decision turn_id: {turn.id}. Currently citeable evidence IDs: "
-                                   + json.dumps(sorted(visible | agent.evidence_ids)))
-                    row = exchange(agent, recorder, message,
-                                   episode_id=episode.id, turn_id=turn.id)
-                    if row["termination"] == "completed":
-                        try:
-                            allowed = visible | agent.evidence_ids
-                            row["decision"], row["output_validation"] = normalize_decision(
-                                row["reply"], turn.id, allowed)
-                        except (ValueError, TypeError) as exc:
-                            row.update(termination="invalid_decision", error=str(exc))
+            context = (remote_client.session(episode.id, recorder.run_dir / "remote-images")
+                       if remote_client else nullcontext(None))
+            with context as remote_session:
+                if remote_session:
+                    recorder.manifest["remote_tools"] = remote_session.info.model_dump()
+                agent = Agent(model, system=system,
+                              tools=(remote_session.tools if remote_session else
+                                     load_tools(tools_path, dataset_dir=dataset.folder, episode_id=episode.id)),
+                              max_calls=max_calls)
+                if remote_client:
+                    remote_agent_events.append(agent.tool_events)
+                recorder.event("episode_start", episode_id=episode.id,
+                               tools=[tool.definition() for tool in agent.tools.values()])
+                recorder.history(agent, episode_id=episode.id)
+                if mode == "chat":
+                    termination = explore(dataset, episode, agent, recorder, input_fn or input, remote_session)
+                    break
+                visible = set()
+                stopped = None
+                for turn in episode.turns:
+                    if stopped:
+                        row = {"episode_id": episode.id, "turn_id": turn.id,
+                               "decision": None, "termination": "not_executed", "error": stopped,
+                               "model_calls": 0, "duration_ms": 0, "usage": None}
                     else:
-                        stopped = row["termination"]
-                    if row["termination"] != "completed":
+                        visible.update(e.id for e in turn.evidence)
+                        if remote_session:
+                            remote_session.release(turn, dataset.folder)
+                        message = render(turn, dataset.folder)
+                        message.append(f"Final Decision turn_id: {turn.id}. Currently citeable evidence IDs: "
+                                       + json.dumps(sorted(visible | agent.evidence_ids)))
+                        row = exchange(agent, recorder, message,
+                                       episode_id=episode.id, turn_id=turn.id)
+                        if row["termination"] == "completed":
+                            try:
+                                allowed = visible | agent.evidence_ids
+                                row["decision"], row["output_validation"] = normalize_decision(
+                                    row["reply"], turn.id, allowed)
+                            except (ValueError, TypeError) as exc:
+                                row.update(termination="invalid_decision", error=str(exc))
+                        else:
+                            stopped = row["termination"]
+                        if row["termination"] != "completed":
+                            termination = "completed_with_errors"
+                    row["tool_status"] = ("not_run" if row["termination"] == "not_executed"
+                                          else "error" if row.get("tool_failures") else "ok")
+                    if remote_client and row.get("tool_failures"):
                         termination = "completed_with_errors"
-                recorder.append("decisions.jsonl", {k: v for k, v in row.items() if k != "reply"})
-            if stopped == "interrupted":
-                termination = "interrupted"
-                interrupted = True
+                    recorder.append("decisions.jsonl", {k: v for k, v in row.items() if k != "reply"})
+                if stopped == "interrupted":
+                    termination = "interrupted"
+                    interrupted = True
     except KeyboardInterrupt:
         termination = "interrupted"
     except Exception as exc:
@@ -168,11 +196,20 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
         recorder.event("error", error=f"{type(exc).__name__}: {exc}")
         raise
     finally:
+        if remote_client:
+            remote_events = remote_client.events[remote_event_start:]
+            for event in remote_events:
+                recorder.event(**event)
+            failed = (any(e.get("status") in {"error", "partial"} for e in remote_events)
+                      or any(e['status'] != 'ok' for events in remote_agent_events for e in events))
+            recorder.manifest["tool_status"] = "error" if failed else "ok"
+            if failed and termination in {"completed", "quit", "eof"}:
+                termination = "completed_with_errors"
         recorder.finish(termination)
     return recorder.run_dir
 
 
-def explore(dataset, episode, agent, recorder, input_fn):
+def explore(dataset, episode, agent, recorder, input_fn, remote_session=None):
     def show_activity(kind, value):
         if kind == "model_start":
             print("\n[model] waiting for response...", flush=True)
@@ -188,6 +225,8 @@ def explore(dataset, episode, agent, recorder, input_fn):
     while True:
         turn = episode.turns[index]
         if source == "dataset":
+            if remote_session:
+                remote_session.release(turn, dataset.folder)
             print(f"\n[dataset] Observation {index + 1}/{len(episode.turns)}: {turn.id}")
             for part in message:
                 print(part if isinstance(part, str) else f"[image] {part['path']}")

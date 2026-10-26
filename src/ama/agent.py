@@ -28,6 +28,7 @@ class Agent:
         self.on_event = on_event
         self.evidence_ids: set[str] = set()
         self.evidence_releases: list[dict] = []
+        self.tool_events: list[dict] = []
 
     def _emit(self, kind: str, value=None) -> None:
         if self.on_event is not None:
@@ -82,25 +83,38 @@ class Agent:
                 for request in requests:
                     function = request.get("function") or {}
                     self._emit("tool_call", function)
+                    event = {"tool_call_id": request["id"], "name": function.get("name"), "status": "error"}
+                    pending = None
                     try:
                         if request.get("type") != "function":
                             raise ValueError("unsupported tool call type")
                         name = function["name"]
                         if name not in self.tools:
                             raise ValueError(f"unknown tool: {name}")
-                        result = self.tools[name].invoke(function.get("arguments", "{}"))
+                        result = self.tools[name].invoke_call(function.get("arguments", "{}"), request["id"])
                         text = result.text or "Image result attached."
+                        if result.status != "ok":
+                            text = json.dumps({"status": result.status, "error": result.error, "text": text}, ensure_ascii=False)
+                        call_attachments = []
                         for path in result.images:
-                            attachments.extend([f"Tool image: call_id={request['id']}, name={name}", image(path)])
+                            call_attachments.extend([f"Tool image: call_id={request['id']}, name={name}", image(path)])
                         if result.evidence_ids:
                             text += "\nCiteable evidence IDs: " + json.dumps(result.evidence_ids)
                             self.evidence_ids.update(result.evidence_ids)
                             self.evidence_releases.append({"tool_call_id": request["id"],
                                                            "name": name, "evidence_ids": result.evidence_ids})
-                    except Exception as exc:
-                        text = json.dumps({"error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False)
+                        attachments.extend(call_attachments)
+                        event.update(status=result.status, error=result.error)
+                    except BaseException as exc:
+                        event.update(status="error", error="interrupted" if isinstance(exc, KeyboardInterrupt) else f"{type(exc).__name__}: {exc}")
+                        text = json.dumps({"error": event["error"]}, ensure_ascii=False)
+                        if not isinstance(exc, Exception):
+                            pending = exc
                     self.history.append({"role": "tool", "tool_call_id": request["id"], "content": text})
+                    self.tool_events.append(event)
                     self._emit("tool_result", text)
+                    if pending is not None:
+                        raise pending
                 if attachments:
                     self.history.append({"role": "user", "content": content(attachments)})
             raise CallLimitExceeded(f"maximum model calls per chat reached: {self.max_calls}")

@@ -19,6 +19,8 @@ class ToolResult:
     text: str = ""
     images: list[str | Path] = field(default_factory=list)
     evidence_ids: list[str] = field(default_factory=list)
+    status: str = "ok"
+    error: str | None = None
 
 
 @dataclass
@@ -31,6 +33,10 @@ class Tool:
     def definition(self) -> dict:
         return {"type": "function", "function": {
             "name": self.name, "description": self.description, "parameters": self.parameters}}
+
+    def invoke_call(self, arguments: str, call_id: str) -> ToolResult:
+        """Per-call hook; remote implementations preserve the model call ID."""
+        return self.invoke(arguments)
 
     def invoke(self, arguments: str) -> ToolResult:
         args = json.loads(arguments)
@@ -45,9 +51,25 @@ class Tool:
         if not isinstance(result.evidence_ids, list) or not all(
                 isinstance(value, str) and value.strip() for value in result.evidence_ids):
             raise ValueError("tool evidence IDs must be non-empty strings")
+        # Recognize explicit structured errors, never guess from natural prose.
+        if result.status == "ok":
+            try:
+                payload = json.loads(result.text)
+            except (ValueError, TypeError):
+                payload = None
+            if isinstance(payload, dict) and (payload.get("error") or payload.get("status") == "error"):
+                result = ToolResult(result.text, status="error", error="tool_reported_error")
+        if result.status not in {"ok", "partial", "error"}:
+            raise ValueError("invalid tool result status")
+        if result.status != "ok" and not result.error:
+            raise ValueError("failed tool results require an error category")
+        if result.status == "ok" and result.error is not None:
+            raise ValueError("successful tool result cannot contain an error")
+        if result.status == "error" and (result.images or result.evidence_ids):
+            raise ValueError("failed tool result cannot release evidence")
         # 在记为成功工具结果之前检查图像路径；错误可回传模型修正。
         return ToolResult(result.text, [image(path)["path"] for path in result.images],
-                          list(dict.fromkeys(result.evidence_ids)))
+                          list(dict.fromkeys(result.evidence_ids)), result.status, result.error)
 
 
 def load_tools(path: str | Path | None, *, dataset_dir: Path | None = None,

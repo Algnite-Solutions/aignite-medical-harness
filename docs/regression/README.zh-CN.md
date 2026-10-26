@@ -1,12 +1,13 @@
-# 统一评测环境：准备审计、部署架构与数据预检（2/7）
+# 统一评测环境：准备审计、部署架构、数据预检与远端工具（3/7）
 
-架构与远端状态更新：2026-10-25。历史数据审计与 Spark 实机审计：2026-10-23；阶段2的离线制备与输入预检另行记录，不改写历史产物。
+架构与远端状态更新：2026-10-26。历史数据审计与 Spark 实机审计：2026-10-23；阶段2的离线制备与输入预检另行记录，不改写历史产物。
 阶段1只读核对的远端 main 为 `98e3fff3fe088e3230654585a572779589f9bacf`，与准备审计代码基线一致，无需合并同步。
 
 阶段1 交付配置草案、离线审计工具、历史结果及架构决策；阶段2已实现正式注册、配置、NAS资源引用与小型元数据制备和输入预检。尚未部署工具服务、运行模型回归或完成真实验收。
-后续工作按 [同一 PR 七阶段的计划与门槛](implementation-plan.zh-CN.md) 推进；当前不实现 Dockerfile、Compose、远端API或内网回归CI/CD。各阶段累积在同一个 PR，最终一起合并。
+后续工作按 [同一 PR 七阶段的计划与门槛](implementation-plan.zh-CN.md) 推进；当前已实现远端API，不包含Dockerfile、Compose或内网回归CI/CD。各阶段累积在同一个 PR，最终一起合并。
 
 阶段2命令、配置schema、权限边界和数据锁契约见 [注册与输入预检](config-and-input-preflight.zh-CN.md)。
+阶段3已实现[远端工具 / 显式初始化契约](remote-tools.zh-CN.md)，仅完成合成测试，实际CDM cohort与部署仍阻塞。
 
 ## 启用范围与正式配置
 
@@ -30,7 +31,7 @@ PYTHONPATH=src:. python3 -m scripts.audit_regression_data --config /path/to/priv
 
 scope 字段为 `dataset`、`lock`，CXR sample 另需 `manifest`。这些字段属于旧准备审计草案，不适用于正式check配置。配置副本在受控站点维护，实际路径与凭证不入库。
 脚本只读数据，不生成锁、不抽样、不调用服务，只输出聚合计数及固定错误类别；退出2表示配置或准备未完成。
-准备审计可以读取 targets，因此只能在有评分数据权限的准备账户执行。它不同于 `ama regression check`：后者只检查输入身份与静态配置，不读取参考答案内容，远端就绪检查留阶段3。
+准备审计可以读取 targets，因此只能在有评分数据权限的准备账户执行。它不同于 `ama regression check`：后者只检查输入身份与静态配置，不读取参考答案内容，远端就绪检查使用阶段3独立的 `ama tools check/probe`，不进入离线check。
 
 ## 当前接口与合并证据
 
@@ -47,6 +48,8 @@ scope 字段为 `dataset`、`lock`，CXR sample 另需 `manifest`。这些字段
 | ICC，[#17 open、未合并](https://github.com/Algnite-Solutions/aignite-medical-harness/pull/17) | 当前清单包含 `srrsh_icc.py`、合成 / 多模态 / NAS / 真实数据测试 | 合并后核查材料可见性与 unscored 行为；尚未注册或启用 |
 | VQA-RAD，[#18 open、未合并](https://github.com/Algnite-Solutions/aignite-medical-harness/pull/18) | 当前清单包含 importer、scoring、cohort export / verify 及对应测试 | 合并后覆盖 open、yes/no，明确锁与依赖；尚未注册或启用 |
 | ROCOv2 / Symptom2Disease | main 已有 importer、scorer、demo；后者另有固定100协议 | 当前禁用，不据此扩大回归范围 |
+
+阶段3在2026-10-26经代理重新核查：main仍为98e3fff，#14 / #16 / #17 / #18仍OPEN，#19已合并；新增[#21 OPEN](https://github.com/Algnite-Solutions/aignite-medical-harness/pull/21)的标题声明MedHEB检索兼容和按episode图像绑定查询，只登记为待审扩展点，未复制实现。
 
 后续阶段开工时仍需重新核查 main 与依赖 PR，避免把未合并提案当作稳定接口。
 
@@ -122,11 +125,11 @@ Compose 和双镜像的可执行文件由 阶段4 交付；本文件是架构约
 服务启动只检查已登记版本与挂载的就绪状态，不自动导入、重建数据库或索引；缺少产物应明确失败。
 工具会话使用独立可清理的状态或副本；模拟提交等写入不能修改共享基准。
 
-阶段3 定义版本化 info、sessions、evidence、calls、delete 契约及客户端。
+阶段3已实现版本化 info、sessions、evidence、calls、delete 契约与客户端，初始化SQLite索引只在工具侧受控派生区显式执行。
 info 需提供协议、代码 / 工具 schema、环境标识、工具数据及索引版本；健康接口只证明进程可访问，不证明数据与协议就绪。
 契约覆盖病例隔离、调用 ID、已释放图像传输、连接 / 请求超时、TTL / 清理、取消及错误 / partial 状态。
 状态性调用不能盲目自动重试；调用失败也不能被后续最终回答掩盖。
-这些均是后续交付，当前本仓库没有已验收的远端 AMA 工具协议服务。
+阶段3已交付上述协议、CDM适配器与合成验证；当前尚无真实部署验收，不包含尚未合并的检索 / 视觉工具。
 
 ## 候选部署、回归与共享环境提升
 

@@ -69,6 +69,9 @@ def main(argv=None):
     if arguments and arguments[0] == 'regression':
         from .regression.cli import main as regression_main
         return regression_main(arguments[1:])
+    if arguments and arguments[0] == 'tools':
+        from .remote_tools.cli import main as tools_main
+        return tools_main(arguments[1:])
     _load_dotenv()
     parser = argparse.ArgumentParser(prog="ama", description="One Agent, dataset runs and exploratory chat")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -83,12 +86,14 @@ def main(argv=None):
             command.add_argument("--split")
         command.add_argument("--runs-root", type=Path, default=Path("runs"))
         command.add_argument("--instruction-file", type=Path)
+        command.add_argument("--remote-tools", type=Path, help="explicit versioned remote tools client config")
         command.add_argument("--tools", type=Path, help="trusted Python file exporting TOOLS")
         command.add_argument("--max-calls", type=int, default=8, help="model calls per input")
         command.add_argument("--timeout", type=float, default=60, help="seconds per API request")
     evaluate = sub.add_parser("eval", help="separate scoring; reads references only here")
     evaluate.add_argument("run_dir", type=Path)
     evaluate.add_argument("--scorer")
+    sub.add_parser("tools", help="versioned remote tools init / check / serve / probe")
     sub.add_parser("regression", help="offline list / check / prepare (see ama regression --help)")
     from .importers import register_importers
     importer = sub.add_parser("import")
@@ -100,7 +105,8 @@ def main(argv=None):
             path = execute(args.dataset_dir, model, mode=args.command,
                            episode_ids=[args.episode] if args.command == "chat" else args.episode,
                            split=getattr(args, "split", None), runs_root=args.runs_root,
-                           instruction_file=args.instruction_file, tools_path=args.tools, max_calls=args.max_calls)
+                           instruction_file=args.instruction_file, tools_path=args.tools, max_calls=args.max_calls,
+                           remote_tools=args.remote_tools)
             manifest = json.loads((path / "manifest.json").read_text())
             print(f"{args.command}: {manifest['termination']} — {path}")
             if args.command == "run":
