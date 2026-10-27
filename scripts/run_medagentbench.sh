@@ -16,14 +16,12 @@ from uuid import uuid4
 HELP = """Usage: bash scripts/run_medagentbench.sh COMMAND [MODEL ... | RUN_DIR ...]
 
   import           Import into a NEW processed dataset; never overwrite NAS data.
-  validate         Check the full 300-case dataset, fixed smoke, facts and snapshot.
   run MODEL ...    Run the fixed 30-case smoke; keep answers and tool histories.
   eval RUN_DIR ... Re-score saved runs offline; write metrics and summary.json.
-  all MODEL ...    Validate existing processed data, run smoke, then score.
+  all MODEL ...    Check run inputs, run every model, then score saved runs.
   --help           Show this help without loading data or requiring API keys.
 
 export AMA_DATA_PATH=/Volumes/10.214.105.104/data
-bash scripts/run_medagentbench.sh validate
 bash scripts/run_medagentbench.sh all deepseek-v4-flash
 bash scripts/run_medagentbench.sh eval runs/<batch>/model-1/<run-id>
 
@@ -39,6 +37,8 @@ Only import needs SOURCE_DIR (original MedAgentBench checkout) plus SNAPSHOT_DIR
 or FHIR_BASE (default http://localhost:8080/fhir/). Existing processed data needs
 neither original checkout nor Docker. all does NOT import or resample data.
 run does not score; use eval or all. No automatic retry, resume or pacing.
+run checks only public tasks and processed patient/lab facts; it never opens
+targets, scoring rules, snapshots or import reports.
 All failed/not-executed cases remain in the denominator. Non-completed runs
 return exit 1 after saving/scoring their records; inspect summary.json.
 """
@@ -47,12 +47,12 @@ args = sys.argv[2:]
 if command in {'--help', '-h', 'help'}:
     print(HELP)
     raise SystemExit(0)
-if command not in {'import', 'validate', 'run', 'eval', 'all'}:
+if command not in {'import', 'run', 'eval', 'all'}:
     raise SystemExit(HELP)
 
 from ama.cli import _eval_run, _load_dotenv
-from ama.data import load_dataset, validate_dataset
-from ama.importers.medagentbench import SMOKE_IDS, SNAPSHOT_SCHEMA, _sha
+from ama.data import load_dataset, validate_visible_files
+from ama.importers.medagentbench import SMOKE_IDS, _sha
 from ama.recorder import write_json
 
 def dataset_path():
@@ -62,38 +62,21 @@ def dataset_path():
         raise ValueError('Set AMA_DATA_PATH or DATASET_DIR')
     return (Path(os.environ['AMA_DATA_PATH']).expanduser() / 'processed/MedAgentBench').resolve()
 
-def validate(folder):
-    errors = validate_dataset(folder)
-    if errors:
-        raise ValueError('; '.join(errors))
-    ds = load_dataset(folder, with_targets=True)
+def check_run_inputs(folder):
+    ds = load_dataset(folder, with_targets=False)
+    validate_visible_files(ds)
     expected = {f'task{t}_{i}' for t in range(1, 11) for i in range(1, 31)}
-    if {ep.id for ep in ds.episodes} != expected or set(ds.targets) != expected:
-        raise ValueError('Expected exactly 300 tasks and matching evaluation targets')
+    if {ep.id for ep in ds.episodes} != expected:
+        raise ValueError('Expected exactly 300 tasks')
     if set(ds.info.splits.get('test', [])) != expected or len(ds.info.splits['test']) != 300:
         raise ValueError('test split must contain all 300 tasks exactly once')
     if ds.info.splits.get('smoke') != list(SMOKE_IDS):
         raise ValueError('smoke must match the original fixed 30 IDs in importer.SMOKE_IDS')
-    if ds.eval_config is None or ds.eval_config.scorer != 'medagentbench':
-        raise ValueError('Expected medagentbench scorer')
-    meta = json.loads((folder / 'snapshot/metadata.json').read_text())
-    if meta.get('schema') != SNAPSHOT_SCHEMA or meta.get('complete') is not True:
-        raise ValueError('Incomplete or unsupported snapshot')
-    hashes = {}
-    counts = {}
-    for kind in ('Patient', 'Observation'):
-        path = folder / 'snapshot' / f'{kind}.jsonl'
-        print(f'Checking snapshot {kind}...', flush=True)
-        hashes[str(path.relative_to(folder))] = _sha(path)
-        stats = meta['resources'][kind]
-        if hashes[str(path.relative_to(folder))] != stats['sha256']:
-            raise ValueError(f'{kind} snapshot checksum mismatch')
-        counts[kind] = stats['count']
-    # Parse processed facts, check identifiers and count every observation.
+    # These facts are tool inputs; no evaluator or provenance files are needed.
     patients = [json.loads(line) for line in (folder / 'patients.jsonl').read_text().splitlines() if line.strip()]
-    patient_ids = [p['patient_id'] for p in patients]
-    if len(set(patient_ids)) != len(patient_ids) or len(patients) != counts['Patient']:
-        raise ValueError('Processed patient count or identifiers mismatch')
+    patient_ids = {p['patient_id'] for p in patients}
+    if len(patient_ids) != len(patients) or not patient_ids:
+        raise ValueError('Processed patient identifiers must be unique and non-empty')
     case_ids, observation_count = set(), 0
     with (folder / 'cases.jsonl').open() as stream:
         for line in stream:
@@ -103,17 +86,13 @@ def validate(folder):
                     raise ValueError('Duplicate or unknown case patient')
                 case_ids.add(case['patient_id'])
                 observation_count += len(case['observations'])
-    if case_ids != set(patient_ids) or observation_count != counts['Observation']:
-        raise ValueError('Processed case/observation counts do not match snapshot')
-    for name in ('dataset.json', 'episodes.jsonl', 'instructions.txt', 'patients.jsonl',
-                 'cases.jsonl', 'targets.jsonl', 'eval.json', 'import_report.json',
-                 'snapshot/metadata.json', 'evaluator/refsol.py', 'evaluator/utils.py',
-                 'evaluator/funcs_v1.json'):
-        hashes[name] = _sha(folder / name)
-    report = {'dataset_dir': str(folder), 'task_count': 300, 'smoke_ids': list(SMOKE_IDS),
-              'patient_count': len(patient_ids), 'observation_count': observation_count,
-              'sha256': hashes, 'validated_at_utc': datetime.now(timezone.utc).isoformat()}
-    print('Validated: 300 tasks, fixed smoke=30, patients=' + str(len(patient_ids)) +
+    if case_ids != patient_ids:
+        raise ValueError('Processed case patients do not match patient identifiers')
+    report = {'scope': 'run_inputs', 'dataset_dir': str(folder), 'task_count': len(ds.episodes),
+              'smoke_ids': list(SMOKE_IDS), 'patient_count': len(patients),
+              'observation_count': observation_count,
+              'validated_at_utc': datetime.now(timezone.utc).isoformat()}
+    print('Checked run inputs: 300 tasks, fixed smoke=30, patients=' + str(len(patients)) +
           ', observations=' + str(observation_count), flush=True)
     return report
 
@@ -155,11 +134,6 @@ try:
         else:
             opts += ['--fhir-base', os.environ.get('FHIR_BASE', 'http://localhost:8080/fhir/')]
         raise SystemExit(importer(opts))
-    if command == 'validate':
-        if args:
-            raise ValueError('validate does not take model arguments')
-        validate(folder)
-        raise SystemExit(0)
     if not args:
         raise ValueError('Provide at least one model alias')
     split = os.environ.get('SPLIT', 'smoke')
@@ -178,7 +152,7 @@ try:
     models = [Model.from_config(alias, config, timeout=timeout) for alias in args]
     for model in models:
         model.config.update(temperature=temperature, max_tokens=max_tokens)
-    validation = validate(folder)
+    validation = check_run_inputs(folder)
     root = Path(os.environ.get('RUNS_DIR', 'runs/medagentbench-smoke')).expanduser().resolve()
     batch = root / (datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid4().hex[:8])
     batch.mkdir(parents=True, exist_ok=False)
@@ -193,17 +167,20 @@ try:
         'split': split, 'models': args})
     print(f'Batch: {batch}', flush=True)
     failures = False
+    completed_runs = []
     for i, model in enumerate(models, 1):
         path = execute(str(folder), model, mode='run', split=split,
                        runs_root=batch / f'model-{i}', max_calls=max_calls,
                        tools_path=Path('src/ama/importers/medagentbench.py'))
-        if command == 'all':
-            evaluate(path)
+        completed_runs.append(path)
         manifest = json.loads((path / 'manifest.json').read_text())
         failures |= manifest['termination'] != 'completed'
         print(f'{model.name}: {manifest["termination"]}; saved: {path}', flush=True)
         if command == 'run':
             print(f'Next: bash scripts/run_medagentbench.sh eval {path}', flush=True)
+    if command == 'all':
+        for path in completed_runs:
+            evaluate(path)
     raise SystemExit(1 if failures else 0)
 except (OSError, ValueError, KeyError, ImportError) as exc:
     print(f'ERROR: {exc}', file=sys.stderr)

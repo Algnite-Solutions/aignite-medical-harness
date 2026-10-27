@@ -30,17 +30,18 @@ export AMA_DATA_PATH=/Volumes/10.214.105.104/data
 MEDAI_API_KEY=替换为自己的密钥
 ```
 
-### 一键验证、运行和评分
+### 一键运行和评分
 
 在项目根目录执行：
 
 ```bash
 bash scripts/run_medagentbench.sh --help
-bash scripts/run_medagentbench.sh validate
 bash scripts/run_medagentbench.sh all deepseek-v4-flash
 ```
 
-`validate` 校验 300 个任务与评分参考、固定 smoke、患者和观察计数、快照哈希，并读取 processed 事实。`all` 先校验已有数据，再运行、评分；它不会重新导入、重新抽样或写入 NAS。实际模型请求只发生在 `run`/`all`。
+`run` 只检查公开任务、固定 smoke 和工具需要的患者/检验事实，不读取或哈希 `targets.jsonl`、`eval.json`、`evaluator/`、`snapshot/` 或 `import_report.json`。这些文件缺失、损坏或不可读不会阻止推理；评分时才通过现有 `eval` 入口加载参考答案和评分配置。
+
+`all` 先完成所有模型的运行，再依次评分。它不会重新导入、重新抽样或写入 NAS。实际模型请求只发生在 `run`/`all`。
 
 默认 temperature=0、max_tokens=2048、每例最多 8 次模型调用、请求超时 120 秒。可用 `TEMPERATURE`、`MAX_TOKENS`、`MAX_CALLS`、`TIMEOUT` 覆盖；其他模型参数（包括 thinking 设置）沿用配置。脚本没有自动重试、续跑或请求限速；失败、不提交、未执行题仍计入分母。
 
@@ -67,7 +68,7 @@ bash scripts/run_medagentbench.sh all deepseek-v4-flash
 
 默认输出到 `runs/medagentbench-smoke/<batch>/model-<序号>/<run-id>/`，可用 `RUNS_DIR` 覆盖输出根目录。脚本自动加载 `src/ama/importers/medagentbench.py` 的工具工厂。
 
-- batch 下的 `validation.json` 保存数据校验值、任务 ID 和资源数量；`code-version.json` 保存代码 commit、工作区修改状态及运行时源代码和脚本哈希。
+- batch 下的 `validation.json` 标注 `scope: run_inputs`，只保存运行输入的检查结果、任务 ID 和资源数量，不包含评分文件或来源文件的哈希；`code-version.json` 保存代码 commit、工作区修改状态及运行时源代码和脚本哈希。
 - 每个 run 下保留 `manifest.json`、`decisions.jsonl`、`messages.json` 和 `diagnostics.jsonl`；`all`/`eval` 额外生成 `metrics.json` 和 `summary.json`。
 - `summary.json` 报告总成功率、各任务成功率、完成率、API 错误数和终止状态。默认分母为固定 30 题，每类分母为 3。
 - 不能只保留最后分数：MedAgentBench scorer 必须读取工具日志来核验模拟提交。
@@ -288,9 +289,8 @@ PYTHONPATH=src python -m ama.cli eval runs/<run-id>
 ## 验证
 
 ```bash
-PYTHONPATH=src python -c 'from pathlib import Path; from ama.data import validate_dataset; print(validate_dataset(Path("datasets/medagentbench")))'
 python -m pytest -q tests/test_medagentbench.py
 python -m pytest -q tests/test_medagentbench_scoring.py
 ```
 
-结构验证应输出 `[]`。Importer 自身也会在发布输出目录前调用结构验证。测试覆盖公开数据隔离、检索/分页/时区、提交校验、原数据不变、十类评分、边界、失败分母、日志配对及 `ama eval`。有相邻 MedAgentBench 仓库时，还会离线执行原 `refsol.py` 的对照测试；不需要 FHIR 服务或新增依赖。
+Importer 在发布输出目录前自动检查数据结构，`run` 和 `eval` 分别检查运行输入和评分数据。测试覆盖公开数据隔离、检索/分页/时区、提交校验、原数据不变、十类评分、边界、失败分母、日志配对及 `ama eval`。有相邻 MedAgentBench 仓库时，还会离线执行原 `refsol.py` 的对照测试；不需要 FHIR 服务或新增依赖。
