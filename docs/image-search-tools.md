@@ -3,7 +3,7 @@
 Load `src/ama/image_search_tools.py` with AMA's `--tools` option. The DGX service
 encodes query images with `google/medsiglip-448` (1152-dimensional, L2-normalized
 vectors), searches similar training images in Qdrant, and returns their paired
-original reports. Reports are stored text, not text embeddings. AMA needs only
+original reports or source labels/Q&A according to the selected dataset. Reports are stored text, not text embeddings. AMA needs only
 the HTTP client; it does not install the encoder or connect to Qdrant.
 
 ## Connection and credentials
@@ -30,7 +30,7 @@ container, localhost means that container; configure its network separately.
 On the service's Docker network the API may be available at `http://api:8766`.
 
 `GET /health` requires no key. It checks API readiness and Qdrant availability,
-returning the live `gallery_size`; it does not read NAS query images or assess
+returning the current default MIMIC `gallery_size`; it does not read NAS query images or assess
 retrieval quality. The tool does not call health before every search.
 
 ```bash
@@ -43,7 +43,7 @@ AMA calls `make_tools(dataset_dir, episode_id)` for each episode. For a single-t
 image episode the registered function is:
 
 ```python
-image_search(image_id, top_k=5)
+image_search(image_id, top_k=5, dataset=None, modality=None)
 ```
 
 The model chooses an image evidence ID from the current episode's enum. The factory
@@ -87,12 +87,12 @@ mapping. A valid lookup entry still needs a readable prepared image on the serve
 Preparing additional query images does not require rebuilding reference embeddings.
 
 For manual use without dataset/episode context, `make_tools(None, None)` retains
-the original `image_search(image_path, top_k=5)` tool. `image_path` must be an actual
+the original `image_search(image_path, top_k=5, dataset=None, modality=None)` tool. `image_path` must be an actual
 server-prepared JPEG path, not an AMA-local artifact, URL or Base64. The HTTP
-function `image_search(image_path, top_k=5)` also remains available to Python callers.
+function `image_search(image_path, top_k=5, dataset=None, modality=None)` also remains available to Python callers.
 
-In both modes `top_k` is an integer from 1 to 10, default 5. The HTTP request stays
-`POST /search/image` with only `image_path` and `top_k`, plus `X-API-Key`. Registering
+In both modes `top_k` is an integer from 1 to 10, default 5. The HTTP request remains
+`POST /search/image` with `image_path`, `top_k`, and optional `dataset` / `modality` fields; `X-API-Key` is a header. Registering
 the tool makes it available; the model decides whether to call it.
 
 ## Results and current service scope
@@ -100,24 +100,54 @@ the tool makes it available; the model decides whether to call it.
 Results preserve original report text/newlines, image/report provenance, string
 study/image IDs, train split, cosine score and evidence ID. The complete JSON,
 including runtime dataset, collection, gallery size and scope fields, becomes tool
-text. Unique `mimic-train:<study_id>` IDs are registered for citations. Multiple
-images from one study remain separate results. There may be 0 to `top_k` matches.
+text. Unique `mimic-train:<study_id>` IDs are registered for citations. API v2 removes repeated images, decoded RGB pixels, studies, and normalized reports from returned results; original database copies remain stored. There may be 0 to `top_k` matches.
 
 Report provenance accepts relative paths and
 `archive:mimic-cxr-reports.zip!/files/...txt`. The client validates the archive and
 member paths but never opens them. Reports are already inline; provenance is not
 a URL or local attachment. `ToolResult.images` remains empty.
 
-The current DGX API queries the growing MIMIC train collection
-`mimic_train_medsiglip448_9cea28a_cpu_bf16_expanded_v1`. It is no longer limited to
-the original 32-case demo. Other dataset collections are not automatically searched;
-there is currently no dataset selector. Read runtime `collection`, `gallery_size`
-and `scope`; freeze the gallery version for controlled evaluation.
+The DGX API defaults to the GPU MIMIC train collection
+`gpu_bf16_b2_mimic_train_medsiglip448_9cea28a_cpu_bf16_expanded_v1` (368,694 images).
+API v2 supports optional scope fields. `dataset` chooses exactly one collection;
+`modality` selects only verified matching sources; both mean intersection. Neither
+means the query's own dataset. A conflicting/unknown scope returns an error and
+never falls back to the entire database.
+
+Example model tool arguments:
+
+```json
+{"image_id":"frontal","top_k":3,"dataset":"MIMIC-CXR-JPG","modality":"xray"}
+```
+
+`frontal` is a placeholder: use an ID from the current episode's image enum.
+Prepared MIMIC episodes commonly use `image-<DICOM-ID>`.
+
+For a broader verified chest-image pool, pass `modality:"xray"` without `dataset`.
+The server may then return MIMIC reports, CheXpert labels and ChestMNIST labels;
+these are original annotations, not generated reports. Read each result's
+`dataset`, `modality`, `annotation_type`, and `collection`. Modalities are `xray`,
+`ct`, `mri`, `pathology`, `microscopy`, `dermoscopy`, `oct`, `fundus`, `ultrasound`,
+and `endoscopy`. Unknown/mixed-modality sources are excluded from modality routing.
+
+The server also has a generic `query:{dataset,item_key}` API for its 28 prepared
+sources, discoverable through authenticated `GET /datasets`. The AMA factory here
+still binds prepared MIMIC observation JPEGs through the existing SHA lookup; it
+does not silently infer paths for arbitrary other datasets or upload images.
+AMA's client keeps train-only references and does not enable exploration-only
+unpartitioned sources. The server's explicit `allow_unpartitioned` option is for
+separate manual exploration, not an evaluation-safety guarantee.
+
+API v2 responses include all selected `datasets` / `collections`; multi-source
+responses use `dataset:null`, `collection:"multiple"`. The client checks the
+requested scope, row collection membership, source annotation type, score order,
+and repeated image/study/report/pixel identities. The original v1 report-only
+response remains accepted when no selectors are requested. A scoped request
+requires v2, so an old service cannot silently ignore new filters.
 
 Train-only, same-patient and identical-image exclusions are required. The client
 checks flags, patient IDs, result identity, score range/order and result count.
-Identical-image filtering is enforced by the server and cannot be recomputed from
-this response alone. Cosine scores are not diagnostic confidence. Other patients'
+The server excludes query images and duplicate copies; v2 includes file and decoded-pixel hashes for duplicate-result checks. Full source contents and query exclusion still depend on server integrity. Cosine scores are not diagnostic confidence. Other patients'
 reports are references, not ground truth for the query patient. Tool text and
 citations are saved in AMA conversations under the project's data access rules.
 
