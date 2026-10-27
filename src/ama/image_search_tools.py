@@ -88,7 +88,11 @@ def _report_source(value) -> bool:
     return _relative_path(value)
 
 
-def _validate_response(data, *, top_k: int, query_path: str) -> list[str]:
+def _validate_response(data, *, top_k: int, query_path: str, dataset=None, modality=None) -> list[str]:
+    if isinstance(data, dict) and data.get("api_version") == 2:
+        return _validate_scoped_response(data, top_k=top_k, query_path=query_path, dataset=dataset, modality=modality)
+    if dataset is not None or modality is not None:
+        raise ValueError("Scoped requests require API v2")
     if (not isinstance(data, dict) or data.get("similarity") != "cosine"
             or data.get("same_patient_excluded") is not True or data.get("identical_image_excluded") is not True
             or not _number(data.get("elapsed_seconds"), minimum=0)
@@ -117,6 +121,79 @@ def _validate_response(data, *, top_k: int, query_path: str) -> list[str]:
     return evidence_ids
 
 
+
+MODALITIES = ["xray", "ct", "mri", "pathology", "microscopy", "dermoscopy", "oct", "fundus", "ultrasound", "endoscopy"]
+
+
+def _selectors(dataset, modality):
+    if dataset is not None and (not isinstance(dataset, str) or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", dataset) is None):
+        raise ValueError("dataset must be a known dataset name")
+    if modality is not None and modality not in MODALITIES:
+        raise ValueError("Unknown imaging modality")
+
+
+def _validate_scoped_response(data, *, top_k, query_path, dataset, modality):
+    query = _image_path(query_path)
+    datasets, collections = data.get("datasets"), data.get("collections")
+    if (not isinstance(datasets, list) or not datasets or any(not isinstance(x, str) or not x for x in datasets)
+            or len(set(datasets)) != len(datasets) or not isinstance(collections, list) or len(collections) != len(datasets)
+            or any(not isinstance(x, str) or not x for x in collections)
+            or data.get("similarity") != "cosine" or data.get("deduplicated") is not True
+            or data.get("same_patient_excluded") is not True or data.get("identical_image_excluded") is not True
+            or data.get("allow_unpartitioned") is not False or data.get("query_dataset") != "MIMIC-CXR-JPG"
+            or data.get("requested_dataset") != dataset or data.get("requested_modality") != modality
+            or (dataset is not None and datasets != [dataset])
+            or (dataset is None and modality is None and datasets != ["MIMIC-CXR-JPG"])
+            or (modality is not None and data.get("modality") != modality)
+            or not _number(data.get("elapsed_seconds"), minimum=0)
+            or any(not isinstance(data.get(k), str) or not data[k] for k in ("model", "collection", "scope"))
+            or not isinstance(data.get("results"), list) or len(data["results"]) > top_k):
+        raise ValueError("Invalid scoped search response")
+    expected = dict(zip(datasets, collections))
+    evidence_ids, images, studies, reports, pixels = [], set(), set(), set(), set()
+    previous = math.inf
+    for row in data["results"]:
+        if (not isinstance(row, dict) or row.get("dataset") not in expected
+                or row.get("collection") != expected[row["dataset"]] or row.get("split") != "train"
+                or row.get("usage_scope") != "train_reference" or row.get("duplicate_of")
+                or any(not isinstance(row.get(k), str) or not row[k] for k in ("evidence_id", "image_id", "image_path", "annotation_type"))
+                or re.fullmatch(r"[0-9a-f]{64}", row.get("image_sha256", "")) is None
+                or not _number(row.get("score"), minimum=-1, maximum=1) or row["score"] > previous
+                or (modality is not None and row.get("modality") != modality)):
+            raise ValueError("Result violates requested source scope")
+        if row["dataset"] == "MIMIC-CXR-JPG":
+            ref = _image_path(row["image_path"])
+            if (ref["patient"] == query["patient"] or ref["study"] != row.get("study_id")
+                    or ref["image"] != row["image_id"] or row["evidence_id"] != f"mimic-train:{row['study_id']}"):
+                raise ValueError("Inconsistent MIMIC reference")
+        if row["annotation_type"] == "report":
+            if not isinstance(row.get("report"), str) or not row["report"].strip() or not _report_source(row.get("report_path")):
+                raise ValueError("Missing original paired report")
+        elif row["annotation_type"] in {"class_label", "folder_class_label"}:
+            if "labels" not in row and "label_from_folder" not in row:
+                raise ValueError("Missing source class annotation")
+        elif row["annotation_type"] in {"question_answer", "tissue_and_cell_category"}:
+            if not isinstance(row.get("annotations"), list) or not row["annotations"]:
+                raise ValueError("Missing source annotations")
+        elif row["annotation_type"] not in {"image_only", "segmentation_source_reference"}:
+            raise ValueError("Unknown annotation type")
+        image = row["image_sha256"]
+        study = (row["dataset"], row.get("patient_id"), row["study_id"]) if row.get("study_id") else None
+        report = " ".join(row["report"].split()) if isinstance(row.get("report"), str) and row["report"].strip() else None
+        pixel = row.get("decoded_pixel_sha256")
+        if data.get("decoded_pixel_deduplication") is True and (not isinstance(pixel, str) or re.fullmatch(r"[0-9a-f]{64}", pixel) is None):
+            raise ValueError("Missing decoded pixel identity")
+        if image in images or (study and study in studies) or (report and report in reports) or (pixel and pixel in pixels):
+            raise ValueError("Duplicate scoped result")
+        images.add(image)
+        if pixel: pixels.add(pixel)
+        if study: studies.add(study)
+        if report: reports.add(report)
+        previous = row["score"]
+        if row["evidence_id"] not in evidence_ids: evidence_ids.append(row["evidence_id"])
+    return evidence_ids
+
+
 def _error(code: str, *, http_status: int | None = None, message: str = "") -> ToolResult:
     result = {"error": code}
     if http_status is not None:
@@ -126,12 +203,16 @@ def _error(code: str, *, http_status: int | None = None, message: str = "") -> T
     return ToolResult(json.dumps(result, ensure_ascii=False))
 
 
-def image_search(image_path: str, top_k: int = 5) -> ToolResult:
-    """Return paired train reports and provenance, preserving image-level results."""
+def image_search(image_path: str, top_k: int = 5, dataset: str | None = None, modality: str | None = None) -> ToolResult:
+    """Return scoped train references with original annotations and provenance."""
     _image_path(image_path)
     if type(top_k) is not int or not 1 <= top_k <= 10:
         raise ValueError("top_k must be an integer between 1 and 10 (not a boolean)")
-    body = json.dumps({"image_path": image_path, "top_k": top_k}).encode("utf-8")
+    _selectors(dataset, modality)
+    payload = {"image_path": image_path, "top_k": top_k}
+    if dataset is not None: payload["dataset"] = dataset
+    if modality is not None: payload["modality"] = modality
+    body = json.dumps(payload).encode("utf-8")
     if not 1 <= len(body) <= 4096:
         raise ValueError("Search request must contain 1-4096 bytes")
     try:
@@ -153,7 +234,7 @@ def image_search(image_path: str, top_k: int = 5) -> ToolResult:
             if len(raw) > MAX_RESPONSE_BYTES:
                 return _error("response_too_large")
         data = json.loads(raw.decode("utf-8"))
-        evidence_ids = _validate_response(data, top_k=top_k, query_path=image_path)
+        evidence_ids = _validate_response(data, top_k=top_k, query_path=image_path, dataset=dataset, modality=modality)
     except HTTPError as exc:
         # Check status first. Error bodies may be HTML and must not leak secrets.
         status = exc.code
@@ -168,17 +249,19 @@ def image_search(image_path: str, top_k: int = 5) -> ToolResult:
 
 TOOLS = [Tool(
     name="image_search",
-    description=("Retrieve similar training MIMIC-CXR images and their paired original reports from the MedHEB API. "
-                 "Supply an actual server-prepared JPEG relative path, never a local path, URL or image upload. "
-                 "The service encodes images with MedSigLIP; it does not encode whole reports. Returns 0 to top_k "
-                 "image-level matches with reports, provenance, collection and cosine scores, not diagnostic probabilities. "
-                 "Train-only, same-patient and identical-image exclusions are required. Duplicate study evidence IDs "
-                 "may occur; cite the returned unique IDs. Remote image/report paths are not downloadable URLs. "
-                 "The configured collection may be a small demonstration gallery; inspect collection and scope."),
+    description=("Retrieve similar training images and original source annotations from the MedHEB API. "
+                 "Supply an actual server-prepared MIMIC JPEG relative path, never a local path or URL. "
+                 "Optional dataset and modality filters restrict references; both mean intersection. "
+                 "Without filters the source is MIMIC-CXR-JPG. MedSigLIP encodes images, not whole reports. "
+                 "Returns up to top_k deduplicated references with original reports, labels or Q&A, "
+                 "source dataset, collection and cosine scores, not diagnostic probabilities. "
+                 "Cite returned evidence IDs. Remote paths are provenance, not downloadable URLs."),
     parameters={"type": "object", "properties": {
         "image_path": {"type": "string", "minLength": 1, "maxLength": 512,
                        "description": "Actual prepared-manifest path: files/pXX/pPATIENT_ID/sSTUDY_ID/IMAGE_ID.jpg"},
         "top_k": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5},
+        "dataset": {"type": "string", "minLength": 1, "maxLength": 128, "description": "Restrict references to this dataset. Defaults to query dataset when no modality is set."},
+        "modality": {"type": "string", "enum": MODALITIES, "description": "Restrict references to this imaging modality; intersects dataset when both are given."},
     }, "required": ["image_path"], "additionalProperties": False},
     handler=image_search,
 )]
@@ -239,7 +322,7 @@ def make_tools(dataset_dir: Path | None, episode_id: str | None) -> list[Tool]:
     if not bound:
         raise ValueError("No image observations in this episode")
 
-    def search_observation(image_id: str, top_k: int = 5) -> ToolResult:
+    def search_observation(image_id: str, top_k: int = 5, dataset: str | None = None, modality: str | None = None) -> ToolResult:
         if not isinstance(image_id, str) or image_id not in bound:
             raise ValueError("image_id must refer to this episode observation")
         if type(top_k) is not int or not 1 <= top_k <= 10:
@@ -247,17 +330,21 @@ def make_tools(dataset_dir: Path | None, episode_id: str | None) -> list[Tool]:
         server_path = bound[image_id]
         if server_path is None:
             return _error("query_not_prepared", message="This observation image has no prepared server mapping")
-        return image_search(server_path, top_k)
+        return image_search(server_path, top_k, dataset=dataset, modality=modality)
 
     return [Tool(
         name="image_search",
         description=("Retrieve similar training chest images and their paired original reports for an observed "
                      "image in this episode. Choose its image_id; the tool resolves the prepared server path. "
+                     "Optional dataset/modality filters restrict reference sources (intersection when both are supplied). "
+                     "Results contain original reports, labels, or Q&A as available, not invented reports. "
                      "References are other patients, not verified findings for this patient. Cosine scores are "
                      "not diagnostic confidence. Cite returned evidence IDs. An unprepared query returns an error."),
         parameters={"type": "object", "properties": {
             "image_id": {"type": "string", "enum": sorted(bound)},
             "top_k": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5},
+        "dataset": {"type": "string", "minLength": 1, "maxLength": 128, "description": "Restrict references to this dataset. Defaults to query dataset when no modality is set."},
+        "modality": {"type": "string", "enum": MODALITIES, "description": "Restrict references to this imaging modality; intersects dataset when both are given."},
         }, "required": ["image_id"], "additionalProperties": False},
         handler=search_observation,
     )]

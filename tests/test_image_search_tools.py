@@ -401,3 +401,66 @@ def test_binding_configuration_and_missing_episode(bound_dataset, monkeypatch):
     with pytest.raises(ValueError, match="Set MEDHEB_QUERY_LOOKUP"):
         search.make_tools(root, "ep")
     assert search.make_tools(None, None) is search.TOOLS
+
+
+def scoped_response(dataset="MIMIC-CXR-JPG", modality="xray"):
+    data = response()
+    row = data["results"][0]
+    row.update(dataset="MIMIC-CXR-JPG", collection=data["collection"], modality="xray",
+               image_sha256="a"*64, decoded_pixel_sha256="b"*64, annotation_type="report", usage_scope="train_reference")
+    data.update(api_version=2, datasets=["MIMIC-CXR-JPG"], collections=[data["collection"]],
+                dataset="MIMIC-CXR-JPG", modality="xray", query_dataset="MIMIC-CXR-JPG",
+                requested_dataset=dataset, requested_modality=modality, deduplicated=True,
+                allow_unpartitioned=False)
+    return data
+
+
+def test_optional_scope_parameters_are_sent_in_json_and_citations_returned(dummy):
+    dummy["payload"] = scoped_response()
+    result = search.image_search(QUERY, 3, dataset="MIMIC-CXR-JPG", modality="xray")
+    assert "error" not in json.loads(result.text)
+    assert result.evidence_ids == ["mimic-train:050000002"]
+    assert json.loads(dummy["requests"][0]["body"]) == {
+        "image_path": QUERY, "top_k": 3, "dataset": "MIMIC-CXR-JPG", "modality": "xray"}
+
+
+@pytest.mark.parametrize("field,value", [("dataset", "CheXpert-small"), ("modality", "mri"),
+                                        ("usage_scope", "exploration_only_not_eval_safe"), ("duplicate_of", "owner")])
+def test_scoped_response_outside_requested_pool_is_refused(dummy, field, value):
+    dummy["payload"] = scoped_response()
+    dummy["payload"]["results"][0][field] = value
+    result = search.image_search(QUERY, dataset="MIMIC-CXR-JPG", modality="xray")
+    assert json.loads(result.text)["error"] == "invalid_response" and result.evidence_ids == []
+
+
+def test_scoped_class_annotations_are_preserved_without_fabricating_report(dummy):
+    data = scoped_response("CheXpert-small", "xray")
+    data.update(dataset="CheXpert-small", datasets=["CheXpert-small"])
+    row = data["results"][0]
+    row.update(dataset="CheXpert-small", annotation_type="class_label", labels={"Atelectasis": "1"},
+               image_path="train/patient0001/study1/view.jpg", image_id="view", evidence_id="chexpert:example", report=None)
+    dummy["payload"] = data
+    result = search.image_search(QUERY, dataset="CheXpert-small", modality="xray")
+    assert "error" not in json.loads(result.text)
+    assert json.loads(result.text)["results"][0]["report"] is None
+    assert result.evidence_ids == ["chexpert:example"]
+
+
+def test_duplicate_scoped_reports_are_rejected(dummy):
+    dummy["payload"] = scoped_response()
+    second = copy.deepcopy(dummy["payload"]["results"][0])
+    second.update(image_sha256="c"*64, evidence_id="mimic-train:050000003", study_id="050000003", score=.7,
+                  image_id="00000000-0000-0000-0000-000000000003")
+    second["image_path"] = second["image_path"].replace("s050000002", "s050000003").replace("000000000002.jpg", "000000000003.jpg")
+    dummy["payload"]["results"].append(second)
+    assert json.loads(search.image_search(QUERY, dataset="MIMIC-CXR-JPG", modality="xray").text)["error"] == "invalid_response"
+
+
+def test_bound_tool_exposes_filters_without_exposing_remote_query_paths(dummy, bound_dataset):
+    root, _, _ = bound_dataset
+    dummy["payload"] = scoped_response()
+    tool, = search.make_tools(root, "ep")
+    assert "dataset" in tool.parameters["properties"] and "modality" in tool.parameters["properties"]
+    result = tool.invoke(json.dumps({"image_id": "frontal", "top_k": 3, "dataset": "MIMIC-CXR-JPG", "modality": "xray"}))
+    assert "error" not in json.loads(result.text)
+    assert json.loads(dummy["requests"][0]["body"])["dataset"] == "MIMIC-CXR-JPG"
