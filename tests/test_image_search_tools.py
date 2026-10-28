@@ -537,3 +537,69 @@ def test_fixed_config_still_allows_model_to_answer_without_retrieval(dummy, boun
                   runs_root=tmp_path / "runs")
     assert rows(run)[0]["termination"] == "completed"
     assert not dummy["requests"]
+
+
+@pytest.mark.parametrize("mode", ["off", "tool", "prefetch"])
+def test_retrieval_modes_control_requests_context_and_citations(dummy, bound_dataset, tmp_path, mode):
+    from ama.runner import execute
+    from test_cli import messages, rows
+
+    root, _, _ = bound_dataset
+    dummy["payload"] = scoped_response()
+    config = tmp_path / "retrieval.json"
+    config.write_text('{"dataset":"MIMIC-CXR-JPG","modality":"xray","top_k":3}')
+    cite = ["mimic-train:050000002"] if mode == "prefetch" else []
+    model = FakeModel(decision(answer={"findings": "Synthetic"}, citations=cite))
+    run = execute(root, model, tools_path="src/ama/image_search_tools.py", retrieval_mode=mode,
+                  retrieval_config=config if mode != "off" else None, runs_root=tmp_path / "runs")
+    history, definitions = model.requests[0]
+    assert bool(definitions) is (mode == "tool")
+    assert len(dummy["requests"]) == (1 if mode == "prefetch" else 0)
+    assert ("SYNTHETIC REPORT" in json.dumps(history)) is (mode == "prefetch")
+    assert rows(run)[0]["decision"]["citations"] == cite
+    manifest = json.loads((run / "manifest.json").read_text())
+    assert manifest["retrieval"]["mode"] == mode
+    if mode == "prefetch":
+        assert not any(m["role"] == "tool" or m.get("tool_calls") for m in messages(run))
+        stats = rows(run)[0]["retrieval"]
+        assert stats["attempts"] == stats["successful_queries"] == 1
+        events = rows(run, "diagnostics.jsonl")
+        assert any(e["kind"] == "retrieval_prefetch" and e["success"] for e in events)
+        assert any(e["kind"] == "evidence_release" and e.get("origin") == "prefetch" for e in events)
+
+
+def test_off_needs_no_lookup_or_api_credentials(dummy, bound_dataset, tmp_path, monkeypatch):
+    from ama.runner import execute
+
+    root, _, _ = bound_dataset
+    monkeypatch.delenv("MEDHEB_QUERY_LOOKUP")
+    monkeypatch.delenv("MEDHEB_SEARCH_KEY")
+    model = FakeModel(decision())
+    execute(root, model, tools_path="src/ama/image_search_tools.py", retrieval_mode="off",
+            runs_root=tmp_path / "runs")
+    assert not dummy["requests"] and not model.requests[0][1]
+
+
+def test_prefetch_failure_is_visible_without_releasing_citations(dummy, bound_dataset, tmp_path):
+    from ama.runner import execute
+    from test_cli import rows
+
+    root, _, _ = bound_dataset
+    dummy["status"] = 503
+    model = FakeModel(decision())
+    run = execute(root, model, tools_path="src/ama/image_search_tools.py", retrieval_mode="prefetch",
+                  runs_root=tmp_path / "runs")
+    assert "retrieval_failed" in json.dumps(model.requests[0][0])
+    assert rows(run)[0]["retrieval"]["successful_queries"] == 0
+    assert not any(e["kind"] == "evidence_release" for e in rows(run, "diagnostics.jsonl"))
+
+
+def test_prefetch_chat_does_not_repeat_on_human_followup(dummy, bound_dataset, tmp_path):
+    from ama.runner import execute
+
+    root, _, _ = bound_dataset
+    model = FakeModel("first", "followup")
+    inputs = iter(["why?", "/quit"])
+    execute(root, model, mode="chat", episode_ids=["ep"], tools_path="src/ama/image_search_tools.py",
+            retrieval_mode="prefetch", input_fn=lambda _: next(inputs), runs_root=tmp_path / "runs")
+    assert len(model.requests) == 2 and len(dummy["requests"]) == 1

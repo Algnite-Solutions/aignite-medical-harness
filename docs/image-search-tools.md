@@ -133,7 +133,39 @@ tool schema; the tool result/history records each completed retrieval. Without
 
 This option fixes arguments **when retrieval is called**; it does not force a
 model to call the tool. Allow at least two model calls for a search/answer round
-trip. Automatic prefetch and retrieval-off run modes are not implemented here.
+trip. Use the explicit retrieval modes below to disable search or run automatic prefetch.
+
+## Retrieval modes
+
+`--retrieval-mode off|tool|prefetch` is available for run and chat:
+
+- `off`: removes only `image_search`; other tools remain available. The built-in
+  MedHEB factory skips lookup/credential preparation. Do not combine with a fixed
+  retrieval config. No image-search HTTP requests occur.
+- `tool`: exposes the configured search tool; the model decides whether to call it.
+- `prefetch`: queries every image evidence ID in the current observation before
+  its first model request, then supplies the original reference JSON as user
+  context. The model does not receive the search tool and cannot repeat it.
+  Human chat follow-ups reuse existing context without repeating retrieval.
+
+Without an explicit mode, previous behavior is preserved. Explicit `tool` and
+`prefetch` require `--tools` with exactly one compatible image_search tool;
+prefetch requires the observation-bound image_id interface. Current MedHEB binding
+still supports single-turn episodes only. Fixed arguments apply in tool and
+prefetch modes. Other model tools retain their normal behavior in all three modes.
+
+```bash
+ama run /path/to/dataset --model MODEL --tools src/ama/image_search_tools.py \
+  --retrieval-mode prefetch --retrieval-config retrieval.json --max-calls 8
+```
+
+Prefetch does not fabricate assistant tool calls. `retrieval_prefetch` events save
+actual arguments, result JSON, elapsed milliseconds and success; evidence-release
+events register citeable IDs. Each decision row separately records prefetch query
+counts and duration. Errors become explicit context with no citeable references;
+the model is instructed to disclose unavailability. Failed prefetch is never
+counted as successful retrieval. These logs can contain protected source reports.
+Run manifests record the selected mode and fixed arguments.
 
 ## Results and current service scope
 

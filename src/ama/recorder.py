@@ -32,7 +32,7 @@ class Recorder:
             "termination": "running",
         }
         if retrieval is not None:
-            self.manifest["retrieval"] = {"mode": "tool", "fixed_arguments": dict(retrieval)}
+            self.manifest["retrieval"] = retrieval
         if mode == "run":
             self.manifest["output_contract_version"] = 2
         self.manifest["log_schema_version"] = 3

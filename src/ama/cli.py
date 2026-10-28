@@ -78,6 +78,8 @@ def main(argv=None):
         command.add_argument("--runs-root", type=Path, default=Path("runs"))
         command.add_argument("--instruction-file", type=Path)
         command.add_argument("--tools", type=Path, help="trusted Python file exporting TOOLS")
+        command.add_argument("--retrieval-mode", choices=["off", "tool", "prefetch"],
+                             help="disable image search, let the model choose, or retrieve before answering")
         command.add_argument("--retrieval-config", type=Path,
                              help="JSON file fixing image_search dataset, modality and/or top_k")
         command.add_argument("--max-calls", type=int, default=8, help="model calls per input")
@@ -96,7 +98,7 @@ def main(argv=None):
                            episode_ids=[args.episode] if args.command == "chat" else args.episode,
                            split=getattr(args, "split", None), runs_root=args.runs_root,
                            instruction_file=args.instruction_file, tools_path=args.tools, max_calls=args.max_calls,
-                           retrieval_config=args.retrieval_config)
+                           retrieval_config=args.retrieval_config, retrieval_mode=args.retrieval_mode)
             manifest = json.loads((path / "manifest.json").read_text())
             print(f"{args.command}: {manifest['termination']} — {path}")
             if args.command == "run":

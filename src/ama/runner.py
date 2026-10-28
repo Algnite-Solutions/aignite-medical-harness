@@ -10,7 +10,7 @@ from .data import Decision, load_dataset, resolve_dataset_dir, validate_visible_
 from .decisions import normalize_decision
 from .model import IMAGE_TYPES, ModelError, image
 from .recorder import Recorder
-from .retrieval import configure_retrieval, load_retrieval_config
+from .retrieval import configure_retrieval, load_retrieval_config, prefetch_references, retrieval_policy
 from .tools import load_tools
 
 DECISION_PROMPT = '''After reviewing the evidence and using tools as needed, return one JSON object:
@@ -92,9 +92,10 @@ def exchange(agent, recorder, message, *, episode_id, turn_id):
 
 
 def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, runs_root=Path("runs"),
-            instruction_file=None, tools_path=None, max_calls=8, input_fn=None, retrieval_config=None) -> Path:
+            instruction_file=None, tools_path=None, max_calls=8, input_fn=None, retrieval_config=None, retrieval_mode=None) -> Path:
     retrieval = load_retrieval_config(retrieval_config)
-    if retrieval is not None and tools_path is None:
+    policy = retrieval_policy(retrieval_mode, retrieval)
+    if (retrieval is not None or retrieval_mode in {"tool", "prefetch"}) and tools_path is None:
         raise ValueError("--retrieval-config requires --tools with an image_search tool")
     dataset = load_dataset(resolve_dataset_dir(dataset_dir))
     validate_visible_files(dataset)
@@ -114,7 +115,7 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
         "This is exploratory chat. Respond naturally; JSON decisions are not required. "
         "Use only observations released so far; a follow-up is not a new dataset turn.")
     recorder = Recorder(runs_root, dataset=dataset, episodes=episodes, mode=mode, model=model,
-                        max_calls=max_calls, tools_path=tools_path, retrieval=retrieval)
+                        max_calls=max_calls, tools_path=tools_path, retrieval=policy)
     print(f"records: {recorder.run_dir}", flush=True)
     termination = "completed"
     interrupted = False
@@ -127,16 +128,24 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                         "decision": None, "termination": "not_executed", "error": "interrupted",
                         "model_calls": 0, "duration_ms": 0, "usage": None})
                 continue
+            tools = configure_retrieval(
+                load_tools(tools_path, dataset_dir=dataset.folder, episode_id=episode.id,
+                           disabled_tools=frozenset({"image_search"}) if retrieval_mode == "off" else frozenset()),
+                retrieval)
+            search_tools = [tool for tool in tools if tool.name == "image_search"]
+            if retrieval_mode in {"tool", "prefetch"} and len(search_tools) != 1:
+                raise ValueError("retrieval mode requires exactly one image_search tool")
+            prefetch_tool = search_tools[0] if retrieval_mode == "prefetch" else None
+            if prefetch_tool is not None and "image_id" not in prefetch_tool.parameters.get("properties", {}):
+                raise ValueError("prefetch requires an observation-bound image_search tool")
             agent = Agent(model, system=system,
-                          tools=configure_retrieval(
-                              load_tools(tools_path, dataset_dir=dataset.folder, episode_id=episode.id),
-                              retrieval),
-                          max_calls=max_calls)
+                          tools=[tool for tool in tools if tool is not prefetch_tool], max_calls=max_calls)
             recorder.event("episode_start", episode_id=episode.id,
                            tools=[tool.definition() for tool in agent.tools.values()])
             recorder.history(agent, episode_id=episode.id)
             if mode == "chat":
-                termination = explore(dataset, episode, agent, recorder, input_fn or input)
+                termination = explore(dataset, episode, agent, recorder, input_fn or input,
+                                      prefetch_tool=prefetch_tool, retrieval=retrieval)
                 break
             visible = set()
             stopped = None
@@ -148,10 +157,17 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                 else:
                     visible.update(e.id for e in turn.evidence)
                     message = render(turn, dataset.folder)
+                    retrieval_stats = None
+                    if prefetch_tool is not None:
+                        references, retrieval_stats = prefetch_references(
+                            prefetch_tool, turn, agent, recorder, episode_id=episode.id, fixed=retrieval)
+                        message.extend(references)
                     message.append(f"Final Decision turn_id: {turn.id}. Currently citeable evidence IDs: "
                                    + json.dumps(sorted(visible | agent.evidence_ids)))
                     row = exchange(agent, recorder, message,
                                    episode_id=episode.id, turn_id=turn.id)
+                    if retrieval_stats is not None:
+                        row["retrieval"] = retrieval_stats
                     if row["termination"] == "completed":
                         try:
                             allowed = visible | agent.evidence_ids
@@ -178,7 +194,7 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
     return recorder.run_dir
 
 
-def explore(dataset, episode, agent, recorder, input_fn):
+def explore(dataset, episode, agent, recorder, input_fn, *, prefetch_tool=None, retrieval=None):
     def show_activity(kind, value):
         if kind == "model_start":
             print("\n[model] waiting for response...", flush=True)
@@ -193,6 +209,10 @@ def explore(dataset, episode, agent, recorder, input_fn):
     message = render(episode.turns[index], dataset.folder)
     while True:
         turn = episode.turns[index]
+        if source == "dataset" and prefetch_tool is not None:
+            references, _ = prefetch_references(
+                prefetch_tool, turn, agent, recorder, episode_id=episode.id, fixed=retrieval)
+            message.extend(references)
         if source == "dataset":
             print(f"\n[dataset] Observation {index + 1}/{len(episode.turns)}: {turn.id}")
             for part in message:

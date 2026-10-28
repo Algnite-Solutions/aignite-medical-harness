@@ -40,3 +40,19 @@ def test_partial_config_does_not_invent_unset_filters(tmp_path):
     config.write_text('{"modality": "xray"}')
     assert load_retrieval_config(config) == {"modality": "xray"}
     assert load_retrieval_config(None) is None
+
+
+def test_off_preserves_unrelated_tools(tmp_path):
+    from fakes import call, calls, decision
+    model = FakeModel(calls(call()), decision(), decision("t2"))
+    run = execute(dataset(tmp_path), model, tools_path="examples/tools.py", retrieval_mode="off",
+                  runs_root=tmp_path / "runs")
+    assert model.requests[0][1][0]["function"]["name"] == "add"
+    assert json.loads((run / "manifest.json").read_text())["termination"] == "completed"
+
+
+def test_off_and_fixed_scope_are_not_silently_combined(tmp_path):
+    config = tmp_path / "retrieval.json"
+    config.write_text('{"top_k":3}')
+    with pytest.raises(ValueError, match="cannot be combined"):
+        execute(tmp_path, FakeModel(), retrieval_mode="off", retrieval_config=config)

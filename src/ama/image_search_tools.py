@@ -267,13 +267,16 @@ TOOLS = [Tool(
 )]
 
 
-def make_tools(dataset_dir: Path | None, episode_id: str | None) -> list[Tool]:
+def make_tools(dataset_dir: Path | None, episode_id: str | None, *,
+               disabled_tools: frozenset[str] = frozenset()) -> list[Tool]:
     """Bind single-turn observation IDs to prepared paths by exact image bytes.
 
     Only episodes.jsonl and that episode's images are read; targets and private
     provenance are never used. Multi-turn release state is not available here.
     Calls for unmapped images fail locally, allowing other episodes/views to run.
     """
+    if "image_search" in disabled_tools:
+        return []
     if dataset_dir is None and episode_id is None:
         return TOOLS  # Explicit server paths remain available for manual use.
     if dataset_dir is None or episode_id is None:
