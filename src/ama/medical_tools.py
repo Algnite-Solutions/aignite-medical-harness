@@ -474,12 +474,10 @@ TOOLS = [
          "Image-only table cells, references and supplements are not extracted. Unknown organizations stay empty. "
          "Use population/subtype/intent/year_to to restrict scope; unspecified metadata cannot meet explicit filters. "
          "Inspect returned fulltext sections for diagnostic criteria. "
-         "live=false performs offline search without fetching full text. "
          "Partial failures return an error object with available results.",
          _schema({"query": {"type": "string", "description": "Disease/topic in plain language; English/Chinese aliases for the indexed diseases are supported. Put raw syntax in search_expression."},
                   "max_results": {"type": "integer", "minimum": 1, "maximum": 50, "default": 5,
                                   "description": "Maximum combined ranked results, including local records."},
-                  "live": {"type": "boolean", "default": True},
                   "population": {"type": "string", "enum": ["", "adult", "pediatric", "older_adult"], "default": ""},
                   "subtype": {"type": "string", "enum": ["", "acute", "chronic", "autoimmune"], "default": ""},
                   "intent": {"type": "string", "enum": ["", "diagnosis", "investigation", "treatment"], "default": ""},
