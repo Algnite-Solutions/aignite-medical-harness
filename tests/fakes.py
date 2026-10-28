@@ -12,8 +12,10 @@ class FakeModel:
     def __init__(self, *replies):
         self.replies = iter(replies)
         self.requests = []
+        self.tool_choices = []
 
-    def complete(self, history, tools=None):
+    def complete(self, history, tools=None, *, tool_choice=None):
+        self.tool_choices.append(tool_choice)
         self.requests.append((copy.deepcopy(history), copy.deepcopy(tools)))
         reply = next(self.replies)
         if isinstance(reply, BaseException):

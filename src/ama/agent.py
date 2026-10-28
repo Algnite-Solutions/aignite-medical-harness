@@ -15,10 +15,11 @@ class CallLimitExceeded(RuntimeError):
 
 class Agent:
     def __init__(self, model, system: str = "", tools: list[Tool] | None = None, max_calls: int = 8,
-                 on_event=None):
+                 on_event=None, reserve_final_call: bool = False):
         if max_calls < 1:
             raise ValueError("max_calls must be positive")
         self.model, self.max_calls = model, max_calls
+        self.reserve_final_call = reserve_final_call
         self.tools = {tool.name: tool for tool in (tools or [])}
         if len(self.tools) != len(tools or []):
             raise ValueError("duplicate tool names")
@@ -39,13 +40,25 @@ class Agent:
         self.history.append({"role": "user", "content": content(message)})
         definitions = [tool.definition() for tool in self.tools.values()]
         try:
-            for _ in range(self.max_calls):
+            for round_index in range(self.max_calls):
+                final_call = self.reserve_final_call and bool(definitions) and round_index == self.max_calls - 1
+                if final_call:
+                    self.history.append({"role": "user", "content":
+                        "This is the final allowed model call. Tool use is now disabled. "
+                        "Do not request further searches or tools. Submit your final response now "
+                        "using the previously required format and only evidence already available. "
+                        "State uncertainty or abstain if evidence is insufficient; do not invent findings."})
                 # 1. 原样发出历史；记录每次调用，包括失败和中断。
                 started = time.monotonic()
                 call = {"message_index": len(self.history), "usage": None, "error": None}
+                if final_call:
+                    call["tool_choice"] = "none"
                 try:
                     self._emit("model_start")
-                    reply = self.model.complete(self.history, tools=definitions or None)
+                    if final_call:
+                        reply = self.model.complete(self.history, tools=definitions, tool_choice="none")
+                    else:
+                        reply = self.model.complete(self.history, tools=definitions or None)
                     if not isinstance(reply, dict):
                         raise ModelError("assistant message must be an object")
                     reply = copy.deepcopy(reply)
@@ -67,6 +80,8 @@ class Agent:
                 if reply["role"] != "assistant":
                     raise ModelError("expected assistant role")
                 requests = reply.get("tool_calls") or []
+                if final_call and requests:
+                    raise ModelError("model requested tools despite final-call tool_choice=none")
                 if not requests:
                     if not isinstance(reply.get("content"), str):
                         raise ModelError("final reply must contain text")

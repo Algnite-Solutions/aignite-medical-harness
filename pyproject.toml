@@ -24,10 +24,11 @@ include = ["ama*"]
 [tool.setuptools.package-data]
 "ama._vendor.automedbench_report" = ["LICENSE", "SOURCE.json"]
 "ama.importers" = ["pathvqa-source.lock.json"]
+ama = ["guidelines.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
-    "api: real-API integration test (opt-in: RUN_API_TESTS=1 plus provider key env; never run by default)",
+    "api: opt-in real API tests: RUN_API_TESTS=1 for model providers; RUN_MEDICAL_TOOLS_LIVE_TESTS=1 or RUN_PUBMED_LIVE_TESTS=1 for public retrieval",
 ]
 

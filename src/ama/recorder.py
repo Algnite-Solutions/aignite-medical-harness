@@ -18,7 +18,7 @@ def write_json(path: Path, value) -> None:
 
 class Recorder:
     def __init__(self, root: Path, *, dataset, episodes, mode, model,
-                 max_calls, tools_path=None):
+                 max_calls, tools_path=None, reserve_final_call=False):
         run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid4().hex[:8]
         self.run_dir = Path(root).resolve() / run_id
         self.run_dir.mkdir(parents=True)
@@ -33,6 +33,8 @@ class Recorder:
         }
         if mode == "run":
             self.manifest["output_contract_version"] = 2
+        if reserve_final_call:
+            self.manifest["reserve_final_call"] = True
         self.manifest["log_schema_version"] = 3
         write_json(self.run_dir / "manifest.json", self.manifest)
         self.messages: dict[str, list[dict]] = {}

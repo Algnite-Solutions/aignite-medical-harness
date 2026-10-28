@@ -94,7 +94,10 @@ class Model:
             raise ValueError(f"unknown model alias: {name}")
         return cls(name, models[name], timeout)
 
-    def complete(self, history: list[dict], tools: list[dict] | None = None) -> dict:
+    def complete(self, history: list[dict], tools: list[dict] | None = None, *,
+                 tool_choice: str | None = None) -> dict:
+        if tool_choice not in (None, "none"):
+            raise ValueError("tool_choice must be none or omitted")
         self.last_usage = None
         payload = {"model": self.config["model"], "messages": wire_messages(history),
                    "temperature": self.config.get("temperature", 0)}
@@ -105,6 +108,8 @@ class Model:
             payload["tools"] = tools
             if self.config.get("tool_call_parser") == "antangel":
                 payload["tool_choice"] = "none"
+        if tool_choice is not None:
+            payload["tool_choice"] = tool_choice
         request = urllib.request.Request(
             self.config["base_url"].rstrip("/") + "/chat/completions",
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),

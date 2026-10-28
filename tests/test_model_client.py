@@ -58,6 +58,16 @@ def test_tools_and_images_preserve_roles_and_ids(monkeypatch, tmp_path):
     assert "base64" not in json.dumps(history)
 
 
+def test_final_call_disables_tool_use_in_provider_payload(monkeypatch):
+    def respond(request, timeout):
+        payload = json.loads(request.data)
+        assert payload["tool_choice"] == "none"
+        assert payload["tools"] == [{"type": "function"}]
+        return Response(b'{"choices":[{"message":{"content":"final"}}]}')
+    monkeypatch.setattr(urllib.request, "urlopen", respond)
+    assert model(monkeypatch).complete([], tools=[{"type": "function"}], tool_choice="none")["content"] == "final"
+
+
 @pytest.mark.parametrize("body", [b"invalid", b"{}", b"null", b'{"choices":[]}'])
 def test_bad_api_responses_raise(monkeypatch, body):
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: Response(body))

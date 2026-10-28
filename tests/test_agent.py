@@ -92,6 +92,34 @@ def test_call_limit_keeps_tool_result_and_stops_session():
         agent.chat("again")
 
 
+def test_reserved_eighth_call_reads_seventh_result_and_cannot_search():
+    model = FakeModel(*[calls(call(id=f"call-{i}")) for i in range(7)], "final answer")
+    agent = Agent(model, tools=[addition()], max_calls=8, reserve_final_call=True)
+    assert agent.chat("go") == "final answer"
+    assert len(model.requests) == 8
+    assert model.tool_choices == [None] * 7 + ["none"]
+    history, definitions = model.requests[-1]
+    assert history[-2]["role"] == "tool" and json.loads(history[-2]["content"])["sum"] == 3
+    assert "Tool use is now disabled" in history[-1]["content"]
+    assert definitions and agent.calls[-1]["tool_choice"] == "none"
+
+
+def test_reserved_round_never_executes_a_noncompliant_tool_request():
+    invoked = []
+    tool = Tool("record", "record", {}, lambda: invoked.append(True))
+    agent = Agent(FakeModel(calls(call("record", "{}"))), tools=[tool],
+                  max_calls=1, reserve_final_call=True)
+    with pytest.raises(ModelError, match="despite final-call"):
+        agent.chat("go")
+    assert not invoked
+
+
+def test_reserved_final_call_allows_early_answer():
+    model = FakeModel("done")
+    assert Agent(model, tools=[addition()], reserve_final_call=True).chat("go") == "done"
+    assert model.tool_choices == [None]
+
+
 @pytest.mark.parametrize("error", [ModelError("offline"), KeyboardInterrupt()])
 def test_errors_propagate_without_retry(error):
     model = FakeModel(error)
