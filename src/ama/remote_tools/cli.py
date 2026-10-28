@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
+import signal
 from pathlib import Path
 
 from pydantic import Field
@@ -34,6 +35,7 @@ class SafeParser(argparse.ArgumentParser):
 
 def main(argv=None):
     server = None
+    old_sigterm = None
     try:
         parser = SafeParser(prog='ama tools', description=__doc__)
         sub = parser.add_subparsers(dest='command', required=True, parser_class=SafeParser)
@@ -76,6 +78,13 @@ def main(argv=None):
                     service.close()
                     raise
                 print(json.dumps({'stage': 'tools_service', 'status': 'listening', 'acceptance': 'not_run'}), flush=True)
+                # Docker stop sends SIGTERM. Exit through finally so active sessions close.
+                # Signal handlers can only be installed on the main Python thread.
+                import threading
+                if threading.current_thread() is threading.main_thread():
+                    def stop_service(signum, frame):
+                        raise KeyboardInterrupt()
+                    old_sigterm = signal.signal(signal.SIGTERM, stop_service)
                 server.serve_forever(poll_interval=0.5)
                 return 0
         print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -87,6 +96,8 @@ def main(argv=None):
     except (OSError, ValueError, TypeError, KeyError, ImportError, sqlite3.Error):
         category = 'tools_configuration_or_data_invalid'
     finally:
+        if old_sigterm is not None:
+            signal.signal(signal.SIGTERM, old_sigterm)
         if server is not None:
             server.server_close()
             if server.service.cleanup_failures:

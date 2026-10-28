@@ -1,0 +1,10 @@
+# CDM-only explicit override. CXR and PathVQA use the base file without this override.
+services:
+  infer:
+    volumes:
+      - type: bind
+        source: ${AMA_CLIENT_CONFIG:?CDM requires its verified candidate client config}
+        target: /config/tools-client.json
+        read_only: true
+        bind: {create_host_path: false}
+    command: [run, /dataset, --model, "${AMA_MODEL:?explicit model alias required}", --config, /config/ama.json, --remote-tools, /config/tools-client.json, --runs-root, /runs]

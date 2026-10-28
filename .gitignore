@@ -9,6 +9,7 @@ tmp/
 runs/
 **/provenance.jsonl
 dist/
+build/
 .DS_Store
 datasets/mimic_cdm/
 _agent/

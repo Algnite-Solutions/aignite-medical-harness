@@ -72,6 +72,9 @@ def main(argv=None):
     if arguments and arguments[0] == 'tools':
         from .remote_tools.cli import main as tools_main
         return tools_main(arguments[1:])
+    if arguments and arguments[0] == 'deployment':
+        from .deployment import main as deployment_main
+        return deployment_main(arguments[1:])
     _load_dotenv()
     parser = argparse.ArgumentParser(prog="ama", description="One Agent, dataset runs and exploratory chat")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -94,6 +97,7 @@ def main(argv=None):
     evaluate.add_argument("run_dir", type=Path)
     evaluate.add_argument("--scorer")
     sub.add_parser("tools", help="versioned remote tools init / check / serve / probe")
+    sub.add_parser("deployment", help="explicit isolated tools candidate plan / deploy / status / stop")
     sub.add_parser("regression", help="offline list / check / prepare (see ama regression --help)")
     from .importers import register_importers
     importer = sub.add_parser("import")

@@ -4,7 +4,7 @@
 阶段1只读核对的远端 main 为 `98e3fff3fe088e3230654585a572779589f9bacf`，与准备审计代码基线一致，无需合并同步。
 
 阶段1 交付配置草案、离线审计工具、历史结果及架构决策；阶段2已实现正式注册、配置、NAS资源引用与小型元数据制备和输入预检。尚未部署工具服务、运行模型回归或完成真实验收。
-后续工作按 [同一 PR 七阶段的计划与门槛](implementation-plan.zh-CN.md) 推进；当前已实现远端API，不包含Dockerfile、Compose或内网回归CI/CD。各阶段累积在同一个 PR，最终一起合并。
+后续工作按 [同一 PR 七阶段的计划与门槛](implementation-plan.zh-CN.md) 推进；当前已实现远端API，并提供[阶段4双镜像/NAS发布与手动候选入口](container-deployment.zh-CN.md)；实际构建与部署证据另行登记，尚无内网回归CI/CD。各阶段累积在同一个 PR，最终一起合并。
 
 阶段2命令、配置schema、权限边界和数据锁契约见 [注册与输入预检](config-and-input-preflight.zh-CN.md)。
 阶段3已实现[远端工具 / 显式初始化契约](remote-tools.zh-CN.md)，仅完成合成测试，实际CDM cohort与部署仍阻塞。
@@ -97,7 +97,7 @@ wheel安装到独立目录后，在仓库外执行list / prepare / check通过�
 NAS是数据唯一权威存储：mini不复制sample/full大图像或原始数据；本地仅保留小型元数据、锁、配置与运行记录。图片只通过显式、受限的NAS图像根只读访问；阶段4把图像资源目录ro挂到标准 `inputs/artifacts`，不挂整个含targets的dataset根。裸机未完成挂载时标准runner会报告前置缺失，不隐式复制或创建任意symlink。
 
 两镜像先在本仓库维护，以可选依赖和独立构建目标分开安装、发布；暂不拆仓库。
-默认 registry 为 GHCR，可替换为内网 registry。两个 CPU 镜像的目标平台均为 `linux/arm64` 和 `linux/amd64`；构建及依赖兼容性在 阶段4 实测。
+2026-10-28用户确定采用NAS镜像包分发：mini按提交SHA构建并docker save，经完整hash核验原子发布独立releases目录；Spark校验后docker load，不搭建registry、不发布GHCR。两个CPU镜像目标平台为`linux/arm64`和`linux/amd64`；实际构建及依赖兼容性在阶段4审计登记。
 模型 GPU 镜像与权重由现有模型服务单独管理，不纳入这两个 CPU 镜像。
 
 | 运行单元 | 生命周期与职责 | 数据与权限 |
@@ -112,11 +112,11 @@ mini 不新增远端 episode API；输入释放与评分继续使用标准本地
 
 代码和必要运行依赖进入镜像；数据、数据库、索引、模型权重、凭证不进入镜像层或构建上下文。
 运行时显式挂载受控数据和输出目录，凭证通过环境变量或站点 secret 注入。
-每次运行记录 harness / tools 的代码 SHA 和镜像 digest、平台、协议 / schema 版本、sample/full 的 data lock 摘要、工具数据 / 索引版本、模型身份。镜像可变 tag 不能替代 digest。模型只有别名时仍可运行验收和 CD，但报告必须明确无法锁定权重的复现限制，不宣称完全可复现。
+每次运行记录harness/tools代码SHA、实际Docker image ID、NAS镜像包SHA256/发布清单SHA、平台、基础镜像digest、依赖锁/context hash、协议/schema、sample/full data lock、工具数据/索引版本及模型身份。Docker image ID与包SHA不称registry digest；可变tag不能替代这些身份。模型只有别名时仍可运行验收和 CD，但报告必须明确无法锁定权重的复现限制，不宣称完全可复现。
 
 保留三种开源使用方式：本地 Python 安装并使用本地工具、单机 Compose、mini / Spark 分布式部署。
 本地 Python 是开发与无容器环境入口；wheel / venv 可用于这种安装方式，已不作为默认远端发布链。
-Compose 和双镜像的可执行文件由 阶段4 交付；本文件是架构约定，不能据此声称镜像已构建或平台已验证。
+Compose和双镜像的手动执行入口见[阶段4部署说明](container-deployment.zh-CN.md)；是否已构建、平台/挂载是否实际验证，须读取独立审计，不能由配置文件存在推断。
 
 ## 数据初始化与工具契约边界
 
@@ -135,17 +135,17 @@ info 需提供协议、代码 / 工具 schema、环境标识、工具数据及�
 
 ```mermaid
 flowchart LR
-  A[阶段4 构建候选 tools 镜像] --> B[手动部署独立候选环境]
+  A[阶段4 构建并经NAS发布候选tools镜像包] --> B[手动部署独立候选环境]
   B --> C[显式初始化并核验版本]
   C --> D[阶段5 指定 SHA 的 harness run → eval]
   D --> E[真实手动验收与报告]
   E --> F[阶段6 内部 PR / main sample 自动回归]
-  E --> G[阶段7 后续 CD 按 digest 提升共享环境]
+  E --> G[阶段7 按已验收发布清单SHA与image ID提升共享环境]
 ```
 
 候选工具环境必须在真实验收前部署（阶段4）；候选端口 / 环境标识、会话和输出与共享环境隔离。
-阶段5 使用候选 digest、data lock 和模型身份执行验收，不以仅启动成功或合成测试代替真实结果。
-只有针对实际 main 提交通过适用验收门槛的候选，阶段7 才允许把共享环境切换到对应已验收 digest，并提供上一 digest 及对应数据版本的回退记录。PR head 候选的验收不能直接作为共享提升依据；合并后须对实际 main 提交重新验收。
+阶段5使用候选发布清单/包SHA、实际image ID、data lock和模型身份执行验收，不以仅启动成功或合成测试代替真实结果。
+只有针对实际main提交通过适用验收门槛的候选，阶段7才允许把共享环境切换到对应已验收发布清单/image ID，并提供上一镜像身份及对应数据版本的回退记录。PR head候选的验收不能直接作为共享提升依据；合并后须对实际main提交重新验收。
 阶段4 候选发布不切换共享环境；阶段7 不能绕过 阶段5 的真实验收。
 
 当前无密钥 Ubuntu CI 仍只运行确定性检查，默认 PR checkout merge commit，并使用 cancel-in-progress。

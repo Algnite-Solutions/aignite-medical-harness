@@ -68,7 +68,7 @@ NAS是唯一权威数据来源，mini不复制sample/full图像或raw。阶段2�
 ## 服务与客户端配置
 
 服务配置schema `ama-tools-server-v1`包含：`data_directory`、`registration_sha256`、`code_version`、`environment_id`、`token_env`、`work_directory`，以及可选host / port / ttl_seconds / max_sessions。
-`code_version`与环境标识来自受控部署记录；阶段4再关联镜像digest。work_directory是工具侧临时会话区，与不可变数据库分开。
+`code_version`与环境标识来自受控部署记录；阶段4再关联NAS发布清单/包SHA和实际Docker image ID。work_directory是工具侧临时会话区，与不可变数据库分开。
 每个会话从只读DB加载独立病例副本；写入只发生在会话内存 / 临时区，不修改基准DB。
 
 客户端schema为 `ama-tools-client-v1`，base_url是服务根地址，不能附带 `/v1`、URL用户信息、query或fragment：
@@ -147,4 +147,4 @@ client可复用，但每次run只保存本run事件；所有调用 / 释放 / �
 2026-10-26最终全量离线测试 **348 passed**，包含真实HTTP loopback成功 / 负探针、HTTP200工具失败、timeout未知结果无重试、断连、重复call、版本 / schema / 全data身份、跨病例、未来图像、初始化源漂移 / 无targets、启动只读、取消 / 批量清理失败、execute→eval医学Decision保留和同client跨run隔离。
 wheel已构建并安装到独立目录，仓库外console的list / check / tools init / check / help通过；合成100例完成显式初始化和只读登记检查。屏蔽jsonschema / Pillow导入后，本地Tool、Agent及离线regression check仍可用。
 这些都是合成数据测试；没有运行MedAI / DGX真实模型推理，没有将缺失原open100冒充初始化就绪，也没有部署Spark工具服务。
-下一阶段仍需双镜像与最小只读挂载、候选部署、实际账户权限和远端网络 / 服务验收。
+阶段4入口见[双镜像与NAS候选部署](container-deployment.zh-CN.md)；实际构建、最小只读挂载、候选部署、账户权限和远端网络/服务验收另行登记。
