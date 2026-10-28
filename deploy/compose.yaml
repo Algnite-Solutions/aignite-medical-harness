@@ -23,7 +23,7 @@ services:
       MEDAI_API_KEY: ${MEDAI_API_KEY:-}
       DGX_API_KEY: ${DGX_API_KEY:-}
     extra_hosts: ["host.docker.internal:host-gateway"]
-    tmpfs: [/tmp:rw,noexec,nosuid,size=32m,uid=10001,gid=10001,mode=0700]
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=32m,uid=10001,gid=10001,mode=0700"]
     volumes:
       - type: bind
         source: ${AMA_INPUTS:?input-only metadata required}/dataset.json
@@ -74,7 +74,7 @@ services:
     network_mode: none
     restart: "no"
     working_dir: /work
-    tmpfs: [/tmp:rw,noexec,nosuid,size=32m,uid=10001,gid=10001,mode=0700]
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=32m,uid=10001,gid=10001,mode=0700"]
     volumes:
       - type: bind
         source: ${AMA_INPUTS:?input-only metadata required}/dataset.json
