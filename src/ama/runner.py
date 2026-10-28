@@ -10,6 +10,7 @@ from .data import Decision, load_dataset, resolve_dataset_dir, validate_visible_
 from .decisions import normalize_decision
 from .model import IMAGE_TYPES, ModelError, image
 from .recorder import Recorder
+from .retrieval import configure_retrieval, load_retrieval_config
 from .tools import load_tools
 
 DECISION_PROMPT = '''After reviewing the evidence and using tools as needed, return one JSON object:
@@ -91,7 +92,10 @@ def exchange(agent, recorder, message, *, episode_id, turn_id):
 
 
 def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, runs_root=Path("runs"),
-            instruction_file=None, tools_path=None, max_calls=8, input_fn=None) -> Path:
+            instruction_file=None, tools_path=None, max_calls=8, input_fn=None, retrieval_config=None) -> Path:
+    retrieval = load_retrieval_config(retrieval_config)
+    if retrieval is not None and tools_path is None:
+        raise ValueError("--retrieval-config requires --tools with an image_search tool")
     dataset = load_dataset(resolve_dataset_dir(dataset_dir))
     validate_visible_files(dataset)
     if episode_ids and split:
@@ -110,7 +114,7 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
         "This is exploratory chat. Respond naturally; JSON decisions are not required. "
         "Use only observations released so far; a follow-up is not a new dataset turn.")
     recorder = Recorder(runs_root, dataset=dataset, episodes=episodes, mode=mode, model=model,
-                        max_calls=max_calls, tools_path=tools_path)
+                        max_calls=max_calls, tools_path=tools_path, retrieval=retrieval)
     print(f"records: {recorder.run_dir}", flush=True)
     termination = "completed"
     interrupted = False
@@ -124,7 +128,9 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                         "model_calls": 0, "duration_ms": 0, "usage": None})
                 continue
             agent = Agent(model, system=system,
-                          tools=load_tools(tools_path, dataset_dir=dataset.folder, episode_id=episode.id),
+                          tools=configure_retrieval(
+                              load_tools(tools_path, dataset_dir=dataset.folder, episode_id=episode.id),
+                              retrieval),
                           max_calls=max_calls)
             recorder.event("episode_start", episode_id=episode.id,
                            tools=[tool.definition() for tool in agent.tools.values()])

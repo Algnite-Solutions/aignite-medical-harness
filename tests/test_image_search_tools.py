@@ -464,3 +464,76 @@ def test_bound_tool_exposes_filters_without_exposing_remote_query_paths(dummy, b
     result = tool.invoke(json.dumps({"image_id": "frontal", "top_k": 3, "dataset": "MIMIC-CXR-JPG", "modality": "xray"}))
     assert "error" not in json.loads(result.text)
     assert json.loads(dummy["requests"][0]["body"])["dataset"] == "MIMIC-CXR-JPG"
+
+
+@pytest.mark.parametrize("override", [None, {"top_k": 1}, {"top_k": True},
+                                      {"dataset": "CheXpert-small"}, {"modality": "ct"}])
+def test_fixed_retrieval_config_cli_round_trip(dummy, bound_dataset, tmp_path, monkeypatch, override):
+    from ama.cli import main
+    from ama.model import Model
+    from test_cli import messages, rows
+
+    root, _, _ = bound_dataset
+    fixed = {"dataset": "MIMIC-CXR-JPG", "modality": "xray", "top_k": 3}
+    config = tmp_path / "retrieval.json"
+    config.write_text(json.dumps(fixed))
+    dummy["payload"] = scoped_response()
+    replies = []
+    if override is not None:
+        replies.append(calls(call("image_search", json.dumps({"image_id": "frontal", **override}), id="bad")))
+    replies.extend([
+        calls(call("image_search", '{"image_id":"frontal"}', id="good")),
+        decision(answer={"findings": "Synthetic prediction"}, citations=["mimic-train:050000002"]),
+    ])
+    model = FakeModel(*replies)
+    monkeypatch.setattr(Model, "from_config", lambda *a, **kw: model)
+    assert main(["run", str(root), "--model", "test", "--tools", "src/ama/image_search_tools.py",
+                 "--retrieval-config", str(config), "--runs-root", str(tmp_path / "runs")]) == 0
+    run, = (tmp_path / "runs").iterdir()
+    schema = model.requests[0][1][0]["function"]
+    assert set(schema["parameters"]["properties"]) == {"image_id"}
+    assert schema["parameters"]["required"] == ["image_id"]
+    assert '"top_k": 3' in schema["description"]
+    # Conflicting model calls must not send HTTP, while the corrected call uses fixed settings.
+    assert len(dummy["requests"]) == 1
+    assert json.loads(dummy["requests"][0]["body"]) == {"image_path": QUERY, **fixed}
+    assert rows(run)[0]["decision"]["citations"] == ["mimic-train:050000002"]
+    assert any(m.get("tool_call_id") == "good" and "SYNTHETIC REPORT" in m["content"]
+               for m in model.requests[-1][0])
+    if override is not None:
+        assert any(m.get("tool_call_id") == "bad" and "fixed by the run" in m["content"]
+                   for m in messages(run))
+    config.write_text('{"top_k": 9}')
+    manifest = json.loads((run / "manifest.json").read_text())
+    assert manifest["retrieval"] == {"mode": "tool", "fixed_arguments": fixed}
+    assert KEY not in json.dumps(manifest) + json.dumps(messages(run))
+
+
+def test_fixed_partial_scope_preserves_other_arguments_and_original_tool(dummy, bound_dataset):
+    from ama.retrieval import configure_retrieval
+
+    root, _, _ = bound_dataset
+    original, = search.make_tools(root, "ep")
+    fixed = {"top_k": 3}
+    tool, = configure_retrieval([original], fixed)
+    fixed["top_k"] = 9  # Caller mutation cannot change the running policy.
+    assert "top_k" in original.parameters["properties"]
+    assert set(tool.parameters["properties"]) == {"image_id", "dataset", "modality"}
+    dummy["payload"] = scoped_response()
+    result = tool.invoke('{"image_id":"frontal","top_k":3,"dataset":"MIMIC-CXR-JPG","modality":"xray"}')
+    assert result.evidence_ids == ["mimic-train:050000002"]
+    assert json.loads(dummy["requests"][0]["body"])["top_k"] == 3
+
+
+def test_fixed_config_still_allows_model_to_answer_without_retrieval(dummy, bound_dataset, tmp_path):
+    from ama.runner import execute
+    from test_cli import rows
+
+    root, _, _ = bound_dataset
+    config = tmp_path / "retrieval.json"
+    config.write_text('{"top_k": 3}')
+    model = FakeModel(decision(answer={"findings": "Synthetic prediction"}))
+    run = execute(root, model, tools_path="src/ama/image_search_tools.py", retrieval_config=config,
+                  runs_root=tmp_path / "runs")
+    assert rows(run)[0]["termination"] == "completed"
+    assert not dummy["requests"]

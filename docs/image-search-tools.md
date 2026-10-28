@@ -95,6 +95,46 @@ In both modes `top_k` is an integer from 1 to 10, default 5. The HTTP request re
 `POST /search/image` with `image_path`, `top_k`, and optional `dataset` / `modality` fields; `X-API-Key` is a header. Registering
 the tool makes it available; the model decides whether to call it.
 
+## Fixed retrieval arguments for one run
+
+Use `--retrieval-config` on `ama run` or `ama chat` to fix search scope and result
+count in a trusted JSON file. For example, save this as `retrieval.json`:
+
+```json
+{"dataset":"MIMIC-CXR-JPG","modality":"xray","top_k":3}
+```
+
+```bash
+ama run /path/to/processed/dataset --model MODEL \
+  --tools src/ama/image_search_tools.py \
+  --retrieval-config retrieval.json --max-calls 8
+```
+
+AMA removes the configured arguments from the model-facing tool schema, describes
+the fixed values in the tool definition, and injects them into every HTTP search.
+The model still chooses an observation `image_id`. Any attempt to override a fixed
+value fails locally before an HTTP request; supplying the same value is allowed.
+Only the fields present in the file are fixed: omitted fields retain their existing
+model-selectable behavior. For modality-only routing, fix just `modality` (and
+optionally `top_k`); without fixing `dataset`, the model can still narrow the pool.
+
+The file accepts only `dataset`, `modality` and `top_k`; at least one is required,
+null values are rejected, and `top_k` must be an integer from 1 to 10. Do not put
+credentials in this file. The selector syntax is checked locally; dataset existence
+and dataset/modality compatibility are checked by the server when queried.
+A missing or incompatible `image_search` tool fails before that episode's model
+request. Other tools retain their original behavior.
+
+`manifest.json` records a snapshot under
+`retrieval: {"mode":"tool","fixed_arguments":{...}}`, so later edits to the file do
+not change the saved settings. The saved `episode_start` event records the actual
+tool schema; the tool result/history records each completed retrieval. Without
+`--retrieval-config`, existing tool behavior and run manifests are preserved.
+
+This option fixes arguments **when retrieval is called**; it does not force a
+model to call the tool. Allow at least two model calls for a search/answer round
+trip. Automatic prefetch and retrieval-off run modes are not implemented here.
+
 ## Results and current service scope
 
 Results preserve original report text/newlines, image/report provenance, string
