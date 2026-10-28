@@ -157,6 +157,8 @@ the former 800-character cutoff (`abstract_truncated=false`). By default,
 `include_fulltext=True` also fetches accessible Europe PMC abstract/body XML text
 for each ranked result, without a character cutoff. Each record reports
 `fulltext_status` and either a `fulltext` result or an explicit error. Set
+The model-facing tool schema does not expose `include_fulltext=False`, so model
+calls attempt to fetch accessible full text. Direct Python callers can still use
 `include_fulltext=False` for metadata only. Missing access is never represented
 as having read the full article.
 Duplicate publications retain available identifiers and free full-text links from
