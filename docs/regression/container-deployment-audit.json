@@ -1,0 +1,220 @@
+{
+  "schema": "ama-container-deployment-audit-v1",
+  "audited_on": "2026-10-28",
+  "acceptance": "not_run",
+  "distribution": "nas-docker-save-archives",
+  "registry_used": false,
+  "image_code_sha": "16df888b4dd00117d05918cc55ba5cf2c63e533f",
+  "compose_code_sha": "e397f36660c10eaa1af5d7f2da254e031d0d6e52",
+  "release_sha256": "d96f3637c3049152b994d5f4b78a054cc713242c954f2eb21a64fe5e1d7de62c",
+  "context_sha256": "4d97e7a262513da2ed8e0ac54c9cc8b4210168fa8ff432800bd9e620bbc9ac16",
+  "base_image": "python:3.12-slim-bookworm@sha256:6dd8b6dab6b3adc7812bab69eca5dbdc1a5cc690ad28306d234ffb4ef8ac9753",
+  "dependency_locks": {
+    "build": "53615811dc1d1f22b94617262702e9d02d56d5d8a0a180227344c700fcddae60",
+    "harness": "f62ea2c037a20ed1f664abd9159c79ee9a2a73031ad64e88af32bc066147a9cc",
+    "tools": "3ad66eb7c85e2eb3e9ac63edc22ed85846131216caa404688c8fdf11a9a33445"
+  },
+  "images": [
+    {
+      "archive": "ama-harness-arm64.tar",
+      "archive_bytes": 352993280,
+      "archive_sha256": "727b978415e3a29e14b319eba540c66278a01b60bdbc0015a156b3233ad90966",
+      "image_id": "sha256:e8b40011efb8e08d1920d8c4c575192985dec58f69130378f5dd67821b434e64",
+      "platform": "linux/arm64",
+      "role": "harness"
+    },
+    {
+      "archive": "ama-tools-arm64.tar",
+      "archive_bytes": 194708992,
+      "archive_sha256": "041f410d3a4d3d03bd7c768c342e6be7dd6123ae3683d444781901db211cf17d",
+      "image_id": "sha256:585eb8032db7e1215729a5994e22807a5460955f0d2845d61f08b4284cd18155",
+      "platform": "linux/arm64",
+      "role": "tools"
+    },
+    {
+      "archive": "ama-harness-amd64.tar",
+      "archive_bytes": 341260800,
+      "archive_sha256": "31c3564c1907916196bdc1f600f22262efa5e674bdab7b4dc5913ac6744f4974",
+      "image_id": "sha256:2c2529653274f1da5c5931ac1c57e6cfa51570f94e08bfd492f377631fe3ba37",
+      "platform": "linux/amd64",
+      "role": "harness"
+    },
+    {
+      "archive": "ama-tools-amd64.tar",
+      "archive_bytes": 168274944,
+      "archive_sha256": "2073f8a061189b8cc460c70c7bf9603ba7e0c3056db3557618757e28da8630d1",
+      "image_id": "sha256:9760deb1540ff854b3c9896fa37245f385080710e417b65a180b43d2f3b602b8",
+      "platform": "linux/amd64",
+      "role": "tools"
+    }
+  ],
+  "image_smoke": [
+    {
+      "role": "harness",
+      "platform": "linux/arm64",
+      "image_id": "sha256:e8b40011efb8e08d1920d8c4c575192985dec58f69130378f5dd67821b434e64",
+      "status": "passed",
+      "uid": 10001,
+      "network": "none"
+    },
+    {
+      "role": "tools",
+      "platform": "linux/arm64",
+      "image_id": "sha256:585eb8032db7e1215729a5994e22807a5460955f0d2845d61f08b4284cd18155",
+      "status": "passed",
+      "uid": 10001,
+      "network": "none"
+    },
+    {
+      "role": "harness",
+      "platform": "linux/amd64",
+      "image_id": "sha256:2c2529653274f1da5c5931ac1c57e6cfa51570f94e08bfd492f377631fe3ba37",
+      "status": "passed",
+      "uid": 10001,
+      "network": "none"
+    },
+    {
+      "role": "tools",
+      "platform": "linux/amd64",
+      "image_id": "sha256:9760deb1540ff854b3c9896fa37245f385080710e417b65a180b43d2f3b602b8",
+      "status": "passed",
+      "uid": 10001,
+      "network": "none"
+    }
+  ],
+  "publication": {
+    "status": "published",
+    "same_nas_mapping_verified": true,
+    "source_and_destination_archives_verified": true
+  },
+  "spark_import": {
+    "status": "imported",
+    "release_sha256": "d96f3637c3049152b994d5f4b78a054cc713242c954f2eb21a64fe5e1d7de62c",
+    "code_sha": "16df888b4dd00117d05918cc55ba5cf2c63e533f",
+    "platform": "linux/arm64",
+    "identity_kind": "docker-image-id-and-archive-sha256"
+  },
+  "tools_initialization": {
+    "status": "prepared",
+    "adapter": "mimic-cdm",
+    "data_kind": "synthetic",
+    "episodes": 100,
+    "targets_imported": false
+  },
+  "candidate": {
+    "readiness": "verified",
+    "final_state": "stopped",
+    "container_lifecycle": {
+      "status": "passed",
+      "restart": "verified",
+      "cleanup": "verified",
+      "immutable_database": "verified",
+      "isolated_sessions": 2
+    }
+  },
+  "cross_host": {
+    "schema": "ama-step4-cross-host-v1",
+    "status": "passed",
+    "acceptance": "not_run",
+    "data_kind": "synthetic",
+    "code_sha": "16df888b4dd00117d05918cc55ba5cf2c63e533f",
+    "candidate": "candidate-step4-20261028-16df888",
+    "scope": "authenticated_info_and_one_tool_session",
+    "tool_schema": "verified",
+    "version_identity": "verified",
+    "cleanup": "verified",
+    "model_calls": 0
+  },
+  "container_boundary_checks": {
+    "container": {
+      "status": "passed",
+      "readonly_root": true,
+      "nonroot_uid": 10001,
+      "readonly_file_mounts": 4,
+      "targets_mounted": false,
+      "docker_socket_mounted": false,
+      "session_storage": "bounded_tmpfs",
+      "memory_mb": 512,
+      "pids_limit": 128
+    },
+    "negative_manifest_probe": {
+      "status": "passed",
+      "exit_code": 2,
+      "category": "release_manifest_identity_mismatch"
+    }
+  },
+  "mount_checks": [
+    {
+      "schema": "ama-step4-mount-smoke-v1",
+      "code_sha": "16df888b4dd00117d05918cc55ba5cf2c63e533f",
+      "scope": "container_permissions_only",
+      "acceptance": "not_run",
+      "nas_data_copied": false,
+      "benchmark": "mimic-cxr",
+      "episodes_visible": 100,
+      "inference_targets": "unavailable",
+      "subprocess_targets": "unavailable",
+      "scorer_references": "available_readonly",
+      "results": [
+        {
+          "role": "infer",
+          "status": "passed",
+          "uid": 10001
+        },
+        {
+          "role": "score",
+          "status": "passed",
+          "uid": 10001
+        }
+      ]
+    },
+    {
+      "schema": "ama-step4-mount-smoke-v1",
+      "code_sha": "16df888b4dd00117d05918cc55ba5cf2c63e533f",
+      "scope": "container_permissions_only",
+      "acceptance": "not_run",
+      "nas_data_copied": false,
+      "benchmark": "pathvqa",
+      "episodes_visible": 100,
+      "inference_targets": "unavailable",
+      "subprocess_targets": "unavailable",
+      "scorer_references": "available_readonly",
+      "results": [
+        {
+          "role": "infer",
+          "status": "passed",
+          "uid": 10001
+        },
+        {
+          "role": "score",
+          "status": "passed",
+          "uid": 10001
+        }
+      ]
+    }
+  ],
+  "cleanup": {
+    "existing_services_running": 5,
+    "candidate_containers_remaining": 0,
+    "shared_switch_performed": false,
+    "model_service_running": true
+  },
+  "model_calls": 0,
+  "real_cohort_acceptance": "not_run",
+  "remaining": [
+    "original_cdm_open100_missing",
+    "model_capabilities_unverified",
+    "run_budgets_unmeasured",
+    "automatic_ci_not_enabled",
+    "shared_promotion_not_implemented"
+  ],
+  "stage": "container_deployment",
+  "infrastructure_status": "verified",
+  "tests": {
+    "passed": 375,
+    "duration_seconds": 6.63,
+    "real_loopback_included": true,
+    "actual_compose_parser_included": true,
+    "code_sha": "e397f36660c10eaa1af5d7f2da254e031d0d6e52"
+  }
+}

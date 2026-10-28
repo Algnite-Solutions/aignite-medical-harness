@@ -31,7 +31,7 @@ GitHub Actions runs the deterministic tests and an installed-CLI check on Python
 and updates to `main`. CI requires no model API keys.
 
 The [regression environment plan (Chinese)](docs/regression/README.zh-CN.md) records preparation audits,
-the two-image deployment architecture, and seven stages accumulated in one PR. Stages 1–3 provide offline preparation, input preflight, and synthetic remote-tool validation; live regression acceptance is still pending.
+the two-image deployment architecture, and seven stages accumulated in one PR. Stages 1–4 provide offline preparation, input preflight, remote tools, and verified two-image/NAS distribution and manual candidate infrastructure. Live model regression acceptance, internal CI, and shared promotion remain pending.
 
 Models are aliases in `ama.json`; fake models exist only in tests. A configured alias is not a guarantee
 that a provider supports images, tools, or their combination. Requests use standard Chat Completions;
