@@ -143,11 +143,13 @@ from .importers.mimic_cdm import score_mimic_cdm
 from .importers.mimic_cdm_benchmark import score_mimic_cdm_open
 from .importers.symptom2disease import SCORER as SYMPTOM2DISEASE_SCORER, score_symptom2disease
 from .cxr_report import SCORER as CXR_REPORT_SCORER, score_mimic_cxr_report
+from .cxr_report_v2 import SCORER as CXR_V2_SCORER, score_mimic_cxr_report_v2
 from .pathvqa_score import score_pathvqa
 
 REGISTRY = {"rocov2": score_rocov2, "unscored": score_unscored,
             "mimic_cdm": score_mimic_cdm, "mimic_cdm_open": score_mimic_cdm_open,
             SYMPTOM2DISEASE_SCORER: score_symptom2disease,
             CXR_REPORT_SCORER: score_mimic_cxr_report,
+            CXR_V2_SCORER: score_mimic_cxr_report_v2,
             "pathvqa_v1": score_pathvqa}
 
