@@ -284,3 +284,9 @@ message range and call count. Final task scoring still uses the final Decision;
 report first-pass compliance separately from post-correction compliance. The
 run manifest records enabled retries. `scripts/run_mimic_cxr.sh` now defaults to
 8 model calls; override MAX_CALLS for a tighter budget.
+
+
+For complete MIMIC query preparation and isolation checks, see
+[medheb-query-preparation.md](medheb-query-preparation.md). For small, budgeted
+real-model comparisons and output/failure reporting, see
+[medheb-retrieval-experiments.md](medheb-retrieval-experiments.md).

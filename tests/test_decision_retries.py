@@ -79,3 +79,15 @@ def test_valid_answer_and_api_failure_are_not_retried(tmp_path):
 def test_invalid_retry_count_rejected_before_model(tmp_path, value):
     with pytest.raises(ValueError, match='decision_retries'):
         execute(tmp_path, FakeModel(), decision_retries=value)
+
+
+def test_tool_round_trip_can_then_correct_format_when_budget_allows(tmp_path):
+    bad = '{"findings":"Synthetic","citations":[]}'
+    model = FakeModel(calls(call()), bad, strict())
+    run = execute(single_turn(tmp_path), model, tools_path='examples/tools.py', decision_retries=1,
+                  max_calls=3, runs_root=tmp_path / 'runs')
+    row, = rows(run)
+    assert row['model_calls'] == 3 and row['termination'] == 'completed'
+    assert [r['model_calls'] for r in row['decision_attempts']] == [2, 1]
+    assert [r['strict_compliance'] for r in row['decision_attempts']] == [False, True]
+    assert any(m.get('content') == bad for m in messages(run))
