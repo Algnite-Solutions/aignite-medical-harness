@@ -160,3 +160,9 @@ API 错误或调用上限终止当前样本，继续下一例；Ctrl-C 保存后
 模型原文保留在 `decisions.jsonl`，参考原文在数据集的 `targets.jsonl`，按样本和轮次 ID 对照。
 词重合与 CUI 重合不是临床正确率。
 
+
+## 检索工具整合与受控验证
+
+医学文本检索实验可用 `--tools examples/medical_text_tools.py` 固定四个检索工具。
+添加 `--reserve-final-call --max-calls 8` 可保留最后一轮作答；影像专家仍可通过原新版入口单独使用。
+整合版本、测试及四例验证见[整合记录](docs/medical-search-integration-result.zh-CN.md)。
