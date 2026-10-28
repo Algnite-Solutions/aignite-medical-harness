@@ -91,8 +91,63 @@ def exchange(agent, recorder, message, *, episode_id, turn_id):
     return row
 
 
+
+def decision_exchange(agent, recorder, message, *, episode_id, turn_id, visible, retries):
+    """Optional, audited model correction; all attempts share one max_calls budget."""
+    limit = agent.max_calls
+    attempts, exchanges = [], []
+    try:
+        for attempt in range(retries + 1):
+            agent.max_calls = limit - sum(row["model_calls"] for row in exchanges)
+            row = exchange(agent, recorder, message, episode_id=episode_id, turn_id=turn_id)
+            exchanges.append(row)
+            if row["termination"] == "completed":
+                try:
+                    row["decision"], row["output_validation"] = normalize_decision(
+                        row["reply"], turn_id, visible | agent.evidence_ids)
+                except (ValueError, TypeError) as exc:
+                    row.update(termination="invalid_decision", error=str(exc))
+            checks = row.get("output_validation") or {}
+            valid = row["termination"] == "completed" and checks.get("strict_compliance") is True \
+                and checks.get("citations") in {"valid", "empty"}
+            record = {"attempt": attempt + 1, "termination": row["termination"],
+                      "strict_compliance": valid, "error": row["error"],
+                      "message_range": row["message_range"], "model_calls": row["model_calls"]}
+            attempts.append(record)
+            if retries:
+                recorder.event("decision_validation", episode_id=episode_id, turn_id=turn_id, **record)
+            remaining = limit - sum(item["model_calls"] for item in exchanges)
+            if (valid or attempt == retries or remaining <= 0
+                    or row["termination"] not in {"completed", "invalid_decision"}):
+                break
+            message = ("Your last answer did not satisfy the required final Decision format. "
+                       "Correct the format using only evidence already released; preserve your clinical conclusion. "
+                       "Do not invent new findings or citations. Return exactly one JSON object, without prose, "
+                       "using the four fields shown below. Put task fields such as findings inside answer.\n"
+                       + json.dumps({"turn_id": turn_id, "answer": {"<task field>": "<your answer>"},
+                                     "citations": [], "reasoning_summary": "<brief evidence-based summary>"})
+                       + "\nUse only these exact citation IDs if relevant: "
+                       + json.dumps(sorted(visible | agent.evidence_ids)))
+    finally:
+        agent.max_calls = limit
+    result = dict(exchanges[-1])
+    result["message_range"] = [exchanges[0]["message_range"][0], exchanges[-1]["message_range"][1]]
+    result["model_calls"] = sum(row["model_calls"] for row in exchanges)
+    result["duration_ms"] = sum(row["duration_ms"] for row in exchanges)
+    usage = [row["usage"] for row in exchanges if row["usage"] is not None]
+    result["usage"] = {key: sum(row.get(key, 0) for row in usage)
+                       for key in ("prompt_tokens", "completion_tokens", "total_tokens")} if usage else None
+    if retries:
+        result["decision_attempts"] = attempts
+    return result
+
+
 def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, runs_root=Path("runs"),
-            instruction_file=None, tools_path=None, max_calls=8, input_fn=None, retrieval_config=None, retrieval_mode=None) -> Path:
+            instruction_file=None, tools_path=None, max_calls=8, input_fn=None, retrieval_config=None, retrieval_mode=None, decision_retries=0) -> Path:
+    if type(decision_retries) is not int or not 0 <= decision_retries <= 2:
+        raise ValueError("decision_retries must be an integer from 0 to 2")
+    if mode != "run" and decision_retries:
+        raise ValueError("decision retries are only available for run")
     retrieval = load_retrieval_config(retrieval_config)
     policy = retrieval_policy(retrieval_mode, retrieval)
     if (retrieval is not None or retrieval_mode in {"tool", "prefetch"}) and tools_path is None:
@@ -115,7 +170,7 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
         "This is exploratory chat. Respond naturally; JSON decisions are not required. "
         "Use only observations released so far; a follow-up is not a new dataset turn.")
     recorder = Recorder(runs_root, dataset=dataset, episodes=episodes, mode=mode, model=model,
-                        max_calls=max_calls, tools_path=tools_path, retrieval=policy)
+                        max_calls=max_calls, tools_path=tools_path, retrieval=policy, decision_retries=decision_retries)
     print(f"records: {recorder.run_dir}", flush=True)
     termination = "completed"
     interrupted = False
@@ -164,18 +219,11 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                         message.extend(references)
                     message.append(f"Final Decision turn_id: {turn.id}. Currently citeable evidence IDs: "
                                    + json.dumps(sorted(visible | agent.evidence_ids)))
-                    row = exchange(agent, recorder, message,
-                                   episode_id=episode.id, turn_id=turn.id)
+                    row = decision_exchange(agent, recorder, message, episode_id=episode.id,
+                                            turn_id=turn.id, visible=visible, retries=decision_retries)
                     if retrieval_stats is not None:
                         row["retrieval"] = retrieval_stats
-                    if row["termination"] == "completed":
-                        try:
-                            allowed = visible | agent.evidence_ids
-                            row["decision"], row["output_validation"] = normalize_decision(
-                                row["reply"], turn.id, allowed)
-                        except (ValueError, TypeError) as exc:
-                            row.update(termination="invalid_decision", error=str(exc))
-                    else:
+                    if row["termination"] not in {"completed", "invalid_decision"}:
                         stopped = row["termination"]
                     if row["termination"] != "completed":
                         termination = "completed_with_errors"

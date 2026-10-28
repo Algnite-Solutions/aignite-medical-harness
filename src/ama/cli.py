@@ -75,6 +75,8 @@ def main(argv=None):
                              required=mode == "chat")
         if mode == "run":
             command.add_argument("--split")
+            command.add_argument("--decision-retries", type=int, choices=range(3), default=0,
+                                 help="format correction attempts within max-calls (default: 0)")
         command.add_argument("--runs-root", type=Path, default=Path("runs"))
         command.add_argument("--instruction-file", type=Path)
         command.add_argument("--tools", type=Path, help="trusted Python file exporting TOOLS")
@@ -98,7 +100,8 @@ def main(argv=None):
                            episode_ids=[args.episode] if args.command == "chat" else args.episode,
                            split=getattr(args, "split", None), runs_root=args.runs_root,
                            instruction_file=args.instruction_file, tools_path=args.tools, max_calls=args.max_calls,
-                           retrieval_config=args.retrieval_config, retrieval_mode=args.retrieval_mode)
+                           retrieval_config=args.retrieval_config, retrieval_mode=args.retrieval_mode,
+                           decision_retries=getattr(args, "decision_retries", 0))
             manifest = json.loads((path / "manifest.json").read_text())
             print(f"{args.command}: {manifest['termination']} — {path}")
             if args.command == "run":

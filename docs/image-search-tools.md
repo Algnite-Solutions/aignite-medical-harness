@@ -263,3 +263,24 @@ reach the next model context and reference IDs become citeable. It prints only a
 summary, without report text or patient identifiers. It does not call an LLM
 provider or measure clinical quality. The test is skipped by default; enabling it
 uses the configured service and consumes query-encoding resources.
+
+## Optional Decision format correction
+
+`ama run --decision-retries 1` permits one explicit model correction after an
+invalid or non-strict final Decision. The default is 0 (existing behavior);
+maximum is 2. All initial, tool-loop and correction requests share the same
+`--max-calls` budget for that observation. No correction is sent after an API
+error, interruption, or exhausted call budget. Chat has no Decision retries.
+
+The correction prompt repeats the actual turn ID and released citation IDs and
+asks the model to preserve its clinical conclusion. AMA does not wrap malformed
+answers, insert fields, rewrite findings, relax the parser or alter the scorer.
+The model can change its response, so this is an explicit inference intervention,
+not a deterministic repair. Compare experiments with the same retry policy.
+
+Every original answer remains in messages.json. `decision_validation` events and
+`decision_attempts` in the decision row preserve each attempt's validation,
+message range and call count. Final task scoring still uses the final Decision;
+report first-pass compliance separately from post-correction compliance. The
+run manifest records enabled retries. `scripts/run_mimic_cxr.sh` now defaults to
+8 model calls; override MAX_CALLS for a tighter budget.
