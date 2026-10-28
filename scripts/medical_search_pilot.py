@@ -12,11 +12,34 @@ from pathlib import Path
 
 from ama.cli import _eval_run, _load_dotenv
 from ama.data import load_dataset
-from ama.model import Model
+from ama.model import Model, ModelError
 from ama.recorder import write_json
 from ama.runner import execute
 from ama.tools import load_tools
 
+
+
+class PacedModel(Model):
+    """Space requests and retry only HTTP 429 responses without a generated answer."""
+    last_started = 0.0
+
+    def __init__(self, *args, request_interval=0.0, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.request_interval = request_interval
+
+    def complete(self, *args, **kwargs):
+        for attempt in range(3):
+            time.sleep(max(0, self.request_interval - (time.monotonic() - PacedModel.last_started)))
+            PacedModel.last_started = time.monotonic()
+            try:
+                return super().complete(*args, **kwargs)
+            except ModelError as exc:
+                if exc.http_status != 429 or attempt == 2:
+                    raise
+                delay = 30 * (attempt + 1)
+                print(json.dumps({"event": "http_429_retry", "retry": attempt + 1,
+                                  "delay_seconds": delay, "same_messages": True}), flush=True)
+                time.sleep(delay)
 
 def retrieval_records(history):
     """Retain requests/results and classify transport outcomes, not clinical value."""
@@ -77,7 +100,11 @@ def main():
     parser.add_argument("--episode", action="append")
     parser.add_argument("--arms", nargs="+", choices=("baseline", "search"), default=["baseline", "search"])
     parser.add_argument("--reserve-final-call", action="store_true")
+    parser.add_argument("--keep-failed-attempts", action="store_true")
+    parser.add_argument("--request-interval", type=float, default=0.0)
     args = parser.parse_args()
+    if args.request_interval < 0:
+        parser.error("request interval must be nonnegative")
     _load_dotenv()
     args.out.mkdir(parents=True, exist_ok=True)
     ids = [ep.id for ep in load_dataset(args.dataset).episodes]
@@ -121,10 +148,11 @@ def main():
     for case_id in ids:
         for arm in dict.fromkeys(args.arms):
             key = f"{case_id}/{arm}"
-            if key in progress and progress[key]["termination"] not in {"api_error", "interrupted"}:
+            if key in progress and (args.keep_failed_attempts or progress[key]["termination"] not in {"api_error", "interrupted"}):
                 continue
             started = time.monotonic()
-            path = execute(args.dataset, Model(args.model, model_config, timeout=120),
+            path = execute(args.dataset, PacedModel(args.model, model_config, timeout=120,
+                                                   request_interval=args.request_interval),
                            episode_ids=[case_id], runs_root=args.out / arm,
                            instruction_file=instruction,
                            tools_path=Path(settings["tools"]) if arm == "search" else None,

@@ -25,3 +25,39 @@ def test_paired_comparison_excludes_transport_failures_and_unattempted_cases():
     assert summary["search"]["completed"] == 1
     assert summary["search"]["accuracy_completed"] == 1
     assert summary["search"]["accuracy_all_selected"] == 1 / 3
+
+
+def test_pacing_retries_only_429_with_identical_request(monkeypatch):
+    from scripts import medical_search_pilot as pilot
+    from ama.model import Model, ModelError
+    monkeypatch.setenv('TEST_KEY', 'test')
+    sleeps, received = [], []
+    monkeypatch.setattr(pilot.time, 'sleep', sleeps.append)
+    def complete(self, history, **kwargs):
+        received.append((history, kwargs))
+        if len(received) == 1:
+            raise ModelError('rate limited', http_status=429)
+        return {'role': 'assistant', 'content': 'answer'}
+    monkeypatch.setattr(Model, 'complete', complete)
+    model = pilot.PacedModel('test', {'base_url': 'https://example.invalid', 'model': 'test', 'api_key_env': 'TEST_KEY'}, request_interval=12)
+    history = [{'role': 'user', 'content': 'question'}]
+    assert model.complete(history, tool_choice='none')['content'] == 'answer'
+    assert received[0] == received[1] and received[0][0] is history
+    assert 30 in sleeps
+
+
+def test_pacing_does_not_retry_other_errors_or_valid_answers(monkeypatch):
+    import pytest
+    from scripts import medical_search_pilot as pilot
+    from ama.model import Model, ModelError
+    monkeypatch.setenv('TEST_KEY', 'test')
+    monkeypatch.setattr(pilot.time, 'sleep', lambda _: None)
+    received = []
+    def complete(self, history, **kwargs):
+        received.append(history)
+        raise ModelError('bad request', http_status=400)
+    monkeypatch.setattr(Model, 'complete', complete)
+    model = pilot.PacedModel('test', {'base_url': 'https://example.invalid', 'model': 'test', 'api_key_env': 'TEST_KEY'})
+    with pytest.raises(ModelError):
+        model.complete([])
+    assert len(received) == 1

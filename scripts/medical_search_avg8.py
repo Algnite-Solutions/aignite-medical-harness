@@ -81,6 +81,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--env-file', type=Path, required=True)
     parser.add_argument('--config', type=Path, default=ROOT / 'ama.json')
+    parser.add_argument("--resume-operational-update", action="store_true")
     args = parser.parse_args()
     _load_dotenv(args.env_file.resolve())
     args.out = args.out.resolve()
@@ -106,7 +107,19 @@ def main():
                 'source_hashes': {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}}
     manifest_path = args.out / 'experiment.json'
     if manifest_path.exists() and json.loads(manifest_path.read_text()) != manifest:
-        raise ValueError('Experiment changed: use a new directory rather than mixing protocols')
+        previous_manifest = json.loads(manifest_path.read_text())
+        allowed = {str(ROOT / 'scripts/medical_search_avg8.py'), str(ROOT / 'scripts/medical_search_pilot.py')}
+        changed = {p for p in set(previous_manifest['source_hashes']) | set(manifest['source_hashes'])
+                   if previous_manifest['source_hashes'].get(p) != manifest['source_hashes'].get(p)}
+        before = {k: v for k, v in previous_manifest.items() if k != 'source_hashes'}
+        after = {k: v for k, v in manifest.items() if k != 'source_hashes'}
+        if not args.resume_operational_update or before != after or not changed <= allowed:
+            raise ValueError('Experiment changed: use a new directory rather than mixing protocols')
+        with (args.out / 'operational-resumes.jsonl').open('a') as stream:
+            stream.write(json.dumps({'previous_manifest': previous_manifest,
+                                    'changed_files': sorted(changed), 'request_interval': 12,
+                                    'keep_failed_attempts': True,
+                                    'reason': 'Preserve HTTP429 failure; pace subsequent requests and retry only 429 transport responses.'}) + '\n')
     write_json(manifest_path, manifest)
     config_path = args.out / 'models.json'
     write_json(config_path, {'models': configs})  # References environment-variable names only.
@@ -121,14 +134,11 @@ def main():
                 out = args.out / model / f'rep-{rep:02}'
                 out.mkdir(parents=True, exist_ok=True)
                 # Deliberately stop for review after API errors, avoiding silent resampling.
-                previous = out / 'progress.json'
-                if previous.exists() and any(r['termination'] in {'api_error', 'interrupted'}
-                                            for r in json.loads(previous.read_text()).values()):
-                    raise RuntimeError(f'Previous transport failure needs review: {out}')
+                # Keep prior failed sample IDs: continuation must not overwrite/resample them.
                 command = [sys.executable, str(ROOT / 'scripts/medical_search_pilot.py'),
                            '--dataset', str(args.dataset), '--out', str(out), '--model', model,
                            '--config', str(config_path), '--tools', str(ROOT / 'examples/medical_text_tools.py'),
-                           '--reserve-final-call']
+                           '--reserve-final-call', '--keep-failed-attempts', '--request-interval', '12']
                 for case in ids:
                     command.extend(['--episode', case])
                 print(json.dumps({'repetition': rep, 'model': model, 'state': 'starting'}), flush=True)
