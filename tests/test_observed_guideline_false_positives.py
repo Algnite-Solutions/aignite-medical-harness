@@ -26,6 +26,6 @@ def test_search_excludes_observed_distractors_but_preserves_the_actual_guideline
     rows.append({"pmid": "33153472", "title": "2020 World Society of Emergency Surgery updated guidelines for the diagnosis and treatment of acute calculus cholecystitis.",
                  "pubYear": "2020", "pubTypeList": {"pubType": ["Practice Guideline"]}, "pmcid": "PMC7643471"})
     monkeypatch.setattr(medical, "_get", lambda url: json.dumps({"resultList": {"result": rows}}))
-    result = medical.guideline_search("acute cholecystitis", max_results=10)
+    result = medical.guideline_search("acute cholecystitis", max_results=10, include_fulltext=False)
     assert [r["pmid"] for r in result] == ["33153472"]
     assert result[0]["pmcid"] == "PMC7643471"

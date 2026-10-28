@@ -191,11 +191,14 @@ def _local_guidelines(query: str) -> list[dict]:
 
 def guideline_search(query: str, max_results: int = 5, live: bool = True, *,
                      population: str = "", subtype: str = "", intent: str = "",
-                     year_to: int | None = None, search_expression: str = ""):
+                     year_to: int | None = None, search_expression: str = "",
+                     include_fulltext: bool = True):
     query = _query(query)
     _count(max_results, "max_results", 50)
     if type(live) is not bool:
         raise ValueError("live must be a boolean")
+    if type(include_fulltext) is not bool:
+        raise ValueError("include_fulltext must be a boolean")
     if not isinstance(population, str) or population not in {"", "adult", "pediatric", "older_adult"}:
         raise ValueError("population must be adult, pediatric, older_adult or empty")
     if not isinstance(subtype, str) or subtype not in {"", "acute", "chronic", "autoimmune"}:
@@ -246,17 +249,28 @@ def guideline_search(query: str, max_results: int = 5, live: bool = True, *,
     for row in results:
         # Relevance/applicability checks see the complete abstract, not a truncated prefix.
         abstract = row.get("abstract", "")
-        row["abstract_truncated"] = len(abstract) > 800
-        row["abstract"] = abstract[:800]
+        row["abstract_truncated"] = False
+        row["abstract"] = abstract
         row.update(_identifiers(row.get("pmid", ""), row.get("pmcid", ""), row.get("doi", ""),
                                 row.get("fulltext_links", [])))
         row.setdefault("journal", "")
         row.setdefault("org", "")
+        if include_fulltext and live:
+            if row["pmcid"]:
+                fulltext = paper_fulltext(pmcid=row["pmcid"], max_chars=None)
+            elif row["pmid"]:
+                fulltext = paper_fulltext(pmid=row["pmid"], max_chars=None)
+            else:
+                fulltext = {"error": "No PMCID or PMID; accessible full-text XML is unavailable"}
+            row["fulltext"] = fulltext
+            row["fulltext_status"] = "unavailable" if "error" in fulltext else "available"
+        elif include_fulltext:
+            row["fulltext_status"] = "not_requested_offline"
     return {"error": "; ".join(errors), "results": results} if errors else results
 
 
 def _article_text(node) -> str:
-    blocks = {"sec", "title", "p", "list-item", "disp-quote", "table-wrap", "tr", "caption"}
+    blocks = {"sec", "title", "p", "list-item", "disp-quote", "table-wrap", "tr", "td", "th", "caption"}
 
     def render(element):
         pieces = [element.text or ""]
@@ -271,7 +285,7 @@ def _article_text(node) -> str:
     return "\n".join(line for raw in render(node).splitlines() if (line := " ".join(raw.split())))
 
 
-def paper_fulltext(pmcid: str = "", section: str = "", max_chars: int = 20000, *, pmid: str = ""):
+def paper_fulltext(pmcid: str = "", section: str = "", max_chars: int | None = None, *, pmid: str = ""):
     if not isinstance(pmcid, str) or not isinstance(pmid, str) or bool(pmcid) == bool(pmid):
         raise ValueError("Supply exactly one pmcid (PMC identifier) or pmid (PubMed identifier)")
     if pmcid and not re.fullmatch(r"PMC[1-9]\d*", pmcid.strip(), re.I):
@@ -280,7 +294,8 @@ def paper_fulltext(pmcid: str = "", section: str = "", max_chars: int = 20000, *
         raise ValueError("pmid must be a numeric PubMed identifier")
     if not isinstance(section, str):
         raise ValueError("section must be a string")
-    _count(max_chars, "max_chars", 50000)
+    if max_chars is not None:
+        _count(max_chars, "max_chars", 50000)
     if pmid:
         pmid = pmid.strip()
         try:
@@ -341,8 +356,8 @@ def paper_fulltext(pmcid: str = "", section: str = "", max_chars: int = 20000, *
                 return {"error": "No matching section; choose an available section ID or title",
                         "pmcid": pmcid, "url": url, "available_sections": available}
         returned = []
-        remaining = max_chars
         total_chars = sum(len(item["text"]) for item in sections)
+        remaining = total_chars if max_chars is None else max_chars
         for item in sections:
             if remaining <= 0:
                 break
@@ -353,7 +368,13 @@ def paper_fulltext(pmcid: str = "", section: str = "", max_chars: int = 20000, *
             remaining -= len(text)
         return {"pmcid": pmcid, "pmid": pmid, "title": _xml_text(article.find("./front/article-meta/title-group/article-title")),
                 "url": url, "available_sections": available, "sections": returned,
-                "truncated": total_chars > max_chars}
+                "truncated": max_chars is not None and total_chars > max_chars,
+                "content_scope": "abstract_and_article_body_text",
+                "image_only_tables": [{"id": node.get("id", ""),
+                                       "caption": _xml_text(node.find("caption")),
+                                       "note": "Table stored as an image; its cells are not extracted"}
+                                      for node in body.iter("table-wrap")
+                                      if node.find(".//graphic") is not None and node.find(".//table") is None]}
     except (ValueError, ET.ParseError) as exc:
         return {"error": f"Full text retrieval failed: {exc}. Full text may not be openly available.",
                 "pmcid": pmcid, "pmid": pmid, "url": url, "fulltext_status": "xml_unavailable"}
@@ -448,14 +469,18 @@ TOOLS = [
          "Find topic-matched clinical guidelines and consensus statements in a source-checked local index "
          "and Europe PMC. Filters reporting guidelines/lab protocols using transparent lexical rules. "
          "Returns classification/applicability evidence, publication year (latest version not verified), "
-         "PMID/PMCID/DOI, full-text links and abstract truncation flags. Unknown organizations stay empty. "
+         "PMID/PMCID/DOI, complete available abstracts and accessible article body text by default. "
+         "Full text is fetched automatically without a character cutoff; inspect each fulltext_status and fulltext.error. "
+         "Image-only table cells, references and supplements are not extracted. Unknown organizations stay empty. "
          "Use population/subtype/intent/year_to to restrict scope; unspecified metadata cannot meet explicit filters. "
-         "Use paper_fulltext for diagnostic criteria, not the abstract alone. Set live=false for offline search. "
+         "Inspect returned fulltext sections for diagnostic criteria. Set include_fulltext=false for metadata only; "
+         "live=false performs offline search without fetching full text. "
          "Partial failures return an error object with available results.",
          _schema({"query": {"type": "string", "description": "Disease/topic in plain language; English/Chinese aliases for the indexed diseases are supported. Put raw syntax in search_expression."},
                   "max_results": {"type": "integer", "minimum": 1, "maximum": 50, "default": 5,
                                   "description": "Maximum combined ranked results, including local records."},
                   "live": {"type": "boolean", "default": True},
+                  "include_fulltext": {"type": "boolean", "default": True},
                   "population": {"type": "string", "enum": ["", "adult", "pediatric", "older_adult"], "default": ""},
                   "subtype": {"type": "string", "enum": ["", "acute", "chronic", "autoimmune"], "default": ""},
                   "intent": {"type": "string", "enum": ["", "diagnosis", "investigation", "treatment"], "default": ""},
@@ -467,12 +492,13 @@ TOOLS = [
          "PMID is resolved to PMCID online and missing mappings return an explicit error. "
          "Returns title, source/section URLs, nested section IDs/titles, and section text. "
          "Use section for an exact ID, heading substring, or diagnosis/investigation/treatment. "
-         "max_chars limits total returned section text; inspect truncated and request specific sections as needed. "
+         "By default returns all available abstract and body text; references, supplements and image-only cells are excluded. "
+         "max_chars optionally limits section text; null means no character cutoff. Inspect truncated and image_only_tables. "
          "Not every PubMed article has accessible full text. Failures return an error object.",
          _schema({"pmcid": {"type": "string", "minLength": 1, "description": "PMC identifier, e.g. PMC7386163. Supply this or pmid."},
                   "pmid": {"type": "string", "minLength": 1, "description": "Numeric PubMed identifier; resolves to PMCID. Supply this or pmcid."},
                   "section": {"type": "string", "default": "", "description": "Optional section ID or heading; empty returns sections in order."},
-                  "max_chars": {"type": "integer", "minimum": 1, "maximum": 50000, "default": 20000}},
+                  "max_chars": {"type": ["integer", "null"], "minimum": 1, "maximum": 50000, "default": None}},
                  [], oneOf=[{"required": ["pmcid"]}, {"required": ["pmid"]}]), paper_fulltext),
     Tool("clinical_trial_search",
          "Search ClinicalTrials.gov online for registered studies by condition, optional intervention and recruitment status. "

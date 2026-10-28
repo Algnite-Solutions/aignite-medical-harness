@@ -152,8 +152,13 @@ match; alias support is curated, not arbitrary translation.
 Records preserve PMID, PMCID, DOI, available free/open full-text links and status,
 journal, organization, and classification/applicability evidence. A journal is never
 reported as the issuing organization. Online organizations remain unknown unless
-merged with source-checked local metadata. Abstracts are limited to 800 characters
-with `abstract_truncated`; relevance checks see the complete abstract first.
+merged with source-checked local metadata. Available abstracts are returned without
+the former 800-character cutoff (`abstract_truncated=false`). By default,
+`include_fulltext=True` also fetches accessible Europe PMC abstract/body XML text
+for each ranked result, without a character cutoff. Each record reports
+`fulltext_status` and either a `fulltext` result or an explicit error. Set
+`include_fulltext=False` for metadata only. Missing access is never represented
+as having read the full article.
 Duplicate publications retain available identifiers and free full-text links from
 both sources, even when a sparse local record ranks first.
 `max_results` (1-50) caps the combined deduplicated result list, not just online results.
@@ -170,7 +175,7 @@ and diagnosis/investigation section IDs, not guideline full text. Set
 Partial failures return `{"error": "...", "results": [...]}` and retain available results.
 There is no general guideline-webpage fetch tool.
 
-## `paper_fulltext(pmcid="", section="", max_chars=20000, pmid="")`
+## `paper_fulltext(pmcid="", section="", max_chars=None, pmid="")`
 
 Supply exactly one PMCID or PMID. PMID is resolved through an exact PubMed-source
 Europe PMC lookup; absent mappings are reported explicitly and no identifier is
@@ -180,9 +185,12 @@ section URLs. An empty `section` returns top-level sections without duplicating 
 text; otherwise it matches an exact section ID or heading substring. The intent aliases
 `diagnosis`, `investigation`, and `treatment` match related English heading cues.
 
-`max_chars` (1-50000) caps the total returned section text; per-section and overall
-`truncated` flags identify omitted content. Select a section to inspect later text
-when an article exceeds the budget. Not every article provides accessible XML.
+`max_chars=None` (JSON `null`, the default) returns all available abstract/body text.
+An explicit integer (1-50000) optionally caps section text; per-section and overall
+`truncated` flags identify omitted content. References, supplements and image-only
+table cells are excluded; `image_only_tables` lists tables that need visual inspection.
+The 4 MiB HTTP response-size limit remains: oversized responses produce an error,
+not silently truncated text. Not every article provides accessible XML.
 This tool does not read arbitrary PDFs or bypass access restrictions. Use identifiers
 returned by search to read diagnostic criteria, differential diagnosis, and test-selection
 sections with their source anchors. An abstract alone is not evidence of having read

@@ -34,7 +34,7 @@ def record(pmid, title, year="2024", **extra):
 @pytest.mark.parametrize("disease", REFERENCES)
 def test_legacy_field_prefix_never_matches_ckd_index(monkeypatch, disease):
     monkeypatch.delenv("AMA_GUIDELINES_PATH", raising=False)
-    results = medical.guideline_search(f"TITLE:{disease}", live=False)
+    results = medical.guideline_search(f"TITLE:{disease}", live=False, include_fulltext=False)
     assert results and all("KDIGO" not in row["title"] for row in results)
     assert results[0]["pmid"] == REFERENCES[disease]
 
@@ -42,7 +42,7 @@ def test_legacy_field_prefix_never_matches_ckd_index(monkeypatch, disease):
 @pytest.mark.parametrize("query", ["CKD", "慢性肾脏病", "慢性肾病", "TITLE:CKD", "CKD SGLT2"])
 def test_ckd_aliases_still_match(monkeypatch, query):
     monkeypatch.delenv("AMA_GUIDELINES_PATH", raising=False)
-    rows = medical.guideline_search(query, live=False)
+    rows = medical.guideline_search(query, live=False, include_fulltext=False)
     assert len(rows) == 1 and rows[0]["org"] == "KDIGO"
 
 
@@ -51,13 +51,13 @@ def test_ckd_aliases_still_match(monkeypatch, query):
                                          ("gallbladder inflammation", "cholecystitis")])
 def test_chinese_and_synonym_topics(monkeypatch, query, disease):
     monkeypatch.delenv("AMA_GUIDELINES_PATH", raising=False)
-    assert medical.guideline_search(query, live=False)[0]["pmid"] == REFERENCES[disease]
+    assert medical.guideline_search(query, live=False, include_fulltext=False)[0]["pmid"] == REFERENCES[disease]
 
 
 @pytest.mark.parametrize("query", ["org", "url", "year", "source", "key_points"])
 def test_json_keys_and_urls_are_not_topic_content(monkeypatch, query):
     monkeypatch.delenv("AMA_GUIDELINES_PATH", raising=False)
-    assert medical.guideline_search(query, live=False) == []
+    assert medical.guideline_search(query, live=False, include_fulltext=False) == []
 
 
 @pytest.mark.parametrize("disease", REFERENCES)
@@ -67,7 +67,7 @@ def test_fixed_four_disease_relevance_with_high_citation_distractors(monkeypatch
              record("28137831", f"STARD reporting guidelines for {disease}", citedByCount=999999),
              record("26799652", f"Laboratory protocol and autophagy assays for {disease}", citedByCount=999999)]
     urls = online(monkeypatch, tmp_path, noise + references)
-    result = medical.guideline_search(disease)
+    result = medical.guideline_search(disease, include_fulltext=False)
     # Narrow fixture precision/coverage, not a claim about clinical diagnostic accuracy.
     assert [r["pmid"] for r in result] == [REFERENCES[disease]]
     assert result[0]["document_type"] == "clinical_practice_guideline"
@@ -109,7 +109,7 @@ def test_live_fixture_excludes_studies_and_comments_about_guidelines():
 def test_explicit_query_subtype_is_not_discarded(monkeypatch, tmp_path):
     online(monkeypatch, tmp_path, [record("1", "Acute pancreatitis guidelines"),
                                    record("2", "Chronic pancreatitis guidelines")])
-    assert [r["pmid"] for r in medical.guideline_search("chronic pancreatitis")] == ["2"]
+    assert [r["pmid"] for r in medical.guideline_search("chronic pancreatitis", include_fulltext=False)] == ["2"]
 
 
 def test_population_subtype_intent_and_year_filters(monkeypatch, tmp_path):
@@ -120,33 +120,33 @@ def test_population_subtype_intent_and_year_filters(monkeypatch, tmp_path):
             record("5", "Adult acute pancreatitis surgery guidelines", "2023"),
             record("6", "Acute pancreatitis diagnosis guidelines", "2025")]
     urls = online(monkeypatch, tmp_path, rows)
-    result = medical.guideline_search("pancreatitis", population="adult", subtype="acute", intent="diagnosis", year_to=2024)
+    result = medical.guideline_search("pancreatitis", population="adult", subtype="acute", intent="diagnosis", year_to=2024, include_fulltext=False)
     assert [r["pmid"] for r in result] == ["2", "1"]
     assert result[0]["version"] == {"publication_year": 2024, "latest_status": "not_verified", "year_to": 2024}
     assert result[0]["applicability"]["population"] == ["adult"]
     assert "FIRST_PDATE:[1000-01-01 TO 2024-12-31]" in parse_qs(urlsplit(urls[0]).query)["query"][0]
-    autoimmune = medical.guideline_search("pancreatitis", subtype="autoimmune")
+    autoimmune = medical.guideline_search("pancreatitis", subtype="autoimmune", include_fulltext=False)
     assert [r["pmid"] for r in autoimmune] == ["4"]
 
 
 def test_local_year_cutoff_and_diagnostic_reference_metadata(monkeypatch):
     monkeypatch.delenv("AMA_GUIDELINES_PATH", raising=False)
-    assert medical.guideline_search("appendicitis", live=False, year_to=2019) == []
+    assert medical.guideline_search("appendicitis", live=False, year_to=2019, include_fulltext=False) == []
     for disease, pmid in REFERENCES.items():
-        row = medical.guideline_search(disease, live=False, intent="diagnosis")[0]
+        row = medical.guideline_search(disease, live=False, intent="diagnosis", include_fulltext=False)[0]
         assert row["pmid"] == pmid and row["org"] == "World Society of Emergency Surgery"
         assert row["org_source"] and row["diagnostic_sections"]
         assert row["metadata_checked_at"] == "2026-10-21"
-    pancreas = medical.guideline_search("pancreatitis", live=False)[0]
+    pancreas = medical.guideline_search("pancreatitis", live=False, include_fulltext=False)[0]
     assert pancreas["applicability"]["severity"] == ["severe"]
 
 
-def test_abstract_truncation_and_org_not_invented(monkeypatch, tmp_path):
+def test_complete_abstract_and_org_not_invented(monkeypatch, tmp_path):
     online(monkeypatch, tmp_path, [record("1", "Pancreatitis guideline", pmcid="PMC123", doi="10.1/test",
            abstractText="x" * 900 + " Diagnostic criteria.", journalInfo={"journal": {"title": "Example Journal"}})])
-    row = medical.guideline_search("pancreatitis", intent="diagnosis")[0]
+    row = medical.guideline_search("pancreatitis", intent="diagnosis", include_fulltext=False)[0]
     assert row["org"] == "" and row["journal"] == "Example Journal"
-    assert len(row["abstract"]) == 800 and row["abstract_truncated"] is True
+    assert len(row["abstract"]) > 900 and row["abstract_truncated"] is False
     assert row["pmid"] == "1" and row["pmcid"] == "PMC123" and row["doi"] == "10.1/test"
 
 
@@ -155,7 +155,7 @@ def test_nullable_identifiers_do_not_deduplicate_different_records(monkeypatch, 
         record(None, "Pancreatitis guideline", source="PMC", id="PMC123", doi=None),
         record(None, "Pancreatitis consensus", source="PMC", id="PMC456", doi=None),
     ])
-    rows = medical.guideline_search("pancreatitis")
+    rows = medical.guideline_search("pancreatitis", include_fulltext=False)
     assert len(rows) == 2
     assert {r["pmcid"] for r in rows} == {"PMC123", "PMC456"}
     assert all(r["pmid"] == "" and r["doi"] == "" for r in rows)
@@ -172,7 +172,7 @@ def test_duplicate_records_keep_fulltext_ids_and_curated_org(monkeypatch, tmp_pa
              "year": "2024" if preferred_source == "local_index" else "2023",
              "org": "Example Society", "org_source": "https://example.org/society"}
     (tmp_path / "guidelines.json").write_text(json.dumps([local]), encoding="utf-8")
-    rows = medical.guideline_search("pancreatitis", max_results=1)
+    rows = medical.guideline_search("pancreatitis", max_results=1, include_fulltext=False)
     assert len(rows) == 1 and rows[0]["source"] == preferred_source
     row = rows[0]
     assert (row["pmid"], row["pmcid"], row["doi"]) == ("123", "PMC123", "10.1/example")
@@ -183,10 +183,10 @@ def test_duplicate_records_keep_fulltext_ids_and_curated_org(monkeypatch, tmp_pa
 
 def test_raw_expression_is_separate_from_local_topic(monkeypatch, tmp_path):
     urls = online(monkeypatch, tmp_path, [])
-    medical.guideline_search("pancreatitis", search_expression='TITLE:"initial management"')
+    medical.guideline_search("pancreatitis", search_expression='TITLE:"initial management"', include_fulltext=False)
     assert 'AND (TITLE:"initial management")' in parse_qs(urlsplit(urls[0]).query)["query"][0]
     with pytest.raises(ValueError, match="search_expression"):
-        medical.guideline_search("TITLE:pancreatitis AND FIRST_PDATE:[2010 TO 2020]")
+        medical.guideline_search("TITLE:pancreatitis AND FIRST_PDATE:[2010 TO 2020]", include_fulltext=False)
 
 
 @pytest.mark.parametrize("kwargs", [{"population": []}, {"subtype": "unknown"}, {"intent": "invalid"},
@@ -273,7 +273,7 @@ def test_pmid_resolution_and_missing_open_fulltext(monkeypatch):
 def test_fixed_reference_set_metrics(monkeypatch, tmp_path):
     records = json.loads(FIXTURE.read_text(encoding="utf-8"))["records"]
     online(monkeypatch, tmp_path, records)
-    hits = sum(medical.guideline_search(disease, max_results=1)[0]["pmid"] == pmid
+    hits = sum(medical.guideline_search(disease, max_results=1, include_fulltext=False)[0]["pmid"] == pmid
                for disease, pmid in REFERENCES.items())
     assert hits / len(REFERENCES) == 1.0  # P@1 on this four-reference fixture only.
     assert len({row["pmcid"] for row in records}) / len(REFERENCES) == 1.0

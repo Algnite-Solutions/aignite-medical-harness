@@ -95,10 +95,10 @@ def test_ncbi_rate_limit_applies_to_each_request(monkeypatch):
 def test_offline_guidelines_never_access_network(monkeypatch):
     monkeypatch.delenv("AMA_GUIDELINES_PATH", raising=False)
     monkeypatch.setattr(medical, "_get", lambda url: pytest.fail("offline search made a network request"))
-    results = medical.guideline_search("CKD SGLT2", live=False)
+    results = medical.guideline_search("CKD SGLT2", live=False, include_fulltext=False)
     assert results and all(row["source"] == "local_index" for row in results)
     assert results[0]["org"] == "KDIGO" and results[0]["key_points"]
-    assert medical.guideline_search("unrelated-condition-xyz", live=False) == []
+    assert medical.guideline_search("unrelated-condition-xyz", live=False, include_fulltext=False) == []
 
 
 def test_guideline_live_mapping_and_query(monkeypatch, tmp_path):
@@ -116,7 +116,7 @@ def test_guideline_live_mapping_and_query(monkeypatch, tmp_path):
             {"source": "PMC", "id": "PMC999", "doi": "10.1/test", "title": "Another chronic kidney disease SGLT2 guideline"}]}})
 
     monkeypatch.setattr(medical, "_get", get)
-    result = medical.guideline_search("chronic kidney disease SGLT2", max_results=3)
+    result = medical.guideline_search("chronic kidney disease SGLT2", max_results=3, include_fulltext=False)
     params = parse_qs(urlsplit(urls[0]).query)
     assert 'TITLE_ABS:"chronic kidney disease"' in params["query"][0]
     assert 'TITLE_ABS:"sglt2"' in params["query"][0]
@@ -129,7 +129,7 @@ def test_guideline_live_mapping_and_query(monkeypatch, tmp_path):
 def test_guideline_partial_failure_preserves_local_results(monkeypatch):
     monkeypatch.delenv("AMA_GUIDELINES_PATH", raising=False)
     monkeypatch.setattr(medical, "_get", lambda url: "invalid JSON")
-    result = medical.guideline_search("CKD")
+    result = medical.guideline_search("CKD", include_fulltext=False)
     assert "Europe PMC" in result["error"] and result["results"][0]["source"] == "local_index"
 
 
@@ -139,7 +139,7 @@ def test_guideline_deduplication_preserves_local_metadata_and_order(monkeypatch)
     monkeypatch.setattr(medical, "_local_guidelines", lambda query: local)
     monkeypatch.setattr(medical, "_get", lambda url: json.dumps({"resultList": {"result": [
         {"pmid": "999", "title": "Other kidney guideline"}, {"pmid": "123", "title": "Duplicate kidney guideline"}]}}))
-    result = medical.guideline_search("kidney")
+    result = medical.guideline_search("kidney", include_fulltext=False)
     assert [row["title"] for row in result] == ["Curated kidney guideline", "Other kidney guideline"]
     assert result[0]["key_points"] == ["curated detail"]
 
@@ -147,7 +147,7 @@ def test_guideline_deduplication_preserves_local_metadata_and_order(monkeypatch)
 def test_bad_local_index_does_not_block_live_search(monkeypatch, tmp_path):
     monkeypatch.setenv("AMA_GUIDELINES_PATH", str(tmp_path / "missing.json"))
     monkeypatch.setattr(medical, "_get", lambda url: '{"resultList":{"result":[]}}')
-    result = medical.guideline_search("kidney")
+    result = medical.guideline_search("kidney", include_fulltext=False)
     assert "local guideline index" in result["error"] and result["results"] == []
 
 
