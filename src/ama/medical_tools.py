@@ -419,12 +419,29 @@ def _schema(properties: dict, required: list[str], **constraints) -> dict:
 
 TOOLS = [
     Tool("pubmed_search",
-         "Search PubMed (NCBI E-utilities) for biomedical literature. Returns PMIDs, titles, journals, "
-         "years, abstracts, PMCIDs/DOIs when supplied by PubMed, and full-text links/status. "
-         "Use returned PMCID or PMID with paper_fulltext; do not invent IDs. Failures return an error object.",
-         _schema({"query": {"type": "string", "description": "PubMed query; supports PubMed search syntax."},
-                  "retmax": {"type": "integer", "minimum": 1, "maximum": 50, "default": 5},
-                  "abstract": {"type": "boolean", "default": True}}, ["query"]), pubmed_search),
+         "Search PubMed (NCBI E-utilities) for biomedical literature using a few English concepts or "
+         "explicit PubMed syntax. The query is forwarded unchanged; no translation or automatic query repair is performed. "
+         "Long clinical questions may require too many concepts simultaneously. For differential diagnosis, "
+         "search the conditions separately when necessary. An empty list [] means no matches for this exact query: "
+         "simplify or remove nonessential constraints before another search, rather than repeating it unchanged. "
+         "It does not establish that no relevant medical literature exists. An error object indicates retrieval failure. "
+         "Returns PMIDs, titles, journals, years, available abstracts, PMCIDs/DOIs and full-text links/status. "
+         "A missing abstract or PMCID does not mean the article is irrelevant; full-text access is not guaranteed. "
+         "Use returned PMCID or PMID with paper_fulltext to inspect evidence; do not invent IDs.",
+         _schema({"query": {"type": "string", "description":
+                      "Concise English PubMed query. Use AND between concepts, OR between synonyms, parentheses, "
+                      "and field tags such as [Title], [Title/Abstract], [Publication Type] or [dp] as needed. "
+                      "Words such as 'vs' do not compare diseases; 'without' may be ignored; '>200' does not "
+                      "filter laboratory values (200 may be searched as text). Do not blindly turn a patient's absent finding "
+                      "into NOT: relevant papers may discuss both groups. Retrieve topic evidence, then inspect "
+                      "the abstract/full text for numerical thresholds and exclusions. "
+                      "Example: cholecystitis[Title] AND choledocholithiasis[Title] AND "
+                      "(\"liver enzymes\"[Title/Abstract] OR hepatocellular[Title/Abstract])."},
+                  "retmax": {"type": "integer", "minimum": 1, "maximum": 50, "default": 5,
+                             "description": "Maximum records returned in PubMed relevance order; not a quality score or exhaustive review."},
+                  "abstract": {"type": "boolean", "default": True,
+                               "description": "Request available abstracts. False returns metadata only; missing abstracts or fetch fallback may also yield empty abstract text."}},
+                 ["query"]), pubmed_search),
     Tool("guideline_search",
          "Find topic-matched clinical guidelines and consensus statements in a source-checked local index "
          "and Europe PMC. Filters reporting guidelines/lab protocols using transparent lexical rules. "

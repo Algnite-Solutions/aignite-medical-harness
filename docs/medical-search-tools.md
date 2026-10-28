@@ -29,6 +29,93 @@ and `NCBI_API_KEY` identify the caller. Requests are serialized within the proce
 with a minimum interval of 0.35 seconds without a key or 0.11 seconds with one.
 This does not coordinate separate processes. Abstracts are not full texts or quality assessments.
 
+### Query examples and real reference checks
+
+The actual `pubmed_search` description shown to the model is:
+
+> Search PubMed (NCBI E-utilities) for biomedical literature using a few English concepts or
+> explicit PubMed syntax. The query is forwarded unchanged; no translation or automatic query repair is performed.
+> Long clinical questions may require too many concepts simultaneously. For differential diagnosis,
+> search the conditions separately when necessary. An empty list [] means no matches for this exact query:
+> simplify or remove nonessential constraints before another search, rather than repeating it unchanged.
+> It does not establish that no relevant medical literature exists. An error object indicates retrieval failure.
+> Returns PMIDs, titles, journals, years, available abstracts, PMCIDs/DOIs and full-text links/status.
+> A missing abstract or PMCID does not mean the article is irrelevant; full-text access is not guaranteed.
+> Use returned PMCID or PMID with paper_fulltext to inspect evidence; do not invent IDs.
+
+The model also receives parameter descriptions with a working field-tagged example,
+the `vs`/`without`/numeric-threshold pitfalls, and a warning against blindly converting
+patient-level absence into `NOT`. `retmax` describes a relevance-ranked cap, and
+`abstract` explains metadata-only mode and missing/fallback abstracts. These are
+instructions for the model; they do not rewrite a query or add search diagnostics
+to the tool's return value. Agent adherence to these instructions requires a
+separate real-model evaluation.
+
+`query` is forwarded to PubMed unchanged. This tool does not translate Chinese,
+convert a clinical question into Boolean syntax, apply numerical lab-value filters,
+or expose PubMed's query translation/warnings in its ordinary result list.
+Start with a few English concepts; use explicit field tags and Boolean operators
+when the question needs them. Ordinary words such as `vs` are not comparison
+operators. A clinical absence should not blindly become `NOT`: relevant articles
+may discuss both patients with and without a condition. See [PubMed's search help](https://pubmed.ncbi.nlm.nih.gov/help/).
+
+On 2026-10-28 these two exact queries from a colleague returned zero source hits:
+
+```text
+acute cholecystitis vs acute hepatitis laboratory differentiation ALT AST bilirubin
+acute cholecystitis markedly elevated ALT AST >200 without choledocholithiasis
+```
+
+The real ESearch response treated `vs` as a required term, ignored `without`,
+and searched `200` as an ordinary term. The last query does not implement a
+laboratory threshold. This is distinct from a timeout, HTTP failure, or evidence
+that no medically relevant literature exists.
+
+A focused evidence query for the second topic is:
+
+```text
+cholecystitis[Title] AND choledocholithiasis[Title] AND ("liver enzymes"[Title/Abstract] OR hepatocellular[Title/Abstract])
+```
+
+The expected reference is [PMID 24518492](https://pubmed.ncbi.nlm.nih.gov/24518492/),
+*Clinical characteristics of acute cholecystitis with elevated liver enzymes not
+associated with choledocholithiasis*, DOI `10.1097/MEG.0000000000000053`.
+Finding this article does not establish an `ALT >200` claim; read its evidence separately.
+Another tested plain-English query is
+`empagliflozin heart failure preserved ejection fraction`, expected to include
+[PMID 34449189](https://pubmed.ncbi.nlm.nih.gov/34449189/).
+
+To run the actual registered tool against NCBI, with no LLM call or model credits:
+
+```powershell
+$env:RUN_PUBMED_LIVE_TESTS = "1"
+python -X utf8 -m pytest -q tests/test_pubmed_search_live.py
+Remove-Item Env:RUN_PUBMED_LIVE_TESTS
+```
+
+The ten cases verify six positive/reference retrievals (including metadata-only
+mode), both colleague queries, Chinese input, and a nonexistent-term control.
+Positive cases check a known PMID within the first three results plus exact title,
+DOI, year, source URL, and an available reference abstract. The randomized-trial
+case accepts a small prechecked reference pool and checks every returned XML
+publication type, allowing different valid trials to rank first. Reference
+PMID 35551962 has no abstract in NCBI XML; that specific expected absence is
+checked against the real source, while references with abstracts must return them.
+The date-filter case checks years.
+The two colleague queries check source counts and actual query translation/warnings.
+Public request summaries and results are saved to ignored `tmp/pubmed-live/`,
+including on assertion failure; request URLs/headers and API keys are not saved.
+The tests use real network responses, with no simulated success or failure-to-skip
+conversion. They skip by default and also accept `RUN_MEDICAL_TOOLS_LIVE_TESTS=1`.
+PubMed indexing/ranking can change; unexpected reference/empty-result changes need
+inspection rather than treating the checks as a general clinical-accuracy benchmark.
+
+Verification on 2026-10-28: all 10 real PubMed cases passed (35.21 seconds).
+Related deterministic retrieval regression: 100 passed; these 10 opt-in network
+cases skipped when the enabling environment variable was absent. No model calls
+were made. This adds tests and documentation; the tool's query forwarding and
+ordinary result format are the implementation under test.
+
 ## `guideline_search(query, max_results=5, live=True, population="", subtype="", intent="", year_to=None, search_expression="")`
 
 Combines a local JSON index with a bounded Europe PMC candidate pool. Disease terms
