@@ -23,7 +23,7 @@ def _f1(prediction: str, reference: str) -> float:
     return 2 * common / (sum(pred.values()) + sum(gold.values())) if pred and gold else 0.0
 
 
-def score_pathvqa(dataset: Dataset, decisions: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+def score_pathvqa(dataset: Dataset, decisions: dict[str, list[dict[str, Any]]], *, histories=None) -> dict[str, Any]:
     from .scorer import expected_rows
 
     per_episode = {}
