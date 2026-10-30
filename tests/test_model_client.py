@@ -93,14 +93,17 @@ def test_rate_limit_with_text_tools_has_no_image_hint(monkeypatch):
     assert "secret-not-logged" not in str(raised.value.rate_limit_headers)
 
 
-def test_registration_rejects_old_wire_and_missing_key(monkeypatch):
+def test_registration_rejects_old_wire_and_missing_key(monkeypatch, tmp_path):
     with pytest.raises(ValueError, match="unsupported"):
         model(monkeypatch, wire="compact")
     monkeypatch.delenv("MEDAI_API_KEY", raising=False)
+    config = tmp_path / 'models.json'
+    config.write_text(json.dumps({'models': {'fixture': {'base_url': 'https://unused.invalid/v1',
+        'model': 'fixture', 'api_key_env': 'MEDAI_API_KEY'}}}))
     with pytest.raises(ValueError, match="MEDAI_API_KEY"):
-        Model.from_config("qwen36")
+        Model.from_config("fixture", config)
     with pytest.raises(ValueError, match="unknown model"):
-        Model.from_config("not-registered")
+        Model.from_config("not-registered", config)
 
 
 def test_antangel_parser_is_explicit_and_preserves_raw_response(monkeypatch):
@@ -117,3 +120,15 @@ def test_antangel_parser_is_explicit_and_preserves_raw_response(monkeypatch):
     assert json.loads(result['tool_calls'][0]['function']['arguments']) == {'key':'alpha'}
     result = model(monkeypatch).complete([], tools)
     assert 'tool_choice' not in requests[-1] and 'tool_calls' not in result
+
+
+def test_reasoning_cap_metadata_has_finish_reason_without_reasoning_text(monkeypatch):
+    payload={'choices':[{'finish_reason':'length','message':{'role':'assistant','content':None,
+              'reasoning_content':'private reasoning'}}],
+             'usage':{'completion_tokens':2048,'completion_tokens_details':{'reasoning_tokens':2048}}}
+    monkeypatch.setattr(urllib.request,'urlopen',lambda *a,**k:Response(json.dumps(payload).encode()))
+    client=model(monkeypatch)
+    client.complete([])
+    assert client.last_response_metadata=={'finish_reason':'length','text_content_present':False,
+        'reasoning_characters':17,'tool_call_count':0}
+    assert 'private reasoning' not in json.dumps(client.last_response_metadata)

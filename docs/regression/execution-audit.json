@@ -1,0 +1,355 @@
+{
+  "schema": "ama-regression-execution-audit-v1",
+  "audited_on": "2026-10-30",
+  "scope": "dgx-qwen36 named frozen samples only",
+  "final_run": {
+    "schema": "ama-regression-acceptance-v1",
+    "suite": "sample",
+    "model": "dgx-qwen36",
+    "status": "incomplete",
+    "acceptance": "not_passed",
+    "concurrency": 16,
+    "benchmarks": [
+      {
+        "benchmark": "mimic-cdm",
+        "status": "blocked",
+        "category": "scope_not_configured",
+        "expected_episodes": 100,
+        "expected_turns": 100
+      },
+      {
+        "benchmark": "mimic-cxr",
+        "status": "failed",
+        "category": "execution_or_output_invalid",
+        "expected_episodes": 100,
+        "expected_turns": 100,
+        "fingerprint": "5ba789a1e565a4dabbfcf2ad0ee432056151469fa55e22726e583ddb7e29dc10",
+        "identity": {
+          "suite": "sample",
+          "benchmark": "mimic-cxr",
+          "input_lock_sha256": "a601147894372550d89f8c15ac04986d080a05a4e98ef160a3a0f8c754a3b3ff",
+          "scoring_lock_sha256": "8f930d49e166ca4103a0570e0b8e06ea87b56e0c80e922282350fd476eb07f89",
+          "scorer": "mimic_cxr_automedbench_v1",
+          "source_sha256": "ff94b881a3479705d564de37c80449f0a16b4802e3d793587fac816e0a25798d",
+          "image_id": "sha256:e8b40011efb8e08d1920d8c4c575192985dec58f69130378f5dd67821b434e64",
+          "release_sha256": "d96f3637c3049152b994d5f4b78a054cc713242c954f2eb21a64fe5e1d7de62c",
+          "model_config_sha256": "7f4944bf318970d20d330af64a8a0ffc5f3c283a85cd8cbd6d1e3d8345b28301",
+          "candidate_manifest_sha256": null,
+          "max_calls": 8,
+          "request_timeout_seconds": 120.0,
+          "concurrency": 16
+        },
+        "budget": {
+          "max_calls_per_turn": 8,
+          "request_timeout_seconds": 120.0,
+          "max_run_seconds": 900.0,
+          "max_cost_usd": null,
+          "evidence": "unmeasured"
+        },
+        "wall_seconds": 131.21,
+        "inference_exit_code": 0,
+        "checks": {
+          "cohort_complete": true,
+          "manifest_episode_order_matches": true,
+          "manifest_cohort_matches": true,
+          "execution_completed": true,
+          "all_decisions_present": true,
+          "all_turns_completed": true,
+          "strict_output_compliance": false,
+          "citations_valid": true,
+          "summaries_present": true,
+          "tools_and_cleanup_ok": true,
+          "model_call_accounting": true,
+          "calls_within_limit": true,
+          "task_answer_valid": true
+        },
+        "observed_turns": 100,
+        "completed_turns": 100,
+        "model_calls": 100,
+        "failed_model_calls": 0,
+        "http_429": 0,
+        "usage": {
+          "prompt_tokens": 84183,
+          "completion_tokens": 25196,
+          "total_tokens": 109379
+        },
+        "request_p50_seconds": 19.548,
+        "request_p95_seconds": 28.756,
+        "output_issues": 81,
+        "completed_turns_per_minute": 45.728,
+        "scoring_exit_code": 0,
+        "clinical_scores": {
+          "cases_total": 100,
+          "valid_reports": 100,
+          "report_completion_rate": 1.0,
+          "submission_format_valid": true,
+          "mean_observation_f1": 0.3783,
+          "mean_rouge_l_f1": 0.2153,
+          "case_mean_score": 0.3294,
+          "valid_case_mean_score": 0.3294,
+          "valid_mean_observation_f1": 0.3783,
+          "valid_mean_rouge_l_f1": 0.2153,
+          "complete_submission_score": 0.3294,
+          "output_quality": {
+            "contract_version": 2,
+            "recoverable_answer": {
+              "num": 100,
+              "den": 100,
+              "value": 1.0
+            },
+            "strict_output_compliance": {
+              "num": 19,
+              "den": 100,
+              "value": 0.19
+            },
+            "valid_citations": {
+              "num": 100,
+              "den": 100,
+              "value": 1.0
+            },
+            "summary_present": {
+              "num": 100,
+              "den": 100,
+              "value": 1.0
+            }
+          }
+        }
+      },
+      {
+        "benchmark": "pathvqa",
+        "status": "failed",
+        "category": "execution_or_output_invalid",
+        "expected_episodes": 100,
+        "expected_turns": 100,
+        "fingerprint": "9e6336cf19ce4cdcb7b0fc6e8dfab511ca1c822bd1aa83ffd5d3110b29940888",
+        "identity": {
+          "suite": "sample",
+          "benchmark": "pathvqa",
+          "input_lock_sha256": "50923afa8942a018c2dbfa9b13809c8c603b4c99586773041b77f366bffdecc9",
+          "scoring_lock_sha256": "61f60751773054cfc74fc7c9c10796ed3df59f653c96f879d75d256074493191",
+          "scorer": "pathvqa_v1",
+          "source_sha256": "ff94b881a3479705d564de37c80449f0a16b4802e3d793587fac816e0a25798d",
+          "image_id": "sha256:e8b40011efb8e08d1920d8c4c575192985dec58f69130378f5dd67821b434e64",
+          "release_sha256": "d96f3637c3049152b994d5f4b78a054cc713242c954f2eb21a64fe5e1d7de62c",
+          "model_config_sha256": "7f4944bf318970d20d330af64a8a0ffc5f3c283a85cd8cbd6d1e3d8345b28301",
+          "candidate_manifest_sha256": null,
+          "max_calls": 8,
+          "request_timeout_seconds": 120.0,
+          "concurrency": 16
+        },
+        "budget": {
+          "max_calls_per_turn": 8,
+          "request_timeout_seconds": 120.0,
+          "max_run_seconds": 900.0,
+          "max_cost_usd": null,
+          "evidence": "unmeasured"
+        },
+        "wall_seconds": 59.122,
+        "inference_exit_code": 0,
+        "checks": {
+          "cohort_complete": true,
+          "manifest_episode_order_matches": true,
+          "manifest_cohort_matches": true,
+          "execution_completed": true,
+          "all_decisions_present": true,
+          "all_turns_completed": true,
+          "strict_output_compliance": false,
+          "citations_valid": false,
+          "summaries_present": true,
+          "tools_and_cleanup_ok": true,
+          "model_call_accounting": true,
+          "calls_within_limit": true,
+          "task_answer_valid": false
+        },
+        "observed_turns": 100,
+        "completed_turns": 100,
+        "model_calls": 100,
+        "failed_model_calls": 0,
+        "http_429": 0,
+        "usage": {
+          "prompt_tokens": 52845,
+          "completion_tokens": 10055,
+          "total_tokens": 62900
+        },
+        "request_p50_seconds": 8.423,
+        "request_p95_seconds": 13.088,
+        "output_issues": 1,
+        "completed_turns_per_minute": 101.485,
+        "scoring_exit_code": 0,
+        "clinical_scores": {
+          "n_expected": 100,
+          "completion_rate": 1.0,
+          "valid_answer_rate": 0.3,
+          "binary_valid_choice_rate": 0.30612244897959184,
+          "binary_accuracy": 0.1836734693877551,
+          "binary_count": 49,
+          "open_exact_match": 0.0,
+          "open_token_f1": 0.0130718954248366,
+          "open_count": 51,
+          "output_quality": {
+            "contract_version": 2,
+            "recoverable_answer": {
+              "num": 100,
+              "den": 100,
+              "value": 1.0
+            },
+            "strict_output_compliance": {
+              "num": 99,
+              "den": 100,
+              "value": 0.99
+            },
+            "valid_citations": {
+              "num": 95,
+              "den": 100,
+              "value": 0.95
+            },
+            "summary_present": {
+              "num": 100,
+              "den": 100,
+              "value": 1.0
+            }
+          }
+        }
+      }
+    ],
+    "clinical_score_threshold": null,
+    "shared_promotion": "not_requested",
+    "disabled_benchmarks": [
+      "rocov2",
+      "symptom2disease"
+    ],
+    "harness": {
+      "image_id": "sha256:e8b40011efb8e08d1920d8c4c575192985dec58f69130378f5dd67821b434e64",
+      "image_code_sha": "16df888b4dd00117d05918cc55ba5cf2c63e533f",
+      "source_sha256": "ff94b881a3479705d564de37c80449f0a16b4802e3d793587fac816e0a25798d",
+      "source_overlay": true,
+      "source_git_sha": "5eac9172e22e81a78d1aa1a24d9cd353f3bad112"
+    },
+    "release_sha256": "d96f3637c3049152b994d5f4b78a054cc713242c954f2eb21a64fe5e1d7de62c",
+    "model_identity": {
+      "alias": "dgx-qwen36",
+      "requested_id": "qwen3.6",
+      "config_sha256": "7f4944bf318970d20d330af64a8a0ffc5f3c283a85cd8cbd6d1e3d8345b28301",
+      "reproducibility": "alias_only"
+    },
+    "model_calls": 200,
+    "comparison": {
+      "baseline_suite_matches": true,
+      "benchmarks": [
+        {
+          "benchmark": "mimic-cdm",
+          "comparable": false,
+          "reason": "missing_or_different_fingerprint"
+        },
+        {
+          "benchmark": "mimic-cxr",
+          "comparable": false,
+          "reason": "missing_or_different_fingerprint"
+        },
+        {
+          "benchmark": "pathvqa",
+          "comparable": false,
+          "reason": "missing_or_different_fingerprint"
+        }
+      ]
+    }
+  },
+  "tests": {
+    "offline_passed": 393,
+    "duration_seconds": 6.47
+  },
+  "actual_runtime_boundaries": [
+    {
+      "benchmark": "mimic-cxr",
+      "role": "infer",
+      "status": "passed",
+      "question_observation_checks": 0,
+      "all_questions_present": true,
+      "model_calls": 0
+    },
+    {
+      "benchmark": "mimic-cxr",
+      "role": "score",
+      "status": "passed",
+      "question_observation_checks": 0,
+      "all_questions_present": true,
+      "model_calls": 0
+    },
+    {
+      "benchmark": "pathvqa",
+      "role": "infer",
+      "status": "passed",
+      "question_observation_checks": 100,
+      "all_questions_present": true,
+      "model_calls": 0
+    },
+    {
+      "benchmark": "pathvqa",
+      "role": "score",
+      "status": "passed",
+      "question_observation_checks": 100,
+      "all_questions_present": true,
+      "model_calls": 0
+    }
+  ],
+  "cancellation_check": {
+    "schema": "ama-regression-cancellation-check-v1",
+    "status": "passed",
+    "model_calls": 52,
+    "retained_expected_turns": 100,
+    "completed_turns": 52,
+    "owned_containers_remaining": 0,
+    "method": "SIGINT to uniquely identified owned orchestrator",
+    "shared_or_model_service_modified": false
+  },
+  "negative_release_check": {
+    "status": "incomplete",
+    "category": "release_manifest_identity_mismatch",
+    "model_calls": 0,
+    "cli_exit_code": 2
+  },
+  "cdm": {
+    "source_views": 2,
+    "episodes_per_source_view": 2400,
+    "original_open100_cohort_identity": "not_located",
+    "new_sampling_performed": false,
+    "candidate_data_kind": "synthetic_infrastructure_only"
+  },
+  "full": {
+    "input_identities_verified": {
+      "mimic-cxr": {
+        "episodes": 2138,
+        "images": 3506
+      },
+      "pathvqa": {
+        "episodes": 6719,
+        "images": 6719
+      }
+    },
+    "model_inference_performed": false,
+    "scope_authorization": "not_extended_from_named_samples",
+    "sample_acceptance_gate": "not_satisfied"
+  },
+  "interpretation": {
+    "cxr_metric_backend": "lightweight",
+    "cxr_official_leaderboard_result": false,
+    "model_weights_reproducibility": "alias_only",
+    "clinical_scores_are_separate_from_output_acceptance": true
+  },
+  "experiment_model_calls": {
+    "first_completed_run": 200,
+    "cancelled_run": 52,
+    "final_completed_run": 200,
+    "total": 452
+  },
+  "model_service_rebuilt": false,
+  "shared_promotion_performed": false,
+  "final_candidate_readiness": {
+    "status": "ready",
+    "acceptance": "not_run",
+    "data_kind": "synthetic_infrastructure_only",
+    "candidate_running": 1,
+    "other_services_running": 5,
+    "model_service_rebuilt": false
+  }
+}

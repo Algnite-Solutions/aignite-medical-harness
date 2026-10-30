@@ -1,0 +1,226 @@
+{
+  "schema": "ama-qwen-cdm-reconstructed-audit-v1",
+  "audited_on": "2026-10-30",
+  "run": {
+    "schema": "ama-regression-acceptance-v1",
+    "suite": "sample",
+    "model": "dgx-qwen36",
+    "status": "incomplete",
+    "acceptance": "not_passed",
+    "concurrency": 16,
+    "benchmarks": [
+      {
+        "benchmark": "mimic-cdm",
+        "status": "failed",
+        "category": "decision_contract_invalid",
+        "expected_episodes": 100,
+        "expected_turns": 100,
+        "fingerprint": "fe2e37cc5e30a6ce3071403e32b2e52d19bbbed81c2ce867193da7fe2f7edafa",
+        "identity": {
+          "suite": "sample",
+          "benchmark": "mimic-cdm",
+          "input_lock_sha256": "8cd4c5b6743cfa57a097f85dee44029814fcb059625ce4e91afee9d39f588979",
+          "scoring_lock_sha256": "612ec9f82ba690fceefc44e1073c030be98153b4234b534d15f64699e1048e70",
+          "scorer": "mimic_cdm_open",
+          "source_sha256": "9fd7fddbf43e893a3747c1b0e234466bcca63caa5b6132310aa7a9131bcbf36d",
+          "image_id": "sha256:e8b40011efb8e08d1920d8c4c575192985dec58f69130378f5dd67821b434e64",
+          "release_sha256": "d96f3637c3049152b994d5f4b78a054cc713242c954f2eb21a64fe5e1d7de62c",
+          "model_config_sha256": "7f4944bf318970d20d330af64a8a0ffc5f3c283a85cd8cbd6d1e3d8345b28301",
+          "candidate_manifest_sha256": "15eb747fc91578e151a00227131784841f11ce1f921cba30229ab7a8a635c18f",
+          "max_calls": 24,
+          "request_timeout_seconds": 180.0,
+          "concurrency": 16,
+          "acceptance_policy_sha256": "292e64f82be5290b416f9cd9158ed413c11c58513e8d3420695ae8c5f9c3bf38",
+          "recovery_policy": null
+        },
+        "budget": {
+          "max_calls_per_turn": 24,
+          "request_timeout_seconds": 180.0,
+          "max_run_seconds": 3600.0,
+          "max_cost_usd": null,
+          "evidence": "unmeasured"
+        },
+        "wall_seconds": 77.878,
+        "inference_exit_code": 0,
+        "checks": {
+          "cohort_complete": true,
+          "manifest_episode_order_matches": true,
+          "manifest_cohort_matches": true,
+          "execution_completed": true,
+          "all_turns_processed": true,
+          "tools_and_cleanup_ok": true,
+          "model_transport_ok": true,
+          "model_call_accounting": true,
+          "calls_within_limit": true,
+          "inference_exit_valid": true,
+          "scoring_completed": true
+        },
+        "output_checks": {
+          "all_decisions_present": true,
+          "strict_output_compliance": true,
+          "citations_valid": false,
+          "summaries_present": true,
+          "task_answer_valid": true
+        },
+        "output_diagnostics": {
+          "parsed_decisions": 100,
+          "strict_decisions": 100,
+          "parser_recovered_decisions": 0,
+          "unrecoverable_decisions": 0,
+          "missing_decisions": 0,
+          "not_executed_turns": 0,
+          "model_error_turns": 0,
+          "valid_citations": 81,
+          "valid_abstentions": 0,
+          "acceptable_citations": 81,
+          "summaries_present": 100
+        },
+        "recovery_summary": {
+          "first_attempt_completed_episodes": null,
+          "recovered_episodes": null,
+          "imported_model_calls": null,
+          "rate_limit_recoveries": null,
+          "total_episode_attempts": null
+        },
+        "observed_turns": 100,
+        "completed_turns": 100,
+        "model_calls": 102,
+        "failed_model_calls": 0,
+        "http_429": 0,
+        "usage": {
+          "prompt_tokens": 121404,
+          "completion_tokens": 11565,
+          "total_tokens": 132969
+        },
+        "request_p50_seconds": 11.453,
+        "request_p95_seconds": 15.327,
+        "output_issues": 0,
+        "completed_turns_per_minute": 77.044,
+        "scoring_exit_code": 0,
+        "clinical_scores": {
+          "diagnosis_accuracy_auto": {
+            "num": 10,
+            "den": 100,
+            "value": 0.1
+          },
+          "diagnosis_mapped": {
+            "num": 11,
+            "den": 100,
+            "value": 0.11
+          },
+          "completion": {
+            "num": 100,
+            "den": 100,
+            "value": 1.0
+          },
+          "answer_object_format": {
+            "num": 99,
+            "den": 100,
+            "value": 0.99
+          },
+          "needs_review": 3,
+          "per_pathology": {
+            "appendicitis": {
+              "correct": 4,
+              "total": 25
+            },
+            "cholecystitis": {
+              "correct": 1,
+              "total": 25
+            },
+            "diverticulitis": {
+              "correct": 1,
+              "total": 25
+            },
+            "pancreatitis": {
+              "correct": 4,
+              "total": 25
+            }
+          },
+          "output_quality": {
+            "contract_version": 2,
+            "recoverable_answer": {
+              "num": 100,
+              "den": 100,
+              "value": 1.0
+            },
+            "strict_output_compliance": {
+              "num": 100,
+              "den": 100,
+              "value": 1.0
+            },
+            "valid_citations": {
+              "num": 81,
+              "den": 100,
+              "value": 0.81
+            },
+            "summary_present": {
+              "num": 100,
+              "den": 100,
+              "value": 1.0
+            }
+          }
+        },
+        "contract_checks": {
+          "all_decisions_present": true,
+          "citations_valid": false,
+          "summaries_present": true
+        },
+        "eventual_clinical_scores_valid_for_comparison": true,
+        "environment_status": "passed",
+        "contract_status": "failed",
+        "clinical_scores_valid_for_comparison": true,
+        "output_status": "issues_reported"
+      }
+    ],
+    "clinical_score_threshold": null,
+    "shared_promotion": "not_requested",
+    "acceptance_policy": {
+      "schema": "ama-environment-decision-acceptance-v2",
+      "environment": "identity, coverage, transport, budgets, tools, cleanup and scoring",
+      "required_decision_contract": "parseable Decision, valid released citations or legitimate abstention, and summary",
+      "model_output_diagnostics": "strict formatting, parser-repaired wrappers and task-answer scoring do not gate",
+      "clinical_scores": "reported without pass thresholds"
+    },
+    "acceptance_policy_sha256": "292e64f82be5290b416f9cd9158ed413c11c58513e8d3420695ae8c5f9c3bf38",
+    "disabled_benchmarks": [
+      "mimic-cxr",
+      "pathvqa",
+      "rocov2",
+      "symptom2disease"
+    ],
+    "harness": {
+      "image_id": "sha256:e8b40011efb8e08d1920d8c4c575192985dec58f69130378f5dd67821b434e64",
+      "image_code_sha": "16df888b4dd00117d05918cc55ba5cf2c63e533f",
+      "source_sha256": "9fd7fddbf43e893a3747c1b0e234466bcca63caa5b6132310aa7a9131bcbf36d",
+      "source_overlay": true,
+      "source_git_sha": "5eac9172e22e81a78d1aa1a24d9cd353f3bad112"
+    },
+    "release_sha256": "d96f3637c3049152b994d5f4b78a054cc713242c954f2eb21a64fe5e1d7de62c",
+    "model_identity": {
+      "alias": "dgx-qwen36",
+      "requested_id": "qwen3.6",
+      "config_sha256": "7f4944bf318970d20d330af64a8a0ffc5f3c283a85cd8cbd6d1e3d8345b28301",
+      "reproducibility": "alias_only"
+    },
+    "model_calls": 102
+  },
+  "cohort_version": "reconstructed-open100-interactive-seed42-v1",
+  "historical_original_identity_match": false,
+  "scoring_command": [
+    "ama",
+    "eval",
+    "/runs/<run-id>"
+  ],
+  "standard_metrics_sha256": "6c8cc0670415639793a53bb53dd9257bbd66279b3611b14b2a0fce1de07e335e",
+  "diagnosis_string_answers": 14,
+  "diagnosis_missing_or_null": 86,
+  "mapped_diagnoses": 11,
+  "correct_auto": 10,
+  "needs_blinded_review": 3,
+  "model_calls": 102,
+  "model_api_errors": 0,
+  "tool_call_events": 4,
+  "medical_score_interpretation": "Fixed scorer auto diagnosis score; missing task fields count in denominator. Not blinded clinical adjudication.",
+  "source_data_and_shared_services_modified": false
+}

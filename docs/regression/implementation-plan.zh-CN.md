@@ -1,7 +1,7 @@
 # 统一评测环境：同一 PR 的七个阶段
 
-更新日期：2026-10-28。架构、启用范围及历史审计见 [阶段1 准备审计与部署架构](README.zh-CN.md)。
-本计划记录依赖与验收门槛，不表示后续实现已经完成。当前已实施阶段1–4，阶段5–7仍待交付。阶段4实际容器/NAS候选与挂载验证见[脱敏审计](container-deployment-audit.zh-CN.md)，医学验收仍not_run。
+更新日期：2026-10-30。架构、启用范围及历史审计见 [阶段1 准备审计与部署架构](README.zh-CN.md)。
+本计划记录依赖与验收门槛，不表示后续实现已经完成。当前已实施阶段1–4；阶段5已加入[标准run→eval编排与病例并发](execution.zh-CN.md)，并完成[DGX两个sample实测](execution-audit.zh-CN.md)，整体incomplete且验收未通过；阶段6–7仍待交付。阶段4历史容器/NAS候选与挂载验证见[脱敏审计](container-deployment-audit.zh-CN.md)，不改写该次not_run记录。
 
 | 阶段 | 交付范围 | 验收门槛 |
 |---|---|---|
@@ -9,7 +9,7 @@
 | 阶段2：注册、配置、数据预检 | 注册与启用列表分离；实现 `ama regression list/check`；sample/full 独立 scope / lock；校验配置、输入身份和前置条件；分离推理与评分数据权限 | 初始只启用原 open100 interactive、findings100-v1、pr100；full 缺失不回退；新合并任务不自动启用；NAS权威存储、小型元数据与分离资源锁就绪，check 不读参考答案或评分内容；OS/子进程容器隔离已在阶段4实证；缺失和不匹配明确阻塞 |
 | 阶段3：远端工具与初始化 | 已实现[远端工具契约](remote-tools.zh-CN.md)、显式CDM SQLite初始化 / 登记、标准Agent集成；版本化 info / sessions / evidence / calls / delete 协议、服务和客户端；显式 raw→导入 / 建库 / 索引→校验→登记；就绪检查、会话副本和清理 | 348个离线测试通过（包含真实loopback）；合成数据契约测试覆盖版本不匹配、病例隔离、未来图像不可见、调用失败 / partial、超时 / 取消、状态性重试和清理；启动不隐式改写数据；尚不算真实服务验收 |
 | 阶段4：双镜像、Compose、手动候选部署 | 同仓库独立构建 `ama-harness` / `ama-tools`，按可选依赖拆分；CPU arm64 / amd64；NAS校验镜像包分发，不搭建registry或推送GHCR；支持本地 Python、单机 Compose、mini / Spark 分布式；提供可复用部署入口，先手动部署隔离候选工具环境 | 两平台构建 / 安装验证；镜像无数据 / 权重 / 凭证；记录代码SHA、Docker image ID、包/发布清单SHA、base digest与依赖锁；实际双平台构建/console、NAS发布/Spark ARM64导入、挂载权限、跨主机鉴权、就绪/重启/会话隔离均通过；375 tests passed；测试候选已stop，可按记录重部署供阶段5使用，未切换共享环境 |
-| 阶段5：回归、报告、真实手动验收 | 编排标准 `ama run`→`ama eval`；sample/full 独立执行与比较；固定100报告、探针、版本指纹、预算实测、内网记录与脱敏摘要 | 对三个启用 sample 完成真实服务手动验收，核验候选tools发布清单/包SHA及image ID、harness SHA、data lock 并记录可获取的模型身份；失败 / 缺失 / 取消不能绿灯；独立重跑与比较保留完整指纹，模型只有别名时明确复现限制；full 按独立范围 / 锁验收，未就绪必须明确阻塞，不能以 sample 成功代替 full |
+| 阶段5：回归、报告、真实手动验收 | 标准run→eval、病例并发、独立scope / 锁、固定100报告、指纹及取消持久化已实现；398测试通过；DGX两任务各100调用、API错误0，正确复核后CXR通过、PathVQA有1条引用违规；历史CDM身份未恢复，但新授权的脚本重建版本已冻结NAS，Qwen完成100例标准评分10/100（答案字段缺失与19例引用违规分开）；Discovery旧3调用及新4调用失败历史保留，现按新8192配置、并发1、有界冷却恢复持续跑三个固定sample，尚无完整比较基线；整体incomplete | 对三个启用 sample 完成真实服务手动验收，核验候选tools发布清单/包SHA及image ID、harness SHA、data lock 并记录可获取的模型身份；失败 / 缺失 / 取消不能绿灯；解析器已修复格式和医学错误独立报告，不误作环境故障；Decision结构和合法引用仍是门槛；独立重跑与比较保留完整指纹；full按独立范围 / 锁验收，缺失不回退sample |
 | 阶段6：内部回归 CI | 内部 PR / main 自动 sample，manual 支持 full 和任务选择；专用隔离 runner 串行；对应被测 SHA 的 harness；工具 / 共享协议 / 依赖锁变化时自动调用 阶段4 部署入口建隔离候选，未变复用锁定版本；脱敏和清理 | 正确关联 PR head / base 与 main SHA；变更检测及候选自动部署有效，未就绪明确阻塞；不执行 fork 内网任务；不使用 pull_request_target 运行提交代码；runner 权限 / 网络 / token 与目标挂载验证通过，排队不误取消；泄露检查、退出码和状态可靠 |
 | 阶段7：验收驱动共享环境 CD | 消费实际 main 提交的候选验收记录，将对应已验收工具镜像身份（NAS清单/包SHA及image ID） 提升到共享环境；发布记录、就绪复核、上一镜像身份 和数据版本回退 | 只有实际 main 提交通过验收的候选可提升，PR head 候选不能直接提升；只能提升与该验收记录完全匹配的发布清单SHA / image ID / 协议 / 数据版本组合；失败不切换；回退验证通过；候选部署与共享提升各有独立动作和证据 |
 
@@ -27,6 +27,8 @@
 | `dgx-qwen36` | Spark 现有 OpenAI 兼容 `/v1` 服务；显式请求 `qwen3.6` 基座，不选 `stgr-sft-r16` 适配器 | 同上 |
 
 sample 为每个模型每个任务100条，共6个组合、600个episode。两个模型复用同一份NAS数据和输入 / 评分锁，不复制数据、不重新抽样；分别保存结果与模型指纹。full 对两个模型使用相同的完整范围，各自独立预算。CDM缺失仍是阻塞，不缩减为两个任务后报告全部通过。
+
+2026-10-30用户选择本轮先使用DGX `dgx-qwen36`；该次单模型sample仍保留三个任务各100的分母，缺失CDM记blocked且整体incomplete，不删除另一模型配置，也不将单模型结果称为双模型600条验收。`ama regression run --concurrency`显式控制独立病例worker，默认1，本轮从16开始实测；它不是供应商异步Batch API。
 
 阶段2用两份模型专属站点配置表达这个矩阵，兼容当前每个scope一个model的协议；模型选择见[配置契约](config-and-input-preflight.zh-CN.md#双模型站点配置)。阶段5实现显式模型选择与全部组合的标准run→eval编排，阶段6自动sample运行两个模型，手动可选单模型或全部。预算按600条及模型实测速率确定，不沿用单模型300条预算；不同模型的运行不作为同一历史基线比较。
 

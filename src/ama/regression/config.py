@@ -33,6 +33,8 @@ REGISTRY = {
     'symptom2disease': Benchmark('symptom2disease_v1'),
 }
 
+CDM_RECONSTRUCTED_VERSION = 'reconstructed-open100-interactive-seed42-v1'
+
 SAMPLE_LOCKS = {
     'mimic-cxr': '8c227c1882879d1c88dfb3ec7d2f4b0b83e8665f296d6f3552c9fde7029e98a6',
     'pathvqa': '1ce6ecf9e5ae43bb51d5661201b19dd82754a0bf6a624afac3cfc01dd974699c',
@@ -156,6 +158,9 @@ class Site(Strict):
                 if scope.scorer != spec.scorer:
                     raise ValueError('unknown or incompatible scorer')
                 version = getattr(spec, suite + '_version')
-                if version and scope.version != version:
+                allowed_versions = {version}
+                if name == 'mimic-cdm' and suite == 'sample':
+                    allowed_versions.add(CDM_RECONSTRUCTED_VERSION)
+                if version and scope.version not in allowed_versions:
                     raise ValueError('scope version mismatch')
         return self

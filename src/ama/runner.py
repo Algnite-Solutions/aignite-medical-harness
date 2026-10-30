@@ -96,7 +96,23 @@ def exchange(agent, recorder, message, *, episode_id, turn_id):
 
 
 def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, runs_root=Path("runs"),
-            instruction_file=None, tools_path=None, max_calls=8, input_fn=None, remote_tools=None) -> Path:
+            instruction_file=None, tools_path=None, max_calls=8, input_fn=None, remote_tools=None,
+            concurrency=1, max_run_seconds=None, recovery=None, resume_runs=(), _dataset=None) -> Path:
+    if recovery is not None:
+        if mode != 'run' or concurrency != 1:
+            raise ValueError('episode recovery requires run mode and concurrency1')
+        from .recovery_run import execute_recovering
+        return execute_recovering(dataset_dir, model, policy=recovery, max_run_seconds=max_run_seconds,
+            episode_ids=episode_ids, split=split, runs_root=runs_root, instruction_file=instruction_file,
+            tools_path=tools_path, max_calls=max_calls, remote_tools=remote_tools, resume_runs=resume_runs)
+    if concurrency != 1 or max_run_seconds is not None:
+        if mode != 'run':
+            raise ValueError('concurrency and run budget require run mode')
+        from .concurrent_run import execute_concurrent
+        return execute_concurrent(dataset_dir, model, concurrency=concurrency,
+            max_run_seconds=max_run_seconds, episode_ids=episode_ids, split=split,
+            runs_root=runs_root, instruction_file=instruction_file, tools_path=tools_path,
+            max_calls=max_calls, remote_tools=remote_tools)
     remote_client = None
     if remote_tools is not None:
         if tools_path is not None:
@@ -106,8 +122,9 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
             ClientConfig.model_validate(json.loads(Path(remote_tools).read_text())))
     remote_event_start = len(remote_client.events) if remote_client else 0
     remote_agent_events = []
-    dataset = load_dataset(resolve_dataset_dir(dataset_dir))
-    validate_visible_files(dataset)
+    dataset = _dataset if _dataset is not None else load_dataset(resolve_dataset_dir(dataset_dir))
+    if _dataset is None:
+        validate_visible_files(dataset)
     if episode_ids and split:
         raise ValueError("choose --episode or --split, not both")
     episodes = ([dataset.select(episode_id=e)[0] for e in dict.fromkeys(episode_ids)]

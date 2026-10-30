@@ -1,10 +1,13 @@
-# 统一评测环境：准备审计、部署架构、数据预检、远端工具与双镜像（4/7）
+# 统一评测环境：准备审计、部署架构、远端工具、双镜像与回归执行
 
-架构与远端状态更新：2026-10-28。历史数据审计与 Spark 实机审计：2026-10-23；阶段2的离线制备与输入预检另行记录，不改写历史产物。
+架构与执行状态更新：2026-10-30。历史数据审计与 Spark 实机审计：2026-10-23；各阶段的实测审计另行记录，不改写历史产物。
 阶段1只读核对的远端 main 为 `98e3fff3fe088e3230654585a572779589f9bacf`，与准备审计代码基线一致，无需合并同步。
 
-阶段1–4已实现：准备审计/架构、注册与离线输入预检、版本化远端工具与显式初始化，以及双镜像、NAS分发、Compose和手动隔离候选部署。阶段4已完成实际容器、跨主机工具会话及真实NAS输入的推理/评分挂载隔离验证；测试候选已stop。尚未运行模型回归或完成真实医学验收。
-后续工作按 [同一 PR 七阶段的计划与门槛](implementation-plan.zh-CN.md) 推进；[阶段4双镜像/NAS发布与手动候选入口](container-deployment.zh-CN.md)及[实际脱敏审计](container-deployment-audit.zh-CN.md)已交付；阶段5–7的真实run→eval验收、内部CI和共享提升仍待交付。各阶段累积在同一个 PR，最终一起合并。
+阶段1–4已实现。阶段5已提供标准run→eval编排、原生有界病例并发与报告，并完成DGX上CXR100和PathVQA100真实执行 / 评分；依原要求[零调用复核](execution-reassessment.zh-CN.md)后CXR通过，PathVQA保留1条真实引用违规；整体仍incomplete。历史CDM身份产物未恢复；依后续明确授权，新的脚本重建版本已冻结NAS并完成[Qwen CDM100评分](qwen-cdm.zh-CN.md)，同时另建真实CDM工具候选，不再用合成登记替代临床输入。
+按用户要求又对保留预测在全新禁网评分容器中执行[标准 ama eval 复验](scorer-verification.zh-CN.md)：两个任务均100/100、指标与原始结果完全一致，新增模型调用0；这与仅重分类门槛的assess不同。
+后续工作按 [同一 PR 七阶段的计划与门槛](implementation-plan.zh-CN.md) 推进；阶段5[执行入口](execution.zh-CN.md)和[DGX实测审计](execution-audit.zh-CN.md)已记录实际通过 / 失败项。阶段5全部验收门槛、阶段6内部CI和阶段7共享提升仍未完成。各阶段累积在同一个 PR，最终一起合并。
+
+Discovery DeepSeek另获明确授权以并发1执行相同固定sample，实际3次调用后遇到响应问题和HTTP429；首次429停止新调度，未重试，尚无完整子集性能可比较。见[Discovery与子集比较审计](discovery-execution-audit.zh-CN.md)。 按新指令先复验标准评分再执行[独立Discovery新测试](discovery-retry.zh-CN.md)：4次调用、1例完成、超时／响应问题／429各1，继续明确incomplete。
 
 阶段2命令、配置schema、权限边界和数据锁契约见 [注册与输入预检](config-and-input-preflight.zh-CN.md)。
 阶段3已实现[远端工具 / 显式初始化契约](remote-tools.zh-CN.md)。阶段4使用真实CDM适配器和合成100例完成Spark候选验证；原CDM cohort身份仍缺失，不能据此宣称真实CDM就绪。
@@ -178,3 +181,7 @@ GitHub 仅发布任务状态、计数、固定错误类别等脱敏信息；原�
 
 同日隔离环境运行 `PYTHONPATH=src:. python -m pytest -q`，历史结果205 passed，包括7个准备审计测试。
 阶段1在2026-10-25仅更新架构 / 计划与远端合并证据，没有重新执行10月23日的审计或全套测试。阶段2的离线制备及测试单独记录，未执行任何 `ama run` / `ama eval`。
+
+## 用户明确要求继续的三任务实验（2026-10-30）
+
+历史open100身份阻塞保留；依新的明确指令冻结[脚本重建CDM100](cdm-reconstructed-cohort.zh-CN.md)，以独立版本和NAS锁供两个模型共用。Qwen已完成[CDM标准评分](qwen-cdm.zh-CN.md)：100/100，自动分数10/100；答案字段缺失与19例引用违规另行报告。Discovery以新8192输出配置、并发1和有上限的冷却恢复持续执行三任务；不将此前首次429后的部分结果称为实验完成。

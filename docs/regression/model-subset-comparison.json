@@ -1,0 +1,92 @@
+{
+  "schema": "ama-model-subset-comparison-v1",
+  "audited_on": "2026-10-30",
+  "comparison_kind": "cross_model_side_by_side; not same_model_regression_baseline",
+  "models": {
+    "dgx": "dgx-qwen36",
+    "discovery": "discovery-deepseek-v4.1-flash-1017"
+  },
+  "concurrency": {
+    "dgx": 16,
+    "discovery": 1
+  },
+  "identical_scope_locks": {
+    "mimic-cxr": {
+      "input_lock_matches": true,
+      "scoring_lock_matches": true
+    },
+    "pathvqa": {
+      "input_lock_matches": true,
+      "scoring_lock_matches": true
+    }
+  },
+  "unchanged_prompt_and_scorer_components": {
+    "ama/runner.py": true,
+    "ama/agent.py": true,
+    "ama/model.py": true,
+    "ama/data.py": true,
+    "ama/decisions.py": true,
+    "ama/scorer.py": true,
+    "ama/cxr_report.py": true,
+    "ama/pathvqa_score.py": true
+  },
+  "benchmarks": [
+    {
+      "benchmark": "mimic-cdm",
+      "subset": "original-open100-interactive",
+      "expected": 100,
+      "dgx_status": "blocked_original_identity",
+      "discovery_status": "blocked_original_identity",
+      "score_comparison_available": false
+    },
+    {
+      "benchmark": "mimic-cxr",
+      "subset": "findings100-v1",
+      "expected": 100,
+      "dgx_status": "passed",
+      "dgx_completed": 100,
+      "dgx_clinical_scores": {
+        "case_mean_score": 0.3294,
+        "mean_observation_f1": 0.3783,
+        "mean_rouge_l_f1": 0.2153
+      },
+      "discovery_status": "provider_rate_limited",
+      "discovery_completed": 1,
+      "discovery_model_calls": 3,
+      "discovery_comparable_scores": null,
+      "score_comparison_available": false
+    },
+    {
+      "benchmark": "pathvqa",
+      "subset": "binary",
+      "expected": 49,
+      "dgx_correct": 9,
+      "dgx_accuracy": 0.1836734693877551,
+      "discovery_status": "not_executed_provider_rate_limited",
+      "discovery_comparable_scores": null,
+      "score_comparison_available": false
+    },
+    {
+      "benchmark": "pathvqa",
+      "subset": "open",
+      "expected": 51,
+      "dgx_exact_match": 0.0,
+      "dgx_token_f1": 0.0130718954248366,
+      "discovery_status": "not_executed_provider_rate_limited",
+      "discovery_comparable_scores": null,
+      "score_comparison_available": false
+    }
+  ],
+  "discovery_failures": {
+    "assistant_response_without_textual_final_content": 1,
+    "http_429": 1,
+    "not_executed_cxr_turns": 97,
+    "unparseable_decisions": 0,
+    "automatic_retries": 0
+  },
+  "model_specific_baselines": {
+    "dgx": "complete fixed-subset scoring retained with Decision-contract status separate",
+    "discovery": "no complete fixed-subset baseline; operationally incomplete"
+  },
+  "new_model_calls_during_posthoc_assessment": 0
+}

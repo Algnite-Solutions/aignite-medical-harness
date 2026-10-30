@@ -26,20 +26,6 @@
       "temperature": 0,
       "max_tokens": 8192
     },
-    "qwen36": {
-      "base_url": "https://medaimodel.medicalaibase.cn:30000/v1",
-      "model": "Qwen3.6-27B",
-      "api_key_env": "MEDAI_API_KEY",
-      "temperature": 0,
-      "chat_template_kwargs": {"enable_thinking": true}
-    },
-    "qwen36-nothink": {
-      "base_url": "https://medaimodel.medicalaibase.cn:30000/v1",
-      "model": "Qwen3.6-27B",
-      "api_key_env": "MEDAI_API_KEY",
-      "temperature": 0,
-      "chat_template_kwargs": {"enable_thinking": false}
-    },
     "deepseek-v4-flash": {
       "base_url": "https://medaimodel.medicalaibase.cn:30000/v1",
       "model": "Deepseek-v4",
@@ -52,6 +38,30 @@
       "api_key_env": "MEDAI_API_KEY",
       "temperature": 0,
       "tool_call_parser": "antangel"
+    },
+    "discovery-sage-a1.5": {
+      "base_url": "https://discovery-api.intern-ai.org.cn/v1",
+      "model": "Sage-A1.5",
+      "api_key_env": "DISCOVERY_API_KEY",
+      "temperature": 0,
+      "max_tokens": 2048
+    },
+    "discovery-deepseek-v4.1-flash-1017": {
+      "base_url": "https://discovery-api.intern-ai.org.cn/v1",
+      "model": "deepseek-v4.1-flash-1017",
+      "api_key_env": "DISCOVERY_API_KEY",
+      "temperature": 0,
+      "max_tokens": 2048
+    },
+    "dgx-qwen36": {
+      "base_url": "http://10.214.105.106:8000/v1",
+      "model": "qwen3.6",
+      "api_key_env": "DGX_API_KEY",
+      "temperature": 0,
+      "max_tokens": 2048,
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
     }
   }
 }

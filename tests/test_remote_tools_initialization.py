@@ -112,3 +112,22 @@ def test_cli_missing_or_invalid_data_is_redacted(tmp_path,capsys):
     assert main(['check','--config',str(p)])==2
     output=capsys.readouterr().out
     assert 'PRIVATE' not in output and 'SECRET' not in output
+
+
+@pytest.mark.parametrize('code,accepted', [('',True),('synthetic-code',False)])
+def test_source_empty_mapping_descriptions_follow_established_adapter(tmp_path,code,accepted):
+    from ama.importers.mimic_cdm import LAB_COLUMNS
+    from ama.regression.inputs import canonical
+    source,bundle,config=prepared(tmp_path)
+    mapping=[{key:('first' if key=='label' else code if key=='itemid' else '') for key in LAB_COLUMNS},
+             {key:('second' if key=='label' else code if key=='itemid' else '') for key in LAB_COLUMNS}]
+    path=source/'lab_mapping.json';path.write_text(json.dumps(mapping))
+    tool=bundle/'tools/tool-data.json';tool.chmod(0o644);lock=read_json(tool)
+    lock['files']['lab_mapping.json']=digest(path);lock['data_sha256']=canonical(lock['files']);tool.write_text(json.dumps(lock))
+    config=config.model_copy(update={'tool_lock_sha256':digest(tool)})
+    if accepted:
+        result=initialize(config)
+        loaded=RegisteredData(config.output_directory,result['registration_sha256'])
+        assert loaded.mapping()==mapping
+    else:
+        with pytest.raises(RemoteError,match='case_data_invalid'):initialize(config)

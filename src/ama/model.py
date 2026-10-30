@@ -83,6 +83,7 @@ class Model:
             raise ValueError("timeout must be positive")
         self.name, self.config, self.timeout = name, dict(config), timeout
         self.last_usage = None
+        self.last_response_metadata = None
         self._key = os.environ.get(config["api_key_env"])
         if not self._key:
             raise ValueError(f"missing API key environment variable: {config['api_key_env']}")
@@ -96,6 +97,7 @@ class Model:
 
     def complete(self, history: list[dict], tools: list[dict] | None = None) -> dict:
         self.last_usage = None
+        self.last_response_metadata = None
         payload = {"model": self.config["model"], "messages": wire_messages(history),
                    "temperature": self.config.get("temperature", 0)}
         for key in ("max_tokens", "chat_template_kwargs"):
@@ -135,7 +137,15 @@ class Model:
             raise ModelError("model endpoint returned invalid JSON") from None
         try:
             self.last_usage = data.get("usage")
-            message = data["choices"][0]["message"]
+            choice = data["choices"][0]
+            message = choice["message"]
+            self.last_response_metadata = {
+                'finish_reason': choice.get('finish_reason') if choice.get('finish_reason') in
+                    {'stop', 'length', 'tool_calls', 'content_filter', 'function_call'} else 'other',
+                'text_content_present': isinstance(message.get('content'), str) and bool(message['content']),
+                'reasoning_characters': len(message.get('reasoning_content') or ''),
+                'tool_call_count': len(message.get('tool_calls') or []),
+            }
             if not isinstance(message, dict):
                 raise ValueError()
             if tools and self.config.get("tool_call_parser") == "antangel":

@@ -1,0 +1,225 @@
+{
+  "schema": "ama-discovery-regression-retry-audit-v1",
+  "audited_on": "2026-10-30",
+  "order": [
+    "fresh standard ama eval verification of retained DGX predictions",
+    "new explicit human-requested Discovery attempt"
+  ],
+  "standard_eval_verification_report_sha256": "62e10acb178980a5e5dda2d9a6c2702bedb4142f4e46fb0a695931a754c8eb52",
+  "new_attempt": {
+    "schema": "ama-regression-acceptance-v1",
+    "suite": "sample",
+    "model": "discovery-deepseek-v4.1-flash-1017",
+    "status": "incomplete",
+    "acceptance": "not_passed",
+    "concurrency": 1,
+    "benchmarks": [
+      {
+        "benchmark": "mimic-cdm",
+        "status": "blocked",
+        "category": "scope_not_configured",
+        "expected_episodes": 100,
+        "expected_turns": 100
+      },
+      {
+        "benchmark": "mimic-cxr",
+        "status": "failed",
+        "category": "provider_rate_limited",
+        "expected_episodes": 100,
+        "expected_turns": 100,
+        "fingerprint": "a07f10c931aed79c2a430e98d9d09884ce8565a1cd45e40298ca7c7eb78f81d0",
+        "identity": {
+          "suite": "sample",
+          "benchmark": "mimic-cxr",
+          "input_lock_sha256": "a601147894372550d89f8c15ac04986d080a05a4e98ef160a3a0f8c754a3b3ff",
+          "scoring_lock_sha256": "8f930d49e166ca4103a0570e0b8e06ea87b56e0c80e922282350fd476eb07f89",
+          "scorer": "mimic_cxr_automedbench_v1",
+          "source_sha256": "0669e2bac80d87f8ce653969e1153e52be132a606d8b33f586b3d9191ca94fdb",
+          "image_id": "sha256:e8b40011efb8e08d1920d8c4c575192985dec58f69130378f5dd67821b434e64",
+          "release_sha256": "d96f3637c3049152b994d5f4b78a054cc713242c954f2eb21a64fe5e1d7de62c",
+          "model_config_sha256": "6ccfd2ea1fbac06e6282dcf61e5ba43fe71e3527c6f766875d21c9c3cc60c709",
+          "candidate_manifest_sha256": null,
+          "max_calls": 8,
+          "request_timeout_seconds": 180.0,
+          "concurrency": 1,
+          "acceptance_policy_sha256": "292e64f82be5290b416f9cd9158ed413c11c58513e8d3420695ae8c5f9c3bf38"
+        },
+        "budget": {
+          "max_calls_per_turn": 8,
+          "request_timeout_seconds": 180.0,
+          "max_run_seconds": 3600.0,
+          "max_cost_usd": null,
+          "evidence": "unmeasured"
+        },
+        "wall_seconds": 402.854,
+        "inference_exit_code": 1,
+        "checks": {
+          "cohort_complete": true,
+          "manifest_episode_order_matches": true,
+          "manifest_cohort_matches": true,
+          "execution_completed": false,
+          "all_turns_processed": false,
+          "tools_and_cleanup_ok": true,
+          "model_transport_ok": false,
+          "model_call_accounting": true,
+          "calls_within_limit": true,
+          "inference_exit_valid": true,
+          "scoring_completed": true
+        },
+        "output_checks": {
+          "all_decisions_present": false,
+          "strict_output_compliance": false,
+          "citations_valid": false,
+          "summaries_present": false,
+          "task_answer_valid": false
+        },
+        "output_diagnostics": {
+          "parsed_decisions": 1,
+          "strict_decisions": 1,
+          "parser_recovered_decisions": 0,
+          "unrecoverable_decisions": 0,
+          "missing_decisions": 99,
+          "not_executed_turns": 96,
+          "model_error_turns": 3,
+          "valid_citations": 1,
+          "valid_abstentions": 0,
+          "acceptable_citations": 1,
+          "summaries_present": 1
+        },
+        "observed_turns": 100,
+        "completed_turns": 1,
+        "model_calls": 4,
+        "failed_model_calls": 2,
+        "http_429": 1,
+        "usage": {
+          "prompt_tokens": 5883,
+          "completion_tokens": 3476,
+          "total_tokens": 9359
+        },
+        "request_p50_seconds": 140.98,
+        "request_p95_seconds": 180.233,
+        "output_issues": 99,
+        "completed_turns_per_minute": 0.149,
+        "scoring_exit_code": 0,
+        "clinical_scores": {
+          "cases_total": 100,
+          "valid_reports": 1,
+          "report_completion_rate": 0.01,
+          "submission_format_valid": false,
+          "mean_observation_f1": 0.0,
+          "mean_rouge_l_f1": 0.0024,
+          "case_mean_score": 0.0007,
+          "valid_case_mean_score": 0.0732,
+          "valid_mean_observation_f1": 0.0,
+          "valid_mean_rouge_l_f1": 0.2439,
+          "complete_submission_score": 0.0,
+          "output_quality": {
+            "contract_version": 2,
+            "recoverable_answer": {
+              "num": 1,
+              "den": 100,
+              "value": 0.01
+            },
+            "strict_output_compliance": {
+              "num": 1,
+              "den": 100,
+              "value": 0.01
+            },
+            "valid_citations": {
+              "num": 1,
+              "den": 100,
+              "value": 0.01
+            },
+            "summary_present": {
+              "num": 1,
+              "den": 100,
+              "value": 0.01
+            }
+          }
+        },
+        "contract_checks": {
+          "all_decisions_present": false,
+          "citations_valid": false,
+          "summaries_present": false
+        },
+        "environment_status": "failed",
+        "contract_status": "failed",
+        "clinical_scores_valid_for_comparison": false,
+        "output_status": "issues_reported"
+      },
+      {
+        "benchmark": "pathvqa",
+        "status": "blocked",
+        "category": "provider_rate_limited",
+        "expected_episodes": 100,
+        "expected_turns": 100
+      }
+    ],
+    "clinical_score_threshold": null,
+    "shared_promotion": "not_requested",
+    "acceptance_policy": {
+      "schema": "ama-environment-decision-acceptance-v2",
+      "environment": "identity, coverage, transport, budgets, tools, cleanup and scoring",
+      "required_decision_contract": "parseable Decision, valid released citations or legitimate abstention, and summary",
+      "model_output_diagnostics": "strict formatting, parser-repaired wrappers and task-answer scoring do not gate",
+      "clinical_scores": "reported without pass thresholds"
+    },
+    "acceptance_policy_sha256": "292e64f82be5290b416f9cd9158ed413c11c58513e8d3420695ae8c5f9c3bf38",
+    "disabled_benchmarks": [
+      "rocov2",
+      "symptom2disease"
+    ],
+    "harness": {
+      "image_id": "sha256:e8b40011efb8e08d1920d8c4c575192985dec58f69130378f5dd67821b434e64",
+      "image_code_sha": "16df888b4dd00117d05918cc55ba5cf2c63e533f",
+      "source_sha256": "0669e2bac80d87f8ce653969e1153e52be132a606d8b33f586b3d9191ca94fdb",
+      "source_overlay": true,
+      "source_git_sha": "5eac9172e22e81a78d1aa1a24d9cd353f3bad112"
+    },
+    "release_sha256": "d96f3637c3049152b994d5f4b78a054cc713242c954f2eb21a64fe5e1d7de62c",
+    "model_identity": {
+      "alias": "discovery-deepseek-v4.1-flash-1017",
+      "requested_id": "deepseek-v4.1-flash-1017",
+      "config_sha256": "6ccfd2ea1fbac06e6282dcf61e5ba43fe71e3527c6f766875d21c9c3cc60c709",
+      "reproducibility": "alias_only"
+    },
+    "model_calls": 4
+  },
+  "new_model_calls": 4,
+  "automatic_retries": 0,
+  "previous_attempt_model_calls": 3,
+  "previous_attempt_report_sha256": "2e94d27affaa0bc3adfdedcd8e845b385961a0b0453a9d5ba844a4cf363f3bfa",
+  "previous_attempt_preserved": true,
+  "request_pacing": "concurrency1 serialized requests; no added inter-request spacing; no verified provider quota",
+  "failure_interpretation": {
+    "transport_timeout_180_seconds": 1,
+    "assistant_response_without_textual_final_content": 1,
+    "http_429": 1,
+    "not_executed_cxr_turns": 96,
+    "unparseable_decisions": 0
+  },
+  "owned_regression_containers_remaining": 0,
+  "identical_scope_locks": {
+    "mimic-cxr": {
+      "input_lock_matches": true,
+      "scoring_lock_matches": true
+    },
+    "pathvqa": {
+      "input_lock_matches": true,
+      "scoring_lock_matches": true
+    }
+  },
+  "unchanged_prompt_and_scorer_components": {
+    "ama/runner.py": true,
+    "ama/agent.py": true,
+    "ama/model.py": true,
+    "ama/data.py": true,
+    "ama/decisions.py": true,
+    "ama/scorer.py": true,
+    "ama/cxr_report.py": true,
+    "ama/pathvqa_score.py": true
+  },
+  "full_subset_clinical_comparison_available": false,
+  "full_scope_executed": false,
+  "cdm_original_cohort_recovered": false
+}

@@ -110,7 +110,10 @@ def initialize(config: InitConfig):
     if lock.get('source_lock_sha256') != config.source_lock_sha256:
         raise RemoteError('source_identity_mismatch')
     verify_inputs(inputs, lock_sha256=config.input_lock_sha256, benchmark='mimic-cdm', suite='sample',
-                  version='open100-interactive-v1', scorer='mimic_cdm_open')
+                  version=lock['version'], scorer='mimic_cdm_open')
+    from ..regression.config import CDM_RECONSTRUCTED_VERSION
+    if lock['version'] not in {'open100-interactive-v1', CDM_RECONSTRUCTED_VERSION}:
+        raise RemoteError('source_identity_mismatch')
     ds = load_dataset(inputs, with_targets=False)
     tool_lock = inputs.parent / 'tools' / 'tool-data.json'
     no_symlinks(tool_lock)
@@ -135,8 +138,10 @@ def initialize(config: InitConfig):
     ids = [ep.id for ep in ds.episodes]
     if ds.info.name != 'mimic_cdm_open_interactive' or set(data['cases']) != set(ids):
         raise RemoteError('cohort_mismatch')
-    mapped = {row['itemid'] for row in data['mapping']}
-    if len(mapped) != len(data['mapping']) or any(
+    # Source mapping retains descriptive rows with no itemid. The established
+    # CDM adapter ignores these rows; only nonempty codes must be unique.
+    mapped = {row['itemid'] for row in data['mapping'] if row['itemid']}
+    if len(mapped) != sum(bool(row['itemid']) for row in data['mapping']) or any(
             set(row) != set(LAB_COLUMNS) or not all(isinstance(x, str) for x in row.values())
             for row in data['mapping']):
         raise RemoteError('case_data_invalid')

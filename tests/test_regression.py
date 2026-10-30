@@ -452,3 +452,24 @@ def test_prepare_never_copies_or_links_source_data(tmp_path,monkeypatch):
     monkeypatch.setattr('os.symlink',forbidden)
     result=prepare_bundle(source=source,out=tmp_path/'bundle',benchmark='rocov2',suite='sample',source_lock=lock)
     assert result['storage_mode']=='nas_readonly_reference'
+
+
+def test_reconstructed_cdm_has_distinct_version_and_required_provenance(tmp_path):
+    from ama.regression.config import CDM_RECONSTRUCTED_VERSION
+    source,lock=cdm_source(tmp_path)
+    value=read_json(lock)
+    value.update(identity_status='reconstructed-from-current-source',version=CDM_RECONSTRUCTED_VERSION)
+    write_json(lock,value)
+    with pytest.raises(ValueError,match='reconstructed_provenance_required'):
+        prepare_bundle(source=source,out=tmp_path/'rejected',benchmark='mimic-cdm',suite='sample',
+                       source_lock=lock,trusted_source_sha256=digest(lock))
+    value['reconstruction']={'source_sha256':'0'*64,'script':'run_mimic_ext.sh','historical_match':False}
+    write_json(lock,value)
+    out=tmp_path/'accepted'
+    prepare_bundle(source=source,out=out,benchmark='mimic-cdm',suite='sample',
+                   source_lock=lock,trusted_source_sha256=digest(lock))
+    scope=configured_scope(out);scope['model']['tools']=True
+    assert scope['version']==CDM_RECONSTRUCTED_VERSION
+    config={'schema':'ama-regression-site-v1','benchmarks':{'mimic-cdm':{
+        'enabled':True,'view':'interactive','sample':scope}}}
+    assert Site.model_validate(config).benchmarks['mimic-cdm'].sample.version==CDM_RECONSTRUCTED_VERSION

@@ -12,7 +12,7 @@ import shutil
 from ..data import load_dataset, validate_visible_files
 from ..importers.mimic_cdm import PATHOLOGIES, load_cases
 from ..importers.mimic_cdm_benchmark import INSTRUCTIONS, VARIANTS
-from .config import REGISTRY, SAMPLE_LOCKS, RegressionError
+from .config import REGISTRY, SAMPLE_LOCKS, CDM_RECONSTRUCTED_VERSION, RegressionError
 from .inputs import BASE_FILES, artifact_file, canonical, digest, no_symlinks, read_json, verify_inputs
 from .snapshots import prepare_pathvqa, verify_snapshot
 
@@ -105,6 +105,10 @@ def frozen_selection(source, benchmark, suite, source_lock, manifest=None, trust
     require(all(ep.id in ds.targets and set(ds.targets[ep.id].turns) == {t.id for t in ep.turns}
                 for ep in selected), 'targets_incomplete')
     version = getattr(spec, suite + '_version') or frozen['version']
+    if benchmark == 'mimic-cdm' and frozen.get('identity_status') == 'reconstructed-from-current-source':
+        require(frozen.get('version') == CDM_RECONSTRUCTED_VERSION
+                and isinstance(frozen.get('reconstruction'), dict), 'reconstructed_provenance_required')
+        version = CDM_RECONSTRUCTED_VERSION
     return ds, selected, version, source_sha, verified_artifacts
 
 

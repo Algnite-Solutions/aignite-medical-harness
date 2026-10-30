@@ -1,0 +1,49 @@
+{
+  "status": "prepared",
+  "identity_status": "reconstructed-from-current-source",
+  "version": "reconstructed-open100-interactive-seed42-v1",
+  "historical_artifact_match": false,
+  "episodes": 100,
+  "groups": 4,
+  "per_group": 25,
+  "source_lock_sha256": "01d6df6ba5d859465ad24edd35ece5a92308aa1cb3978723f8303ab7c31f11b2",
+  "input_lock_sha256": "8cd4c5b6743cfa57a097f85dee44029814fcb059625ce4e91afee9d39f588979",
+  "scoring_lock_sha256": "612ec9f82ba690fceefc44e1073c030be98153b4234b534d15f64699e1048e70",
+  "registration_sha256": "f113fc526b3e0d544d88dee3fcd12aa06f3f9c9c950ccc294c6efb38d354af61",
+  "source_hashes": {
+    "mimic_cdm_full_info": {
+      "dataset.json": "2314bd240faecc79f1defa17bbb1b189ed24d98936b25833cee798b4e1f8b57d",
+      "episodes.jsonl": "0726f38a643f7eca0396a3e749710474321c4f0a6fdef5d8f3ee843c9e01cf48",
+      "targets.jsonl": "6a74bfb671db78302415ab0c40d319fbe77bc173a335e4c3c5c91438f3c3157d",
+      "cases.jsonl": "a2a33898dba5b725658d88ac7e36bce679c6165fd2d5c377cbf7369c78a90488",
+      "lab_mapping.json": "e8b9106e36e4f4c26791cfc29d134aa4e81cf97f5a09a392b5c7fbdc5024bf19",
+      "instructions.txt": "f6bfdb9f3145f0b728a677c8bc06478f28bd97b3ac45d1ec085725dbfc936ef5",
+      "eval.json": "bd0d6fd6b838d39b27e565a0cb40ddea0de9528540a6cf02ec4e520809131aca"
+    },
+    "mimic_cdm_interactive": {
+      "dataset.json": "b10ae12cfdf5001173d1f5fca0203ff2204931da10eee0281244b943fa4c8b48",
+      "episodes.jsonl": "27394d5d81e6c08a477008305dc1404718efc0e30ca6bb0284c22b4b20b5e7f7",
+      "targets.jsonl": "6a74bfb671db78302415ab0c40d319fbe77bc173a335e4c3c5c91438f3c3157d",
+      "cases.jsonl": "a2a33898dba5b725658d88ac7e36bce679c6165fd2d5c377cbf7369c78a90488",
+      "lab_mapping.json": "e8b9106e36e4f4c26791cfc29d134aa4e81cf97f5a09a392b5c7fbdc5024bf19",
+      "instructions.txt": "c50eb35e6c13108ad882624146af4aa8a7ddf9a2b664087a79c1b3b0231b17cc",
+      "eval.json": "bd0d6fd6b838d39b27e565a0cb40ddea0de9528540a6cf02ec4e520809131aca"
+    }
+  },
+  "selector_matches_prior_in_memory_trace": true,
+  "python": "3.12.3",
+  "database_sha256": "a7fe4169d7c2ba0a0dcb2de386db9207a026061c8c01745b8dbefdeae635f8d9",
+  "schema": "ama-cdm-reconstructed-cohort-audit-v1",
+  "audited_on": "2026-10-30",
+  "nas_authoritative": true,
+  "source_data_modified": false,
+  "prior_historical_identity_blocker_preserved": true,
+  "explicit_new_cohort_authorization": true,
+  "cohort_root": "processed/ama-regression-cohorts/cdm-reconstructed-open100-seed42-20261030",
+  "real_candidate_ready": true,
+  "candidate_port": 18082,
+  "synthetic": false,
+  "registration_compatibility": "Retain source blank lab mapping description rows; established adapter ignores them. Nonempty codes remain unique.",
+  "small_local_input_projection": true,
+  "remote_credential_exported": false
+}

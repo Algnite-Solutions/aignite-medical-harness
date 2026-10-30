@@ -123,6 +123,17 @@ def main(argv=None):
             p.add_argument('--config', type=Path)
             p.add_argument('--suite', choices=['sample', 'full'], default='sample')
             p.add_argument('--benchmark', action='append')
+        run = sub.add_parser('run', help='isolated standard run → eval with bounded episode workers')
+        run.add_argument('--config', required=True, type=Path, help='site input/scoring scopes')
+        run.add_argument('--execution-config', required=True, type=Path, help='verified release, model and explicit budgets')
+        run.add_argument('--output', required=True, type=Path, help='new private output directory')
+        run.add_argument('--suite', choices=['sample', 'full'], default='sample')
+        run.add_argument('--concurrency', type=int, help='override configured episode worker limit (1–128)')
+        run.add_argument('--baseline', type=Path, help='prior same-scope report for fingerprint comparison')
+        assess = sub.add_parser('assess', help='reassess retained records without model or tool calls')
+        assess.add_argument('--config', required=True, type=Path, help='original site scopes and locks')
+        assess.add_argument('--report', required=True, type=Path, help='original acceptance report to preserve')
+        assess.add_argument('--output', required=True, type=Path, help='new assessment output directory')
         p = sub.add_parser('prepare', help='explicit offline preparation; may read targets')
         for name in ('source', 'out', 'source-lock'):
             p.add_argument('--' + name, required=True, type=Path)
@@ -131,6 +142,23 @@ def main(argv=None):
         p.add_argument('--benchmark', choices=list(REGISTRY), required=True)
         p.add_argument('--suite', choices=['sample', 'full'], required=True)
         args = parser.parse_args(argv)
+        if args.command == 'assess':
+            stage = 'regression_assessment'
+            from .execution import reassess_report
+            result = reassess_report(args.config, args.report, args.output)
+            print(json.dumps({'stage': stage, 'status': result['status'], 'acceptance': result['acceptance'],
+                              'model_calls_added': 0, 'report': str(args.output.absolute() / 'report.json')}))
+            return 0 if result['status'] == 'passed' else 2
+        if args.command == 'run':
+            from ..cli import _load_dotenv
+            from .execution import execute_suite
+            _load_dotenv()
+            result = execute_suite(args.config, args.execution_config, args.output,
+                                   suite=args.suite, concurrency=args.concurrency, baseline=args.baseline)
+            print(json.dumps({'stage': 'regression_acceptance', 'suite': args.suite,
+                              'status': result['status'], 'acceptance': result['acceptance'],
+                              'report': str(args.output.absolute() / 'report.json')}))
+            return 0 if result['status'] == 'passed' else 2
         if args.command == 'prepare':
             stage = 'offline_preparation'
             from .prepare import prepare_bundle
