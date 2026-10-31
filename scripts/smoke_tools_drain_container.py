@@ -118,6 +118,17 @@ def main():
             status = json.loads((control / 'status.json').read_text())
             assert status['active_sessions'] == 0 and status['cleanup_failures'] == 0
             (control / 'maintenance.json').unlink()
+            # VM bind mounts may acknowledge host unlink asynchronously. Poll
+            # only read-only info until the service observes resume; never replay POST.
+            deadline = time.monotonic() + 10
+            while True:
+                request('GET', '/v1/info')
+                resumed = json.loads((control / 'status.json').read_text())
+                if resumed['maintenance'] is None:
+                    break
+                if time.monotonic() >= deadline:
+                    raise AssertionError('maintenance removal was not observed')
+                time.sleep(0.1)
             create()  # Leave an active session to exercise Docker SIGTERM cleanup.
             docker('stop', '--time', '10', name)
             status = json.loads((control / 'status.json').read_text())

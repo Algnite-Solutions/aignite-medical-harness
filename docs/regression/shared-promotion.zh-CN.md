@@ -63,3 +63,51 @@ ama deployment rollback --config /etc/ama/cd.json --state-dir /var/lib/ama/share
 在 Spark 安装受信 operator、复用现有 xsuper 账户、配置 GitHub Actions/Contents 只读权限、Docker 与 NAS 权限后，由运维安装并启用 timer。
 缺少当前 main 验收时返回 `waiting / not_run`，不会触碰共享服务。timer 从自身上次结束后计时，避免长操作互相叠加。
 私有配置、凭据、详细状态和候选数据不上传 GitHub；artifact 只含脱敏汇总与身份摘要。
+
+### Spark 首次安装准备
+
+2026-10-31 只读核验：现有 `xsuper` 可访问 Docker 29.2.1；systemd 255 的 system manager 正常。
+`/etc/ama`、`/opt/ama-operator`、`/var/lib/ama` 尚不存在，`sudo -n` 不可用。
+不创建额外账户；CI 候选保持在 `/home/xsuper/ama-ci-runtime/candidates`。
+CD 使用 root 所有的 operator/config，systemd 以 `xsuper` 运行；同一 Unix 用户的进程并非安全隔离边界。
+
+安装前准备受信提交构建的 `ama` wheel、记录其 SHA-256，以及匹配
+`deploy/locks/tools.txt` 的离线 wheelhouse（Spark Python/arm64）。site 配置复制 CI 的**原始字节**。
+将真实 token 写到主机私有 0600 文件，内容仅为 `AMA_CD_GITHUB_TOKEN=...` 和
+`AMA_SHARED_TOOLS_TOKEN=...`；不要加入仓库或命令行参数。选择
+[Spark 配置模板](../../deploy/examples/spark-cd.json)，确认内网固定端口 18100 可用。
+
+审查后执行 [首次安装脚本](../../scripts/install_spark_cd.py)：
+
+```sh
+sudo /usr/bin/python3 scripts/install_spark_cd.py \
+  --wheel /private/staging/ama-0.1.0-py3-none-any.whl \
+  --wheel-sha256 TRUSTED_WHEEL_SHA256 \
+  --wheelhouse /private/staging/wheelhouse \
+  --shared-config /private/staging/cd.json \
+  --site-config /private/staging/regression-site.json \
+  --env-file /private/staging/cd.env
+```
+
+脚本仅首次安装，存在目标时拒绝覆盖。使用带哈希的离线依赖；安装受信 wheel 到
+`/opt/ama-operator`；配置 root:xsuper 0640，凭据 root:root 0600，私有状态 xsuper 0700。
+复制 systemd units 后仅 daemon-reload，**不启动或启用 timer、不提升共享服务**。
+Python venv 支持、完整离线 wheelhouse、GitHub Actions/Contents 只读凭据和一次 sudo 是实际安装前置条件。
+安装失败会保留部分安装供排查，不自动删除原目录或盲目重试。
+是否启用 timer 是部署时的独立动作，届时使用 `systemctl enable --now ama-tools-cd.timer`。
+
+### 独立合成容器验证
+
+[smoke 脚本](../../scripts/smoke_tools_drain_container.py) 接收本机已有的 tools image ID
+（`sha256:...`），新建随机名字和 loopback 临时端口；只生成合成 CDM 数据，不挂 NAS、不调用模型。
+验证真实 HTTP 会话在维护期间拒绝新建、已有工具调用可完成、DELETE 后排空、SIGTERM 清理活跃会话。
+最终删除自建容器，输出不含密钥的独立 JSON。该结果证明镜像/HTTP/control 挂载/容器权限与清理行为，
+不证明 main 验收或共享环境提升；promotion 健康失败和回滚测试仍明确标为离线 mock。
+
+2026-10-31 本机 OrbStack arm64 实测通过：源码
+`be7c6de206faa069bf8c928d89a157e9785838ab`，导出 context SHA-256
+`3cc720b693c95faaa1f164401c322278570d52424b2592e46dafad61b0d3ca51`，tools image
+`sha256:34b38773510515f9d8b954a14836c8b13ea0dba7cba998425bdadbb5bfe1a295`。
+HTTP 维护拒绝、既有调用、排空、SIGTERM 活跃会话清理均通过，测试容器已删除。
+首次试验因 VM bind mount 尚未观察到维护标记删除而拒绝新会话；smoke 增加只读 GET/info 与
+control 状态确认后再次通过，无状态变更请求重试。真实 Spark shared promotion 尚未执行。

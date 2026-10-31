@@ -1,0 +1,66 @@
+{
+  "schema": "ama-ci-cd-implementation-audit-v1",
+  "date": "2026-10-31",
+  "implementation_commit": "be7c6de206faa069bf8c928d89a157e9785838ab",
+  "offline_tests": {
+    "passed": 739,
+    "skipped": 1
+  },
+  "synthetic_container": {
+    "schema": "ama-synthetic-drain-smoke-v1",
+    "status": "passed",
+    "image_id": "sha256:34b38773510515f9d8b954a14836c8b13ea0dba7cba998425bdadbb5bfe1a295",
+    "code_sha": "be7c6de206faa069bf8c928d89a157e9785838ab",
+    "acceptance": "not_run",
+    "scope": "synthetic-container-http-drain-and-sigterm",
+    "admission_blocked": true,
+    "existing_call_succeeded": true,
+    "drain_completed": true,
+    "sigterm_active_session_cleanup": true,
+    "container_removed": true
+  },
+  "runner": {
+    "account": "leahai",
+    "registered": true,
+    "listener_started": false
+  },
+  "nas_migration": {
+    "applied": true,
+    "raw_data_copied": false,
+    "old_root_deleted": true,
+    "replay": {
+      "dgx_cdm": 84,
+      "sage_cdm": 69,
+      "denominator": 100,
+      "complete_scored_objects_unchanged": true,
+      "new_model_calls": 0
+    },
+    "spark_preflight": "passed",
+    "mini_preflight": "blocked_nfs_io_timeout",
+    "old_duplicates_deleted": 13,
+    "final_report_sha256": "479e94f26ca18645b64a9d237817f00f5d9a8e6a6db43e4bb9dccd35730888d3"
+  },
+  "automatic_ci": {
+    "status": "not_validated",
+    "reason": "workflow_not_on_default_branch_and_operator_configuration_not_installed"
+  },
+  "shared_cd": {
+    "installed": false,
+    "timer_enabled": false,
+    "promotion_performed": false,
+    "acceptance": "not_passed",
+    "offline_install_bundle_prepared": true,
+    "offline_install_validated": true,
+    "remaining_prerequisites": [
+      "Separate GitHub read-only credential and shared tools token",
+      "Spark administrator installation",
+      "Current-main complete passing acceptance before promotion"
+    ]
+  },
+  "limitations": [
+    "Synthetic Docker smoke does not prove GitHub event triggering or shared promotion.",
+    "Promotion failure and exact rollback are covered offline, not by a real shared-environment switch.",
+    "Existing DGX CXR and PathVQA baseline remains failed; it cannot authorize CD.",
+    "No full-suite clinical evaluation was performed in this CI/CD implementation step."
+  ]
+}

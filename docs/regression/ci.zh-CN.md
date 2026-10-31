@@ -35,3 +35,22 @@ full仅手动选择，使用独立scope、锁、操作员明确的预算和既�
 只有push-main、sample、完整启用集合且全部通过，才生成独立 `ama-main-acceptance` artifact，含 `acceptance.json` 和脱敏 `report.json`。receipt绑定collector run/attempt、源CI run/attempt、head/base、site字节摘要、report字节摘要、source摘要及candidate规范化摘要。它是验收提案，不是凭本地JSON自述就能放行的签名。
 
 阶段7的独立operator使用自己的GitHub权限，验证collector来自可信默认分支workflow、源CI确为当前main的push、两次run状态与SHA、artifact归属/字节摘要、完整启用集合、工具/协议/数据身份。只有全部一致才能提升；manual、PR、过期main、缺记录、失败和取消不能提升。CI没有共享环境CD凭据，也不直接调用promotion。
+
+## mini 安装与首次启用
+
+实际私有配置已在 mini 的 `local_data/ci-cd-stage6-20261031/` 准备，目录不进 Git，密钥文件不输出到日志。`scripts/install_mini_ci_config.py --check-only --staging <目录>` 只验证安装材料，不把它表述成服务就绪。管理员安装命令使用该脚本的 `--staging` 参数；它将配置安装到 root 管理的 `/usr/local/etc/ama`，凭据放到 leahai 的私有运行目录，并写入 `org.aignite.ama-ci` LaunchDaemon。脚本不加载 launchd、不启动 listener。
+
+当前 mini 的 `/Volumes/nas-data` 是 `10.214.105.104:/volume1/data` 的 NFS 挂载。2026-10-31 的有界读取仍超时，Spark 端 NAS 恢复不能证明 mini 挂载已恢复；不得强制卸载或将此状态标记 ready。启动器用独立进程进行 10 秒 NAS stat 检查，超时直接拒绝启动。
+
+可信 `regression.yml` 和协调器必须进入默认分支后，才可验证真实自动回归触发。PR 中尚未合并的工作流不能接收这里设计的可信 `workflow_run`；listener 注册在线不等于自动验收已通过，本地合成验证和手动运行也不能代替 GitHub 的真实触发与 CD 证据。操作员可在 NAS、Docker、SSH 和配置就绪后单独加载并启动 launchd，无额外手动确认标记；启动器检查配置和凭据权限及 NAS 可读性。当前不合并计划不变。复用 leahai 与其 Docker daemon，仍不是独立系统账户隔离。
+
+runner 的 launchd 环境显式设置 GitHub HTTP/HTTPS 代理 `127.0.0.1:7897`，并将 loopback 与 DGX 地址加入 NO_PROXY；内网模型和工具请求不绕经 GitHub 代理。
+
+本机已准备私有staging；可使用runner专用Python执行管理员安装（无需系统Python）：
+
+```sh
+sudo /Users/leahai/ama-ci-runtime/venv/bin/python scripts/install_mini_ci_config.py \
+  --staging /Users/leahai/aignite_medical_harness/local_data/ci-cd-stage6-20261031
+```
+
+只安装配置和服务定义，不创建账户、不启动listener；需先恢复NAS访问。全套离线739 passed、1 skipped，最新实机与剩余门槛见[验收记录](ci-cd-implementation-audit.json)。
