@@ -6,7 +6,7 @@ from pathlib import Path
 import hashlib
 import json
 from ..data import load_dataset, validate_dataset
-from ..runner import DECISION_PROMPT
+from ..runner import LEGACY_DECISION_PROMPT as DECISION_PROMPT
 from ..importers.mimic_cxr import safe_path
 
 def digest(path: Path) -> str:

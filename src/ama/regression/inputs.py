@@ -13,7 +13,7 @@ from .config import REGISTRY, SAMPLE_LOCKS, RegressionError, Strict
 
 BASE_FILES = {'dataset.json', 'episodes.jsonl', 'instructions.txt'}
 FORBIDDEN = {'targets.jsonl', 'eval.json', 'provenance.jsonl', 'cases.jsonl',
-             'lab_mapping.json', 'tool_data_files.json', 'scoring-lock.json'}
+             'lab_mapping.json', 'patients.jsonl', 'snapshot', 'evaluator', 'tool_data_files.json', 'scoring-lock.json'}
 
 
 def digest(path: Path) -> str:
@@ -157,7 +157,7 @@ def verify_inputs(root: Path, *, lock_sha256: str, benchmark: str, suite: str, v
     if ids != lock.episode_ids or turns != lock.expected_turns or ds.info.splits != {suite: ids}:
         raise RegressionError('cohort_or_turn_drift')
     spec = REGISTRY[benchmark]
-    count = 100 if suite == 'sample' and spec.sample_version else spec.full_count if suite == 'full' else None
+    count = getattr(spec, suite + '_count')
     if count is not None and len(ids) != count:
         raise RegressionError('cohort_size_invalid')
     if set(lock.artifact_files) != artifacts:

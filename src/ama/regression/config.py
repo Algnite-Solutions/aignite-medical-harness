@@ -1,7 +1,6 @@
 """Strict site configuration; no model construction or credential resolution."""
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urlsplit
 import math
@@ -9,36 +8,7 @@ import math
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 
-@dataclass(frozen=True)
-class Benchmark:
-    scorer: str
-    vision: bool = False
-    tools: bool = False
-    sample_version: str | None = None
-    full_version: str | None = None
-    full_count: int | None = None
-    tool_names: tuple[str, ...] = ()
-
-
-# Registration never enables a benchmark. Site configuration is the only opt-in.
-REGISTRY = {
-    'mimic-cdm': Benchmark('mimic_cdm_open', tools=True, sample_version='open100-interactive-v1',
-                           tool_names=('physical_examination', 'laboratory_results', 'microbiology',
-                                       'list_imaging', 'imaging')),
-    'mimic-cxr': Benchmark('mimic_cxr_automedbench_v1', vision=True,
-                           sample_version='findings100-v1', full_version='findings-test-v1', full_count=2138),
-    'pathvqa': Benchmark('pathvqa_v1', vision=True, sample_version='pr100',
-                        full_version='test-7568940', full_count=6719),
-    'rocov2': Benchmark('rocov2', vision=True),
-    'symptom2disease': Benchmark('symptom2disease_v1'),
-}
-
-CDM_RECONSTRUCTED_VERSION = 'reconstructed-open100-interactive-seed42-v1'
-
-SAMPLE_LOCKS = {
-    'mimic-cxr': '8c227c1882879d1c88dfb3ec7d2f4b0b83e8665f296d6f3552c9fde7029e98a6',
-    'pathvqa': '1ce6ecf9e5ae43bb51d5661201b19dd82754a0bf6a624afac3cfc01dd974699c',
-}
+from ..catalog import Benchmark, REGISTRY, SAMPLE_LOCKS, CDM_RECONSTRUCTED_VERSION
 
 
 class RegressionError(ValueError):
@@ -50,6 +20,29 @@ class RegressionError(ValueError):
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True, allow_inf_nan=False)
+
+
+class Inference(Strict):
+    thinking: bool = True
+    temperature: float = Field(default=0.0, ge=0)
+    max_tokens: int = Field(default=8192, gt=0)
+
+
+class InferenceOverride(Strict):
+    thinking: bool | None = None
+    temperature: float | None = Field(default=None, ge=0)
+    max_tokens: int | None = Field(default=None, gt=0)
+
+    @model_validator(mode='after')
+    def no_explicit_null(self):
+        if any(getattr(self, key) is None for key in self.model_fields_set):
+            raise ValueError('omit unset inference overrides instead of null')
+        return self
+
+
+class ModelCapabilities(Strict):
+    vision: bool | None = None
+    tools: bool | None = None
 
 
 class Resource(Strict):
@@ -77,6 +70,11 @@ class ModelConfig(Strict):
     identity: str | None = None
     temperature: float = 0.0
     max_tokens: int | None = Field(default=None, gt=0)
+    top_p: float | None = Field(default=None, gt=0, le=1)
+    top_k: int | None = None
+    min_p: float | None = Field(default=None, ge=0, le=1)
+    presence_penalty: float | None = Field(default=None, ge=-2, le=2)
+    repetition_penalty: float | None = Field(default=None, gt=0)
     chat_template_kwargs: dict[str, JsonValue] | None = None
     tool_call_parser: Literal['antangel'] | None = None
 
@@ -85,6 +83,8 @@ class ModelConfig(Strict):
         url = urlsplit(self.base_url)
         if url.scheme not in {'http', 'https'} or not url.hostname or url.username or url.password or url.query or url.fragment:
             raise ValueError('invalid endpoint')
+        if self.top_k is not None and self.top_k != -1 and self.top_k < 1:
+            raise ValueError('invalid top_k')
         if not math.isfinite(self.temperature):
             raise ValueError('invalid temperature')
         return self
@@ -92,7 +92,8 @@ class ModelConfig(Strict):
     def request_config(self):
         """Existing ama.Model options, without constructing it or reading a key."""
         fields = {'base_url', 'model', 'api_key_env', 'temperature', 'max_tokens',
-                  'chat_template_kwargs', 'tool_call_parser'}
+                  'chat_template_kwargs', 'tool_call_parser', 'top_p', 'top_k', 'min_p',
+                  'presence_penalty', 'repetition_penalty'}
         return self.model_dump(include=fields, exclude_none=True)
 
 
@@ -132,17 +133,25 @@ class Scope(Strict):
 
 class Entry(Strict):
     enabled: bool
+    inference: InferenceOverride | None = None
     view: Literal['interactive'] | None = None
     sample: Scope | None = None
     full: Scope | None = None
 
 
 class Site(Strict):
-    schema_name: Literal['ama-regression-site-v1'] = Field(alias='schema')
+    schema_name: Literal['ama-regression-site-v1', 'ama-regression-site-v2'] = Field(alias='schema')
     benchmarks: dict[str, Entry]
+    nas_root: str | None = Field(default=None, min_length=1)
+    inference: Inference | None = None
 
     @model_validator(mode='after')
     def known_entries(self):
+        if self.schema_name == 'ama-regression-site-v1':
+            if self.inference is not None or any(e.inference is not None for e in self.benchmarks.values()):
+                raise ValueError('inference defaults require site v2')
+        elif self.inference is None:
+            self.inference = Inference()
         if not self.benchmarks or set(self.benchmarks) - REGISTRY.keys():
             raise ValueError('unknown or empty benchmarks')
         for name, entry in self.benchmarks.items():

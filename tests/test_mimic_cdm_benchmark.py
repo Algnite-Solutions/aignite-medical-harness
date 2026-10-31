@@ -113,7 +113,8 @@ def test_paired_comparison_separates_model_and_tool_effects(tmp_path):
             model.name = model_name
             model.config = {"model": model_name}
             folder = out / f"mimic_cdm_open_{variant}"
-            run = execute(folder, model, runs_root=tmp_path / "runs",
+            # This matrix exercises the frozen V2 comparison protocol.
+            run = execute(folder, model, runs_root=tmp_path / "runs", output_contract_version=2,
                           tools_path="src/ama/importers/mimic_cdm_tools.py"
                           if variant == "interactive" else None)
             assert _eval_run(run) == 0

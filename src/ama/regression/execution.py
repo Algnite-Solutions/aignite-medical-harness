@@ -15,13 +15,15 @@ import time
 import urllib.request
 import urllib.error
 from uuid import uuid4
+from typing import Literal
 import xml.etree.ElementTree as ET
 
 from pydantic import Field
 
 from ..container_images import read_release, inspect_image
 from ..recorder import write_json
-from .config import Budget, REGISTRY, RegressionError, Site, Strict
+from .config import Budget, ModelCapabilities, REGISTRY, RegressionError, Site, Strict
+from .inference import capability_issues, inference_identity, resolve_inference
 from .inputs import BASE_FILES, canonical, digest, no_symlinks, read_json, verify_inputs
 from .cli import local_path
 from ..recovery_run import RecoveryPolicy
@@ -33,8 +35,10 @@ ACCEPTANCE_POLICY = {
     'required_decision_contract': 'parseable Decision, valid released citations or legitimate abstention, and summary',
     'model_output_diagnostics': 'strict formatting, parser-repaired wrappers and task-answer scoring do not gate',
     'clinical_scores': 'reported without pass thresholds',
+    'cancellation': 'explicit cancellation or budget exhaustion cannot be accepted, including historical reassessment',
 }
 ACCEPTANCE_POLICY_SHA256 = canonical(ACCEPTANCE_POLICY)
+STOPPED_CATEGORIES = {'cancelled', 'run_budget_exhausted', 'cancelled_or_budget'}
 
 
 def failure_category(exc, default):
@@ -48,6 +52,8 @@ class ExecutionConfig(Strict):
     schema_name: str = Field(alias='schema', pattern='^ama-regression-execution-v1$')
     model: str
     model_config_file: str
+    thinking_adapter: Literal['qwen_chat_template', 'discovery_sage_chat_template'] | None = None
+    model_capabilities: ModelCapabilities | None = None
     release_manifest: str
     release_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
     platform: str = Field(pattern=r'^linux/(arm64|amd64)$')
@@ -59,6 +65,40 @@ class ExecutionConfig(Strict):
     candidate_manifest: str | None = None
     recovery: RecoveryPolicy | None = None
     resume_runs: dict[str, list[str]] = Field(default_factory=dict)
+    model_inventory_policy: Literal['required', 'allow_unsupported_with_capability_evidence'] = 'required'
+    model_inventory_capability_evidence: str | None = None
+    model_inventory_capability_evidence_sha256: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$')
+
+
+def fetch_model_inventory(request, *, config, model, runtime_base):
+    """Keep strict listing by default; explicitly document completion-only APIs."""
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            available = json.load(response)
+    except urllib.error.HTTPError as exc:
+        if (exc.code not in {404, 405}
+                or config.model_inventory_policy != 'allow_unsupported_with_capability_evidence'):
+            raise
+        if not config.model_inventory_capability_evidence or not config.model_inventory_capability_evidence_sha256:
+            raise RegressionError('model_inventory_capability_evidence_required') from None
+        evidence_path = local_path(config.model_inventory_capability_evidence, runtime_base)
+        if digest(evidence_path) != config.model_inventory_capability_evidence_sha256:
+            raise RegressionError('model_inventory_capability_evidence_drift') from None
+        evidence = read_json(evidence_path)
+        rows = [r for r in evidence.get('results', []) if r.get('alias') == config.model]
+        if (evidence.get('synthetic_only') is not True
+                or canonical(evidence.get('model_configs', {}).get(config.model)) != canonical(model)
+                or not rows or not all(r.get('answer_matches') is True and r.get('calls')
+                    and all(c.get('error') is None for c in r['calls']) for r in rows)):
+            raise RegressionError('model_inventory_capability_evidence_invalid') from None
+        return {'object': 'unsupported_model_inventory', 'http_status': exc.code,
+                'requested_model': model['model'], 'identity_status': 'alias_only_unverified',
+                'policy': config.model_inventory_policy,
+                'capability_evidence_sha256': config.model_inventory_capability_evidence_sha256,
+                'successful_synthetic_cases': len(rows)}
+    if model['model'] not in {m.get('id') for m in available.get('data', [])}:
+        raise RegressionError('requested_model_unavailable')
+    return available
 
 
 def source_identity(root):
@@ -94,7 +134,26 @@ def score_lock(scope, *, name, suite, base):
         no_symlinks(resource)
         if resource.name != filename or digest(resource) != lock['files'][filename]:
             raise RegressionError('scoring_content_drift')
+    tool_files = lock.get('tool_files', {})
+    expected_tools = set(REGISTRY[name].tool_files) if name == 'medagentbench' else set()
+    if set(tool_files) != expected_tools:
+        raise RegressionError('scoring_tool_resources_invalid')
+    if tool_files:
+        if (scope.tool_data is None or not scope.tool_data.resource_root
+                or canonical(tool_files) != scope.tool_data.data_sha256):
+            raise RegressionError('scoring_tool_resources_invalid')
+        root = local_path(scope.tool_data.resource_root, base)
+        for filename, sha in tool_files.items():
+            resource = root / filename
+            no_symlinks(resource)
+            if digest(resource) != sha:
+                raise RegressionError('scoring_tool_content_drift')
     return lock
+
+
+def scoring_tool_resources(scope, scoring, base):
+    return {filename: local_path(scope.tool_data.resource_root, base) / filename
+            for filename in scoring.get('tool_files', {})}
 
 
 def project_targets(scope, input_lock, scoring, destination, *, base):
@@ -138,6 +197,43 @@ def numeric_summary(value):
     return None
 
 
+def terminal_output_diagnostics(rows, calls):
+    """Attribute failures to each stage's terminal call, never another stage.
+
+    Historical termination labels are unchanged. Missing response metadata cannot
+    establish whether a missing Decision exhausted its output budget.
+    """
+    by_stage = {}
+    for call in calls:
+        by_stage[(call.get('episode_id'), call.get('turn_id'))] = call
+    counts = dict.fromkeys(('empty_final_text_turns', 'missing_decision_length_turns',
+        'missing_decision_stop_turns', 'missing_decision_unknown_finish_turns',
+        'attributed_model_output_error_turns'), 0)
+    for row in rows:
+        if row.get('decision') is not None or row.get('termination') not in {'invalid_decision', 'api_error'}:
+            continue
+        call = by_stage.get((row.get('episode_id'), row.get('turn_id')))
+        if not call or call.get('error'):
+            continue
+        metadata = call.get('response_metadata') or {}
+        # A tool response is not a final answer; call-limit/tool failures cannot
+        # be blamed on a missing final text field in that response.
+        if metadata.get('tool_call_count', 0) or metadata.get('finish_reason') == 'tool_calls':
+            continue
+        explicit_empty_error = (row.get('termination') == 'api_error' and
+            'final reply must contain text' in (row.get('error') or ''))
+        if row.get('termination') == 'api_error' and not explicit_empty_error:
+            continue
+        counts['attributed_model_output_error_turns'] += row.get('termination') == 'api_error'
+        counts['empty_final_text_turns'] += (metadata.get('text_content_present') is False or explicit_empty_error)
+        finish = metadata.get('finish_reason')
+        key = ('missing_decision_length_turns' if finish == 'length' else
+               'missing_decision_stop_turns' if finish == 'stop' else
+               'missing_decision_unknown_finish_turns')
+        counts[key] += 1
+    return counts
+
+
 def assess_run(run, lock):
     manifest = read_json(run / 'manifest.json')
     rows = [json.loads(x) for x in (run / 'decisions.jsonl').read_text().splitlines() if x]
@@ -167,15 +263,25 @@ def assess_run(run, lock):
     usage = {k: sum((e.get('usage') or {}).get(k, 0) for e in calls)
              for k in ['prompt_tokens', 'completion_tokens', 'total_tokens']}
     durations = sorted(e.get('duration_ms', 0) / 1000 for e in calls)
+    def repaired(row):
+        validation = row.get('output_validation', {})
+        if manifest.get('output_contract_version') == 3:
+            return validation.get('format') in {'embedded', 'answer_only'} or bool(validation.get('recovered_fields'))
+        return validation.get('strict_compliance') is not True
     return {'checks': checks, 'output_checks': output_checks,
+            'output_contract_version': manifest.get('output_contract_version'),
+            'output_protocol': manifest.get('output_protocol'),
             'output_diagnostics': {'parsed_decisions': sum(r.get('decision') is not None for r in rows),
                 'strict_decisions': sum(r.get('output_validation', {}).get('strict_compliance') is True for r in rows),
-                'parser_recovered_decisions': sum(r.get('decision') is not None and
-                    r.get('output_validation', {}).get('strict_compliance') is not True for r in rows),
+                'parser_recovered_decisions': sum(r.get('decision') is not None and repaired(r) for r in rows),
+                'legacy_turn_ids_supplied': sum(bool(r.get('output_validation', {}).get('supplied_legacy_turn_ids')) for r in rows),
                 'unrecoverable_decisions': sum(r.get('termination') == 'invalid_decision' for r in rows),
                 'missing_decisions': sum(r.get('decision') is None for r in rows),
                 'not_executed_turns': sum(r.get('termination') == 'not_executed' for r in rows),
                 'model_error_turns': sum(r.get('termination') in {'api_error', 'error', 'call_limit'} for r in rows),
+                'length_finish_calls': sum((c.get('response_metadata') or {}).get('finish_reason') == 'length' for c in calls),
+                'transport_error_calls': sum(bool(c.get('error')) for c in calls),
+                **terminal_output_diagnostics(rows, calls),
                 'valid_citations': sum(r.get('output_validation', {}).get('citations') == 'valid' for r in rows),
                 'valid_abstentions': sum(r.get('decision') is not None and r['decision'].get('answer') is None
                     and r['decision'].get('citations') == [] for r in rows),
@@ -186,6 +292,7 @@ def assess_run(run, lock):
             'recovery_summary': {k: manifest.get(k) for k in
                 ('first_attempt_completed_episodes', 'recovered_episodes', 'imported_model_calls',
                  'rate_limit_recoveries', 'total_episode_attempts')},
+            'stopping_category': manifest.get('stopping_category'),
             'expected_episodes': len(lock.episode_ids),
             'expected_turns': len(expected), 'observed_turns': len(rows),
             'completed_turns': sum(r.get('termination') == 'completed' for r in rows),
@@ -197,18 +304,50 @@ def assess_run(run, lock):
 
 
 def classify_scored_run(row, aggregate):
+    # Older schedulers could leave termination=completed after cancellation of
+    # the final in-flight request. Explicit stop evidence overrides that label.
+    row['checks']['no_explicit_stop'] = row.get('stopping_category') not in STOPPED_CATEGORIES
     row['checks']['inference_exit_valid'] = row.get('inference_exit_code') in {0, 1}
     row['checks']['scoring_completed'] = row.get('scoring_exit_code') == 0
     row['output_checks']['task_answer_valid'] = task_answer_valid(row['benchmark'], aggregate)
     row['contract_checks'] = {key: row['output_checks'][key]
         for key in ('all_decisions_present', 'citations_valid', 'summaries_present')}
-    row['eventual_clinical_scores_valid_for_comparison'] = all(row['checks'].get(k, False) for k in
-        ('cohort_complete', 'all_turns_processed', 'scoring_completed', 'tools_and_cleanup_ok'))
+    row['eventual_clinical_scores_valid_for_comparison'] = (
+        row['checks'].get('original_status_not_cancelled', True)
+        and all(row['checks'].get(k, False) for k in
+            ('cohort_complete', 'all_turns_processed', 'scoring_completed', 'tools_and_cleanup_ok', 'no_explicit_stop')))
     environment_passed, contract_passed = all(row['checks'].values()), all(row['contract_checks'].values())
     passed = environment_passed and contract_passed
+    category = 'accepted' if passed else 'decision_contract_invalid' if environment_passed else 'environment_failure'
+    if not passed:
+        diagnostics = row.get('output_diagnostics', {})
+        infrastructure_ok = all(value for key, value in row['checks'].items()
+            if key not in {'all_turns_processed', 'inference_exit_valid'})
+        # Refine diagnosis only; all original acceptance checks remain binding.
+        if row.get('http_429'):
+            category = 'provider_rate_limited'
+        elif row.get('stopping_category') in STOPPED_CATEGORIES:
+            category = row['stopping_category']
+        elif row['checks'].get('original_status_not_cancelled') is False:
+            category = 'cancelled'
+        elif (infrastructure_ok and not diagnostics.get('not_executed_turns')
+              and diagnostics.get('model_error_turns', 0) ==
+                  diagnostics.get('attributed_model_output_error_turns', 0)):
+            truncated = diagnostics.get('missing_decision_length_turns', 0)
+            invalid = diagnostics.get('missing_decision_stop_turns', 0)
+            unknown = diagnostics.get('missing_decision_unknown_finish_turns', 0)
+            if unknown:
+                # Legacy parser failures retain their established contract label;
+                # counters explicitly say the finish cause is unavailable.
+                category = 'decision_contract_invalid' if environment_passed else 'model_output_unknown'
+            elif truncated and invalid:
+                category = 'model_output_mixed'
+            elif truncated:
+                category = 'model_output_truncated'
+            elif invalid:
+                category = 'model_output_invalid'
     row.update(status='passed' if passed else 'failed',
-               category='accepted' if passed else 'decision_contract_invalid' if environment_passed else
-                        'provider_rate_limited' if row.get('http_429') else 'environment_failure',
+               category=category,
                environment_status='passed' if environment_passed else 'failed',
                contract_status='passed' if contract_passed else 'failed',
                clinical_scores_valid_for_comparison=environment_passed,
@@ -321,12 +460,16 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
     site_file, execution_file, output = Path(site_file).absolute(), Path(execution_file).absolute(), Path(output).absolute()
     config = ExecutionConfig.model_validate(read_json(execution_file))
     site = Site.model_validate(read_json(site_file))
-    base, runtime_base = site_file.parent, execution_file.parent
+    from .layout import bind_site
+    site, base = bind_site(site, site_file.parent, suite)
+    runtime_base = execution_file.parent
     concurrency = config.concurrency if concurrency is None else concurrency
     if not 1 <= concurrency <= 128:
         raise RegressionError('concurrency_invalid')
-    if config.recovery is not None and concurrency != 1:
+    if config.recovery is not None and concurrency != 1 and not config.recovery.pacing_only:
         raise RegressionError('recovery_requires_concurrency_one')
+    if concurrency != 1 and any(config.resume_runs.values()):
+        raise RegressionError('concurrent_pacing_does_not_support_resume')
     no_symlinks(output)
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     private = output / 'private'; private.mkdir(mode=0o700)
@@ -336,6 +479,10 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
               'acceptance_policy': ACCEPTANCE_POLICY, 'acceptance_policy_sha256': ACCEPTANCE_POLICY_SHA256,
               'disabled_benchmarks': [n for n in REGISTRY if not site.benchmarks.get(n) or not site.benchmarks[n].enabled]}
     write_reports(output, report)
+    if not any(entry.enabled for entry in site.benchmarks.values()):
+        report.update(status='incomplete', acceptance='not_passed', category='no_enabled_benchmarks', model_calls=0)
+        write_reports(output, report)
+        return report
     cancelled = False
     provider_rate_limited = False
     try:
@@ -346,7 +493,13 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
         image = next(i for i in release.images if i.role == 'harness' and i.platform == config.platform)
         inspect_image(image, release)
         models = read_json(local_path(config.model_config_file, runtime_base))['models']
-        model = models[config.model]
+        base_model = models[config.model]
+        model = base_model
+        resolved_models = {name: resolve_inference(site, name, base_model,
+            thinking_adapter=config.thinking_adapter)
+            for name, entry in site.benchmarks.items() if entry.enabled}
+        if site.schema_name == 'ama-regression-site-v2' and resolved_models:
+            model = next(iter(resolved_models.values()))
         # Model validates the options without exposing the resolved key.
         from ..model import Model
         Model(config.model, model)
@@ -354,11 +507,10 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
         key_env = model['api_key_env']
         request = urllib.request.Request(model['base_url'].rstrip('/') + '/models',
             headers={'Authorization': 'Bearer ' + os.environ[key_env]})
-        with urllib.request.urlopen(request, timeout=10) as response:
-            available = json.load(response)
-        if model['model'] not in {m.get('id') for m in available.get('data', [])}:
-            raise RegressionError('requested_model_unavailable')
+        available = fetch_model_inventory(request, config=config, model=model, runtime_base=runtime_base)
         write_json(private / 'model-inventory.json', available)
+        if available.get('object') == 'unsupported_model_inventory':
+            report['model_inventory'] = available
         recovery_file = None
         if config.recovery is not None:
             recovery_file = private / 'recovery.json'
@@ -370,6 +522,10 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                       release_sha256=config.release_sha256,
                       model_identity={'alias': config.model, 'requested_id': model['model'],
                                       'config_sha256': model_identity, 'reproducibility': 'alias_only'})
+        if site.schema_name == 'ama-regression-site-v2':
+            report['model_identity'].pop('config_sha256')
+            report['model_identity'].update(base_config_sha256=canonical(base_model),
+                                            inference_resolution='per_benchmark')
         git_head = subprocess.run(['git', '-C', str(source.parent), 'rev-parse', 'HEAD'],
                                   capture_output=True, text=True, check=False)
         if git_head.returncode == 0:
@@ -381,7 +537,7 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                 continue
             row = {'benchmark': name, 'status': 'blocked', 'category': 'scope_not_configured'}
             if suite == 'sample':
-                row.update(expected_episodes=100, expected_turns=100)
+                row.update(expected_episodes=REGISTRY[name].sample_count, expected_turns=REGISTRY[name].sample_count)
             elif REGISTRY[name].full_count is not None:
                 row.update(expected_episodes=REGISTRY[name].full_count, expected_turns=REGISTRY[name].full_count)
             report['benchmarks'].append(row)
@@ -394,8 +550,19 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                     raise RegressionError('provider_rate_limited')
                 if scope is None:
                     raise RegressionError('scope_not_configured')
-                if scope.model is not None and scope.model.alias != config.model:
+                if site.schema_name == 'ama-regression-site-v1' and scope.model is not None and scope.model.alias != config.model:
                     raise RegressionError('model_scope_mismatch')
+                model = resolved_models[name]
+                model_identity = canonical(model)
+                if site.schema_name == 'ama-regression-site-v2':
+                    issues = capability_issues(name, config.model_capabilities)
+                    if issues:
+                        raise RegressionError(issues[0])
+                    # A capability-based inventory exception is bound to the actual request,
+                    # not to a base alias whose generation options may have changed.
+                    if available.get('object') == 'unsupported_model_inventory':
+                        fetch_model_inventory(request, config=config, model=model, runtime_base=runtime_base)
+                    row['inference'] = inference_identity(model)
                 budget = config.budgets.get(suite, {}).get(name)
                 if budget is None or budget.max_run_seconds is None:
                     raise RegressionError('explicit_run_budget_required')
@@ -407,7 +574,8 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                     sample = read_json(local_path(config.sample_measurement, runtime_base))
                     measured = next((r for r in sample['benchmarks'] if r['benchmark'] == name), {})
                     if (sample.get('suite') != 'sample' or sample.get('model') != config.model
-                            or sample.get('model_identity', {}).get('config_sha256') != model_identity
+                            or measured.get('identity', {}).get('model_config_sha256',
+                                sample.get('model_identity', {}).get('config_sha256')) != model_identity
                             or sample.get('harness', {}).get('source_sha256') != source_id['sha256']
                             or sample.get('release_sha256') != config.release_sha256
                             or measured.get('failed_model_calls', 1) or not measured.get('model_calls')
@@ -452,6 +620,10 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                     remote = (client_path, client_config.token_env)
                     candidate_id = canonical(candidate)
                 task = private / name; task.mkdir(mode=0o700)
+                if site.schema_name == 'ama-regression-site-v2':
+                    model_file = task / 'model.json'
+                    write_json(model_file, {'models': {config.model: model}})
+                    model_file.chmod(0o444)
                 runs = task / 'runs'; runs.mkdir(mode=0o777); runs.chmod(0o777)
                 identity = {'suite': suite, 'benchmark': name, 'input_lock_sha256': scope.inputs.lock_sha256,
                     'scoring_lock_sha256': scope.evaluation.lock_sha256, 'scorer': scope.scorer,
@@ -460,7 +632,13 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                     'candidate_manifest_sha256': candidate_id, 'max_calls': budget.max_calls_per_turn,
                     'request_timeout_seconds': budget.request_timeout_seconds, 'concurrency': concurrency,
                     'acceptance_policy_sha256': ACCEPTANCE_POLICY_SHA256,
+                    'model_inventory_policy': config.model_inventory_policy,
+                    'model_inventory_capability_evidence_sha256': config.model_inventory_capability_evidence_sha256,
                     'recovery_policy': config.recovery.model_dump() if config.recovery else None}
+                if site.schema_name == 'ama-regression-site-v2':
+                    identity['regression_config_version'] = site.schema_name
+                    from ..decisions import CURRENT_OUTPUT_CONTRACT_VERSION
+                    identity['output_contract_version'] = CURRENT_OUTPUT_CONTRACT_VERSION
                 row.update(status='running', category='inference', expected_episodes=counts['episodes'],
                            expected_turns=counts['turns'], fingerprint=canonical(identity), identity=identity,
                            budget=budget.model_dump())
@@ -487,7 +665,9 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                     raise RegressionError('run_manifest_missing_or_ambiguous')
                 run = found[0].parent
                 row.update(assess_run(run, lock))
-                if row['http_429'] and config.recovery is None:
+                if site.schema_name == 'ama-regression-site-v2':
+                    row['checks']['output_contract_matches'] = row['output_contract_version'] == identity['output_contract_version']
+                if row['http_429'] and (config.recovery is None or concurrency != 1):
                     provider_rate_limited = True
                 row['completed_turns_per_minute'] = round(row['completed_turns'] * 60 / row['wall_seconds'], 3)
                 # Scoring resources are accessed only after inference exits.
@@ -498,7 +678,8 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                 scoring = container_command(image=image.image_id, platform=config.platform, name=score_name,
                     source=source, inputs=inputs, artifacts=artifacts, runs=runs,
                     score_resources={'targets.jsonl': selected_targets,
-                                     'eval.json': local_path(scope.evaluation.rules_file, base)})
+                                     'eval.json': local_path(scope.evaluation.rules_file, base),
+                                     **scoring_tool_resources(scope, scoring_identity, base)})
                 row['scoring_exit_code'] = run_container(scoring + ['eval', '/runs/' + run.name], task, score_name, timeout=300)
                 if row['scoring_exit_code'] != 0:
                     raise RegressionError('scoring_failed')
@@ -566,6 +747,8 @@ def reassess_report(site_file, report_file, output):
     original = read_json(report_file)
     if original.get('schema') != 'ama-regression-acceptance-v1' or original.get('suite') not in {'sample', 'full'}:
         raise RegressionError('assessment_report_invalid')
+    from .layout import bind_site
+    site, site_base = bind_site(site, site_file.parent, original['suite'])
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     report = deepcopy(original)
     report.pop('comparison', None)
@@ -592,7 +775,7 @@ def reassess_report(site_file, report_file, output):
             continue
         for filename in ('manifest.json', 'decisions.jsonl', 'diagnostics.jsonl', 'metrics.json'):
             no_symlinks(run / filename)
-        lock_path = local_path(scope.inputs.directory, site_file.parent) / 'input-lock.json'
+        lock_path = local_path(scope.inputs.directory, site_base) / 'input-lock.json'
         no_symlinks(lock_path)
         if digest(lock_path) != scope.inputs.lock_sha256:
             raise RegressionError('assessment_input_lock_drift')
@@ -600,7 +783,7 @@ def reassess_report(site_file, report_file, output):
                 or row['identity'].get('scoring_lock_sha256') != scope.evaluation.lock_sha256
                 or canonical(row['identity']) != row.get('fingerprint')):
             raise RegressionError('assessment_original_fingerprint_mismatch')
-        scoring_path = local_path(scope.evaluation.directory, site_file.parent) / 'scoring-lock.json'
+        scoring_path = local_path(scope.evaluation.directory, site_base) / 'scoring-lock.json'
         no_symlinks(scoring_path)
         if digest(scoring_path) != scope.evaluation.lock_sha256:
             raise RegressionError('assessment_scoring_lock_drift')
@@ -615,13 +798,15 @@ def reassess_report(site_file, report_file, output):
         row['identity']['assessment_source_sha256'] = assessment_source
         row['fingerprint'] = canonical(row['identity'])
         row.update(assess_run(run, lock))
+        row['checks']['original_status_not_cancelled'] = row['previous_classification']['status'] != 'cancelled'
         row['clinical_scores'] = numeric_summary(metrics['scored']['aggregate'])
         classify_scored_run(row, metrics['scored']['aggregate'])
         row['reassessment_status'] = 'completed_without_inference'
         row['assessment_identity'] = {'source_sha256': assessment_source, 'policy_sha256': ACCEPTANCE_POLICY_SHA256,
             'records': {filename: digest(run / filename) for filename in
                         ('manifest.json', 'decisions.jsonl', 'diagnostics.jsonl', 'metrics.json')}}
-    passed = bool(report['benchmarks']) and all(r['status'] == 'passed' for r in report['benchmarks'])
+    passed = (original['status'] != 'cancelled' and bool(report['benchmarks'])
+              and all(r['status'] == 'passed' for r in report['benchmarks']))
     report.update(status='passed' if passed else 'cancelled' if original['status'] == 'cancelled' else 'incomplete',
                   acceptance='passed' if passed else 'not_passed')
     write_reports(output, report)

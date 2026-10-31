@@ -100,7 +100,7 @@ def rewrite_lock(out, config, mutate):
 
 def test_registration_and_explicit_enablement(monkeypatch):
     report = list_benchmarks(default_site())
-    assert len(report['benchmarks']) == 5
+    assert len(report['benchmarks']) == 6
     assert {r['benchmark'] for r in report['benchmarks'] if r['enabled']} == {'mimic-cdm', 'mimic-cxr', 'pathvqa'}
     cdm = report['benchmarks'][0]
     assert cdm['requires_tools'] and 'laboratory_results' in cdm['tool_names']
@@ -244,7 +244,7 @@ def test_disabled_scope_does_no_filesystem_access(bundle, monkeypatch):
         raise AssertionError('disabled benchmark touched a resource')
     monkeypatch.setattr(Path, 'open', forbidden)
     result = check(site)
-    assert result['summary'] == {'ready': 0, 'blocked': 0, 'disabled': 5}
+    assert result['summary'] == {'ready': 0, 'blocked': 0, 'disabled': len(REGISTRY)}
 
 
 def test_missing_suite_does_not_fallback(bundle):

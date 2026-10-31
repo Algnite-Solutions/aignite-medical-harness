@@ -218,7 +218,19 @@ def test_crash_before_batch_write_recovers_frozen_shard(tmp_path, monkeypatch):
     assert len(model.requests) == 1
     saved = json.loads((runs_root / "crash/batch.json").read_text())
     assert saved["attempts"] == {}
+    # This frozen historical batch stays V2 even though generic execute defaults to V3.
+    shard = next((runs_root / "crash/shards").glob("*/manifest.json"))
+    original_manifest = shard.read_bytes()
+    manifest = json.loads(original_manifest)
+    assert manifest["output_contract_version"] == 2
+    assert model.requests[0][0][0]["content"].endswith(protocol.DECISION_PROMPT)
     monkeypatch.setattr(protocol, "write_json", real_write)
+    manifest["output_contract_version"] = 3
+    shard.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="orphan shard does not match batch settings"):
+        run_model(root, "crash", timeout=30, delay=0, runs_root=runs_root)
+    assert len(model.requests) == 1
+    shard.write_bytes(original_manifest)
     run_model(root, "crash", timeout=30, delay=0, runs_root=runs_root)
     assert len(model.requests) == 100
     batch = json.loads((runs_root / "crash/batch.json").read_text())

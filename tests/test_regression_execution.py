@@ -161,23 +161,32 @@ def test_deadline_cleans_independent_real_http_tool_sessions(environment, tmp_pa
 
 
 def test_deadline_prevents_new_model_calls_and_keeps_expected_rows(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import ama.concurrent_run as scheduler
     root = dataset(tmp_path, two=True)
     monkeypatch.setenv('TEST_MODEL_KEY', 'only-for-offline-tests')
     from ama.model import Model
     source = Model('test', {'base_url': 'http://unused.invalid', 'model': 'test', 'api_key_env': 'TEST_MODEL_KEY'})
     calls = []
+    # Hold the scheduler clock before its deadline until the first admitted
+    # request completes. Dataset/recorder setup time cannot consume this budget.
+    now = [100.0]
+    monkeypatch.setattr(scheduler, 'time', SimpleNamespace(monotonic=lambda: now[0]))
 
     def complete(self, history, tools=None):
+        assert now[0] < self.deadline
         calls.append(1)
-        time.sleep(.04)
+        now[0] = self.deadline + 1
         return {'role': 'assistant', 'content': answer('t1')}
 
     monkeypatch.setattr(Model, 'complete', complete)
-    run = execute_concurrent(root, source, concurrency=1, max_run_seconds=.02, runs_root=tmp_path / 'runs')
+    run = execute_concurrent(root, source, concurrency=1, max_run_seconds=1, runs_root=tmp_path / 'runs')
     manifest = json.loads((run / 'manifest.json').read_text())
     rows = [json.loads(x) for x in (run / 'decisions.jsonl').read_text().splitlines()]
     assert len(calls) == 1
     assert manifest['termination'] == 'interrupted'
+    assert manifest['stopping_category'] == 'run_budget_exhausted'
+    assert sum(r['termination'] == 'completed' for r in rows) == 1
     assert len(rows) == 4 and any(r['termination'] == 'not_executed' for r in rows)
 
 
@@ -397,3 +406,86 @@ def test_invalid_concurrency_rejected(tmp_path, workers):
 def test_unbounded_or_invalid_wall_budget_rejected(tmp_path, budget):
     with pytest.raises(ValueError, match='max_run_seconds'):
         execute_concurrent(tmp_path, FakeModel(), concurrency=1, max_run_seconds=budget)
+
+
+def test_concurrent_pacing_spaces_starts_without_serializing_requests(tmp_path, monkeypatch):
+    import urllib.request
+    from ama.model import Model
+    from ama.runner import execute
+    root = dataset(tmp_path, two=True)
+    monkeypatch.setenv('TEST_MODEL_KEY', 'synthetic')
+    source = Model('test', {'base_url': 'http://unused.invalid', 'model': 'test',
+                            'api_key_env': 'TEST_MODEL_KEY'})
+    starts = []
+    lock = threading.Lock()
+    active = peak = 0
+    barrier = threading.Barrier(2)
+
+    def send(request, timeout):
+        nonlocal active, peak
+        with lock:
+            starts.append(time.monotonic())
+            active += 1
+            peak = max(peak, active)
+        try:
+            barrier.wait(timeout=3)
+            return io.BytesIO(json.dumps({'choices': [{'message': {
+                'role': 'assistant', 'content': answer('t1')}, 'finish_reason': 'stop'}]}).encode())
+        finally:
+            with lock:
+                active -= 1
+
+    monkeypatch.setattr(urllib.request, 'urlopen', send)
+    run = execute(root, source, concurrency=2, max_run_seconds=10,
+                  recovery={'request_interval_seconds': .04, 'max_episode_attempts': 1,
+                            'max_rate_limit_recoveries': 0}, runs_root=tmp_path/'runs')
+    manifest = json.loads((run/'manifest.json').read_text())
+    assert peak == 2 and len(starts) == 4
+    assert all(b-a >= .035 for a, b in zip(starts, starts[1:]))
+    assert manifest['concurrency'] == 2
+    assert manifest['request_interval_seconds'] == .04
+    assert manifest['termination'] == 'completed'
+    rows = [json.loads(x) for x in (run/'decisions.jsonl').read_text().splitlines()]
+    assert len(rows) == 4 and all(r['decision']['turn_id'] == r['turn_id'] for r in rows)
+
+
+def test_concurrent_pacing_rejects_retries_and_resume(tmp_path):
+    from ama.runner import execute
+    for options in [
+        {'recovery': {'max_episode_attempts': 2}},
+        {'recovery': {'max_episode_attempts': 1, 'max_rate_limit_recoveries': 0},
+         'resume_runs': [tmp_path/'old']},
+    ]:
+        with pytest.raises(ValueError, match='no retries or resume'):
+            execute(tmp_path, FakeModel(), concurrency=2, **options)
+
+
+@pytest.mark.parametrize('finish_reason, expected_category', [
+    ('length', 'model_output_truncated'), ('stop', 'model_output_invalid')])
+def test_empty_final_response_is_not_labelled_service_failure(tmp_path, finish_reason, expected_category):
+    class EmptyModel(FakeModel):
+        def complete(self, history, tools=None):
+            self.last_response_metadata = {'finish_reason': finish_reason}
+            return {'role': 'assistant', 'content': None}
+    root = dataset(tmp_path)
+    episode = json.loads((root/'episodes.jsonl').read_text())
+    episode['turns'] = episode['turns'][:1]
+    (root/'episodes.jsonl').write_text(json.dumps(episode) + '\n')
+    run = execute_concurrent(root, FakeModel(), concurrency=1, runs_root=tmp_path/'runs',
+                             model_factory=EmptyModel)
+    manifest = json.loads((run/'manifest.json').read_text())
+    lock = InputLock.model_validate({'schema': 'ama-regression-input-v1', 'benchmark': 'rocov2',
+        'suite': 'sample', 'version': 'fixture-v1', 'scorer': 'rocov2', 'source_lock_sha256': '0'*64,
+        'episode_ids': manifest['episode_ids'], 'expected_turns': manifest['expected_turns'],
+        'files': {}, 'artifact_files': {}})
+    result = assess_run(run, lock)
+    result.update(benchmark='rocov2', inference_exit_code=1, scoring_exit_code=0)
+    classify_scored_run(result, {})
+    assert result['status'] == 'failed'
+    assert result['category'] == expected_category
+    assert result['output_diagnostics']['transport_error_calls'] == 0
+    assert result['output_diagnostics']['empty_final_text_turns'] > 0
+    assert result['checks']['all_turns_processed'] is False
+    result['checks']['tools_and_cleanup_ok'] = False
+    classify_scored_run(result, {})
+    assert result['category'] == 'environment_failure'

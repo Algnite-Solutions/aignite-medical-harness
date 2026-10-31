@@ -122,13 +122,22 @@ def test_antangel_parser_is_explicit_and_preserves_raw_response(monkeypatch):
     assert 'tool_choice' not in requests[-1] and 'tool_calls' not in result
 
 
-def test_reasoning_cap_metadata_has_finish_reason_without_reasoning_text(monkeypatch):
+@pytest.mark.parametrize('reasoning_fields,expected_characters', [
+    ({'reasoning_content': 'private reasoning'}, 17),
+    ({'reasoning': 'private reasoning'}, 17),
+    ({'reasoning_content': '', 'reasoning': 'private reasoning'}, 17),
+    ({'reasoning_content': 'private reasoning', 'reasoning': 'duplicate'}, 17),
+    ({'reasoning_content': None, 'reasoning': None}, 0),
+    ({'reasoning_content': {'private': 'reasoning'}, 'reasoning': []}, 0),
+])
+def test_reasoning_cap_metadata_has_finish_reason_without_reasoning_text(
+        monkeypatch, reasoning_fields, expected_characters):
     payload={'choices':[{'finish_reason':'length','message':{'role':'assistant','content':None,
-              'reasoning_content':'private reasoning'}}],
+              **reasoning_fields}}],
              'usage':{'completion_tokens':2048,'completion_tokens_details':{'reasoning_tokens':2048}}}
     monkeypatch.setattr(urllib.request,'urlopen',lambda *a,**k:Response(json.dumps(payload).encode()))
     client=model(monkeypatch)
     client.complete([])
     assert client.last_response_metadata=={'finish_reason':'length','text_content_present':False,
-        'reasoning_characters':17,'tool_call_count':0}
+        'reasoning_characters':expected_characters,'tool_call_count':0}
     assert 'private reasoning' not in json.dumps(client.last_response_metadata)

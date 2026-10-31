@@ -1,4 +1,4 @@
-"""Frozen PathVQA cohort verification and resumable native AMA baselines."""
+"""Frozen V2 PathVQA baselines; generic AMA execution uses the current protocol."""
 from __future__ import annotations
 
 import argparse
@@ -11,7 +11,7 @@ from pathlib import Path
 
 from ama.data import load_dataset
 from ama.model import content
-from ama.runner import DECISION_PROMPT, render
+from ama.runner import LEGACY_DECISION_PROMPT as DECISION_PROMPT, render
 from ama.recorder import write_json
 
 
@@ -113,7 +113,7 @@ def run(dataset: Path, lock_path: Path, root: Path, config_path: Path, alias: st
         for number in range(len(attempts) + 1, max_attempts + 1):
             attempt_root = case / f"attempt-{number:02d}"
             attempt_root.mkdir(parents=True)
-            execute(dataset, model, episode_ids=[eid], runs_root=attempt_root, max_calls=1)
+            execute(dataset, model, episode_ids=[eid], runs_root=attempt_root, max_calls=1, output_contract_version=2)
             row, _ = _read_attempt(attempt_root, eid, alias, model.config)
             print(f"{alias}: {index}/100 attempt {number}: {row['termination']}", flush=True)
             if row["termination"] == "interrupted":
@@ -140,7 +140,7 @@ def smoke(dataset: Path, lock_path: Path, root: Path, config_path: Path, alias: 
     if smoke_root.exists():
         raise FileExistsError(f"smoke is already recorded: {smoke_root}")
     run_dir = execute(dataset, model, episode_ids=[lock["episode_ids"][0]],
-                      runs_root=smoke_root, max_calls=1)
+                      runs_root=smoke_root, max_calls=1, output_contract_version=2)
     row = lines(run_dir / "decisions.jsonl")[0]
     if row["termination"] == "api_error":
         raise ValueError(f"smoke request rejected: {row['error']}")

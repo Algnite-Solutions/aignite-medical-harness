@@ -101,3 +101,26 @@ def test_invalid_decision_not_retried_and_cancelled_child_stops_scheduling(tmp_p
     run=execute_recovering(root,FakeModel(),policy=policy(),max_run_seconds=2,
         runs_root=tmp_path/'b',model_factory=invalid)
     assert len(created)==2
+
+
+def test_recovery_rejects_parent_and_child_output_version_drift(tmp_path):
+    root = dataset(tmp_path)
+    first = execute_recovering(root, FakeModel(), policy=policy(), max_run_seconds=2,
+        runs_root=tmp_path/'a', model_factory=lambda:FakeModel(reply('t1'),reply('t2')))
+    path = first/'manifest.json'; manifest = json.loads(path.read_text())
+    assert manifest['output_contract_version'] == 3
+    original = path.read_bytes()
+    manifest['output_contract_version'] = 2
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match='output protocol mismatch'):
+        execute_recovering(root, FakeModel(), policy=policy(), max_run_seconds=2,
+            runs_root=tmp_path/'b', resume_runs=[first],
+            model_factory=lambda:pytest.fail('cross-version resume called model'))
+    path.write_bytes(original)
+    manifest = json.loads(path.read_text())
+    child = first/next(iter(manifest['child_runs'].values()))/'manifest.json'
+    value=json.loads(child.read_text());value['output_contract_version']=2;child.write_text(json.dumps(value))
+    with pytest.raises(ValueError, match='attempt output protocol mismatch'):
+        execute_recovering(root, FakeModel(), policy=policy(), max_run_seconds=2,
+            runs_root=tmp_path/'c', resume_runs=[first],
+            model_factory=lambda:pytest.fail('cross-version child called model'))

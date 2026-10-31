@@ -99,7 +99,7 @@ def test_chat_followups_next_and_unscorable_without_hidden_reads(tmp_path, monke
 @pytest.mark.parametrize("reply", ["bad JSON", decision("wrong")])
 def test_invalid_decision_no_repair_then_next_turn(tmp_path, reply):
     model = FakeModel(reply, decision("t2", answer="answer", citations=["hpi", "lab"]))
-    path = execute(dataset(tmp_path), model, runs_root=tmp_path / "runs")
+    path = execute(dataset(tmp_path), model, runs_root=tmp_path / "runs", output_contract_version=2)
     result = rows(path)
     assert result[0]["termination"] == "invalid_decision" and raw_reply(path, result[0]) == reply
     assert result[1]["termination"] == "completed"
@@ -184,7 +184,8 @@ def test_eval_accepts_whitespace_changes_without_hashes(tmp_path):
     with (root / "episodes.jsonl").open("a") as stream:
         stream.write("\n")
     assert _eval_run(path) == 0
-    assert "sha256" not in (path / "manifest.json").read_text()
+    assert "dataset_sha256" not in json.loads((path / "manifest.json").read_text())
+    assert "prompt_sha256" in json.loads((path / "manifest.json").read_text())["output_protocol"]
     assert "sha256" not in (path / "metrics.json").read_text()
 
 

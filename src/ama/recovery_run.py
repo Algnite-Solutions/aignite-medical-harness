@@ -15,6 +15,7 @@ from uuid import uuid4
 
 from pydantic import Field
 
+from .decisions import CURRENT_OUTPUT_CONTRACT_VERSION
 from .model import Model
 from .recorder import Recorder, write_json
 from .regression.config import Strict
@@ -27,6 +28,11 @@ class RecoveryPolicy(Strict):
     cooldown_seconds: float = Field(default=60, gt=0)
     max_cooldown_seconds: float = Field(default=900, gt=0)
     max_rate_limit_recoveries: int = Field(default=4, ge=0, le=32)
+
+
+    @property
+    def pacing_only(self):
+        return self.max_episode_attempts == 1 and self.max_rate_limit_recoveries == 0
 
 
 def retry_after_seconds(value, *, now=None):
@@ -75,17 +81,19 @@ class PacedModel(Model):
     def complete(self, history, tools=None):
         self.last_usage = None
         self.last_response_metadata = None
+        return super().complete(history, tools)
+
+    def _before_request(self):
         self.gate.acquire()
         self.timeout = min(self.timeout, max(.001, self.gate.deadline - time.monotonic()))
-        return super().complete(history, tools)
 
 
 def execute_recovering(dataset_dir, model, *, policy, max_run_seconds, episode_ids=None,
                        split=None, runs_root=Path('runs'), instruction_file=None,
                        tools_path=None, max_calls=8, remote_tools=None, resume_runs=(),
-                       model_factory=None):
+                       model_factory=None, output_contract_version=CURRENT_OUTPUT_CONTRACT_VERSION):
     from .data import load_dataset, resolve_dataset_dir, validate_visible_files
-    from .runner import execute
+    from .runner import execute, run_protocol
     from .remote_tools.client import ClientConfig, RemoteClient
     if remote_tools is not None and not isinstance(remote_tools, RemoteClient):
         remote_tools = RemoteClient(ClientConfig.model_validate(json.loads(Path(remote_tools).read_text())))
@@ -100,16 +108,19 @@ def execute_recovering(dataset_dir, model, *, policy, max_run_seconds, episode_i
                 if episode_ids else dataset.select(split=split))
     if not episodes:
         raise ValueError('no episodes selected')
+    _, protocol = run_protocol(dataset, instruction_file, output_contract_version)
     data_identity = canonical({f: digest(dataset.folder / f) for f in sorted(BASE_FILES)})
     remote_identity = remote_tools.config.model_dump(mode='json') if isinstance(remote_tools, RemoteClient) else None
-    identity = canonical({'input_files': data_identity, 'model': model.name,
+    identity = canonical({'output_contract_version': output_contract_version, 'output_protocol': protocol,
+        'input_files': data_identity, 'model': model.name,
         'model_config': model.config, 'max_calls': max_calls, 'timeout': model.timeout,
         'instruction': digest(Path(instruction_file)) if instruction_file else None,
         'remote_tools': remote_identity, 'recovery': policy.model_dump(),
         'source_files': {p: digest(Path(__file__).parent / p) for p in
             ('runner.py', 'agent.py', 'model.py', 'recovery_run.py', 'data.py', 'decisions.py')}})
     recorder = Recorder(runs_root, dataset=dataset, episodes=episodes, mode='run', model=model,
-                        max_calls=max_calls, tools_path=tools_path)
+                        max_calls=max_calls, tools_path=tools_path,
+                        output_contract_version=output_contract_version, output_protocol=protocol)
     recorder.manifest.update(concurrency=1, scheduling='serial_episode_recovery',
         recovery_policy=policy.model_dump(), recovery_identity=identity, child_runs={},
         resume_sources=[], max_run_seconds=max_run_seconds)
@@ -126,6 +137,10 @@ def execute_recovering(dataset_dir, model, *, policy, max_run_seconds, episode_i
 
     def import_attempt(child, eid, *, resumed=False):
         nonlocal imported_calls
+        child_manifest = json.loads((child / 'manifest.json').read_text())
+        if (child_manifest.get('output_contract_version') != output_contract_version
+                or child_manifest.get('output_protocol') != protocol):
+            raise ValueError('attempt output protocol mismatch')
         rows = [json.loads(x) for x in (child / 'decisions.jsonl').read_text().splitlines() if x]
         if [r['turn_id'] for r in rows] != expected[eid] or any(r['episode_id'] != eid for r in rows):
             raise ValueError('attempt cohort mismatch')
@@ -146,6 +161,9 @@ def execute_recovering(dataset_dir, model, *, policy, max_run_seconds, episode_i
     # Copy their evidence locally; do not rely on writable previous directories.
     for old in map(Path, resume_runs):
         manifest = json.loads((old / 'manifest.json').read_text())
+        if (manifest.get('output_contract_version') != output_contract_version
+                or manifest.get('output_protocol') != protocol):
+            raise ValueError('resume output protocol mismatch')
         if manifest.get('recovery_identity') != identity or manifest.get('expected_turns') != expected:
             raise ValueError('resume fingerprint mismatch')
         for eid, relative in manifest.get('child_runs', {}).items():
@@ -174,7 +192,7 @@ def execute_recovering(dataset_dir, model, *, policy, max_run_seconds, episode_i
                 try:
                     child = execute(dataset.folder, independent, episode_ids=[eid], runs_root=child_root,
                         instruction_file=instruction_file, tools_path=tools_path, max_calls=max_calls,
-                        remote_tools=client, _dataset=dataset)
+                        remote_tools=client, _dataset=dataset, output_contract_version=output_contract_version)
                 except Exception:
                     found = list(child_root.glob('*/manifest.json'))
                     if len(found) != 1:
@@ -227,6 +245,8 @@ def execute_recovering(dataset_dir, model, *, policy, max_run_seconds, episode_i
     except KeyboardInterrupt:
         stopping = 'cancelled_or_budget'
     finally:
+        if stopping is None and time.monotonic() >= gate.deadline:
+            stopping = 'cancelled_or_budget'
         cancelled.set()
         for episode in episodes:
             eid = episode.id

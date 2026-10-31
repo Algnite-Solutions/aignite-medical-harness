@@ -67,7 +67,7 @@ check 只做评分锁目录的词法布局检查，不解析、遍历、stat 或
 
 模型能力为站点声明，按任务需求静态检查；不发请求证明服务真的支持图像 / 工具。
 `vision` / `tools` 可显式为null，表示尚未验证；所需能力为null时阻塞并报告`model_capability_unverified`，为false时报告`model_capability_missing`。不需要的能力未验证不会阻塞该任务。
-模型请求参数可无损转换为现有 `ama.Model` 配置，支持 `temperature`、`max_tokens`、JSON `chat_template_kwargs` 和 `tool_call_parser=antangel`，不会引入第二套推理逻辑。
+模型请求参数可无损转换为现有 `ama.Model` 配置，支持 `temperature`、`max_tokens`、JSON `chat_template_kwargs`、`tool_call_parser=antangel`，以及可选的 `top_p`、`top_k`、`min_p`、`presence_penalty`、`repetition_penalty`，不会引入第二套推理逻辑。可选采样参数仅在配置中明确填写时发送；省略时保持现有行为，并全部纳入模型配置指纹。`top_p` 范围为 `(0, 1]`，`top_k` 为正整数或 `-1`，`min_p` 范围为 `[0, 1]`，`presence_penalty` 范围为 `[-2, 2]`，`repetition_penalty` 必须大于零。
 密钥仅接受 `api_key_env` 变量名，不接受明文 key；端点 URL 禁止用户信息、query 和 fragment。模型只提供别名时允许预检通过，但报告明确 `alias_only` 复现限制。
 
 预算显式配置 `max_calls_per_turn` 正整数、`request_timeout_seconds` 正有限数，可选 `max_run_seconds` / `max_cost_usd` 正有限数，以及 `evidence=unmeasured|measured`。

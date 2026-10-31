@@ -42,8 +42,9 @@ def list_benchmarks(site, suite='sample', names=None):
                      'requires_tools': REGISTRY[name].tools,
                      'tool_names': list(REGISTRY[name].tool_names),
                      'registered_version': getattr(REGISTRY[name], suite + '_version'),
-                     'expected_episodes': (100 if suite == 'sample' and REGISTRY[name].sample_version
-                                           else REGISTRY[name].full_count if suite == 'full' else None)})
+                     'expected_episodes': getattr(REGISTRY[name], suite + '_count'),
+                     'sample_exception': REGISTRY[name].sample_exception,
+                     'unavailable': REGISTRY[name].unavailable})
     return report('registration', suite, rows)
 
 
@@ -52,9 +53,19 @@ def local_path(value, base):
     return path if path.is_absolute() else base / path
 
 
-def check(site, *, suite='sample', names=None, base=Path('.')):
+def check(site, *, suite='sample', names=None, base=Path('.'), execution_file=None):
     if suite not in {'sample', 'full'}:
         raise RegressionError('suite_invalid')
+    from .layout import resolve_scope, resource_base
+    base = resource_base(site, base)
+    execution = model = None
+    enabled_selected = any(site.benchmarks.get(name) and site.benchmarks[name].enabled
+                           for name in selected_names(names))
+    if site.schema_name == 'ama-regression-site-v2' and execution_file is not None and enabled_selected:
+        from .execution import ExecutionConfig
+        execution_file = Path(execution_file).absolute()
+        execution = ExecutionConfig.model_validate(read_json(execution_file))
+        model = read_json(local_path(execution.model_config_file, execution_file.parent))['models'][execution.model]
     rows = []
     for name in selected_names(names):
         entry = site.benchmarks.get(name)
@@ -64,9 +75,16 @@ def check(site, *, suite='sample', names=None, base=Path('.')):
             continue  # No filesystem, model, network or tool access for disabled tasks.
         row.update(status='blocked', category='scope_not_configured')
         scope = getattr(entry, suite)
-        if scope is None:
+        if scope is None and not site.nas_root:
             continue
         try:
+            scope = resolve_scope(site, base, name, suite)
+            if site.schema_name == 'ama-regression-site-v2':
+                if execution is None:
+                    raise RegressionError('execution_config_required')
+                from .inference import capability_issues, inference_identity, resolve_inference
+                resolved = resolve_inference(site, name, model, thinking_adapter=execution.thinking_adapter)
+                row['inference'] = inference_identity(resolved)
             inputs = local_path(scope.inputs.directory, base)
             evaluation = local_path(scope.evaluation.directory, base)
             # Lexical comparison only: never resolve, stat, traverse or open evaluation.
@@ -77,7 +95,9 @@ def check(site, *, suite='sample', names=None, base=Path('.')):
                                    artifact_root=local_path(scope.inputs.artifact_root, base) if scope.inputs.artifact_root else None)
             row.update(input_status='verified', evaluation_status='not_checked', **counts)
             issues = []
-            if scope.model is None:
+            if site.schema_name == 'ama-regression-site-v2':
+                issues.extend(capability_issues(name, execution.model_capabilities))
+            elif scope.model is None:
                 issues.append('model_not_configured')
             else:
                 required = [getattr(scope.model, capability) for capability in ('vision', 'tools')
@@ -86,18 +106,19 @@ def check(site, *, suite='sample', names=None, base=Path('.')):
                     issues.append('model_capability_missing')
                 elif None in required:
                     issues.append('model_capability_unverified')
-            if scope.budget is None:
+            budget = (execution.budgets.get(suite, {}).get(name) if execution else scope.budget)
+            if budget is None:
                 issues.append('budget_not_configured')
             if REGISTRY[name].tools and (scope.tool_data is None or scope.tool_data.status != 'prepared'):
                 issues.append('tool_data_not_prepared')
-            row.update(model_status='configured' if scope.model else 'not_configured',
-                       budget_status=scope.budget.evidence if scope.budget else 'not_configured',
+            row.update(model_status='configured' if execution or scope.model else 'not_configured',
+                       budget_status=budget.evidence if budget else 'not_configured',
                        tool_data_status=(scope.tool_data.status if scope.tool_data else 'not_applicable'))
             if issues:
                 row.update(category=issues[0], issues=issues)
             else:
                 row.update(status='ready', category='input_preflight_only',
-                           model_reproducibility='identity_recorded' if scope.model.identity else 'alias_only')
+                           model_reproducibility='identity_recorded' if not execution and scope.model.identity else 'alias_only')
         except RegressionError as exc:
             row['category'] = exc.category
         except (OSError, ValueError, KeyError, TypeError):
@@ -121,8 +142,11 @@ def main(argv=None):
         for name in ('list', 'check'):
             p = sub.add_parser(name)
             p.add_argument('--config', type=Path)
+            p.add_argument('--nas-root', type=Path, help='configured NAS root for portable prepared suites')
             p.add_argument('--suite', choices=['sample', 'full'], default='sample')
             p.add_argument('--benchmark', action='append')
+            if name == 'check':
+                p.add_argument('--execution-config', type=Path, help='model connection and budgets; required for site v2')
         run = sub.add_parser('run', help='isolated standard run → eval with bounded episode workers')
         run.add_argument('--config', required=True, type=Path, help='site input/scoring scopes')
         run.add_argument('--execution-config', required=True, type=Path, help='verified release, model and explicit budgets')
@@ -135,8 +159,10 @@ def main(argv=None):
         assess.add_argument('--report', required=True, type=Path, help='original acceptance report to preserve')
         assess.add_argument('--output', required=True, type=Path, help='new assessment output directory')
         p = sub.add_parser('prepare', help='explicit offline preparation; may read targets')
-        for name in ('source', 'out', 'source-lock'):
+        for name in ('source', 'source-lock'):
             p.add_argument('--' + name, required=True, type=Path)
+        p.add_argument('--out', type=Path, help='legacy arbitrary new output directory')
+        p.add_argument('--nas-root', type=Path, help='prepare processed/ama-evaluation/BENCHMARK/SUITE')
         p.add_argument('--manifest', type=Path)
         p.add_argument('--source-lock-sha256', help='trusted original cohort digest; required for MIMIC-CDM')
         p.add_argument('--benchmark', choices=list(REGISTRY), required=True)
@@ -162,7 +188,7 @@ def main(argv=None):
         if args.command == 'prepare':
             stage = 'offline_preparation'
             from .prepare import prepare_bundle
-            result = prepare_bundle(source=args.source, out=args.out, source_lock=args.source_lock,
+            result = prepare_bundle(source=args.source, out=args.out, nas_root=args.nas_root, source_lock=args.source_lock,
                                     manifest=args.manifest, benchmark=args.benchmark, suite=args.suite,
                                     trusted_source_sha256=args.source_lock_sha256)
         else:
@@ -172,13 +198,16 @@ def main(argv=None):
                     if args.config.name in FORBIDDEN:
                         raise RegressionError('config_invalid')
                 site = Site.model_validate(read_json(args.config)) if args.config else default_site()
+                if args.nas_root:
+                    site.nas_root = str(args.nas_root.absolute())
             except (OSError, ValueError, TypeError):
                 raise RegressionError('config_invalid') from None
             if args.command == 'list':
                 result = list_benchmarks(site, args.suite, args.benchmark)
             else:
                 result = check(site, suite=args.suite, names=args.benchmark,
-                               base=args.config.absolute().parent if args.config else Path.cwd())
+                               base=args.config.absolute().parent if args.config else Path.cwd(),
+                               execution_file=args.execution_config)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 2 if any(r.get('status') == 'blocked' for r in result.get('benchmarks', [])) else 0
     except RegressionError as exc:

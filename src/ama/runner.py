@@ -2,18 +2,19 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import mimetypes
 from pathlib import Path
 from contextlib import nullcontext
 
 from .agent import Agent, CallLimitExceeded
 from .data import Decision, load_dataset, resolve_dataset_dir, validate_visible_files
-from .decisions import normalize_decision
+from .decisions import CURRENT_OUTPUT_CONTRACT_VERSION, normalize_decision
 from .model import IMAGE_TYPES, ModelError, image
 from .recorder import Recorder
 from .tools import load_tools
 
-DECISION_PROMPT = '''After reviewing the evidence and using tools as needed, return one JSON object:
+LEGACY_DECISION_PROMPT = '''After reviewing the evidence and using tools as needed, return one JSON object:
 {"turn_id": "current turn ID", "answer": {}, "citations": ["exact evidence IDs"],
  "reasoning_summary": "A concise evidence-based explanation of the conclusion."}
 Replace answer with the task answer using the fields described by the dataset. Use exactly the four
@@ -22,7 +23,38 @@ Write a 2–4 sentence reasoning summary connecting the conclusion to cited find
 reasoning transcript. Put it inside reasoning_summary, with no prose or code fences outside JSON.
 Cite only exact IDs released in observations or listed as citeable by successful tool results.
 An imaging catalog does not release report findings. Do not guess or abbreviate IDs.
+For abstention use answer=null, citations=[], and explain the uncertainty in reasoning_summary.
+The turn_id field identifies the dataset observation, not a model/tool exchange. Copy the value after 'Final Decision turn_id:' in the most recent dataset observation unchanged until another dataset observation provides a new value; tool calls and their results do not change it.'''
+
+
+DECISION_PROMPT = '''After reviewing the evidence and using tools as needed, return one JSON object with exactly
+three envelope fields: answer, citations, reasoning_summary.
+Set answer to the JSON type and structure required by the dataset instructions.
+Set citations to an array of exact evidence ID strings, and reasoning_summary to a concise
+evidence-based explanation of the conclusion.
+The runtime binds this response to the current dataset observation; do not return a turn_id or
+other routing field. Tool exchanges do not advance the dataset observation.
+Write a 2–4 sentence reasoning summary connecting the conclusion to cited findings, not an internal
+reasoning transcript. Put it inside reasoning_summary, with no prose or code fences outside JSON.
+Cite only exact IDs released in observations or listed as citeable by successful tool results.
+An imaging catalog does not release report findings. Do not guess or abbreviate IDs.
 For abstention use answer=null, citations=[], and explain the uncertainty in reasoning_summary.'''
+
+
+def run_protocol(dataset, instruction_file=None, version=CURRENT_OUTPUT_CONTRACT_VERSION):
+    """One shared protocol builder for serial, concurrent and recovery manifests."""
+    if type(version) is not int or version not in {2, 3}:
+        raise ValueError("unsupported output contract version")
+    path = Path(instruction_file) if instruction_file else dataset.folder / "instructions.txt"
+    instruction = path.read_text(encoding="utf-8")
+    prompt = DECISION_PROMPT if version == 3 else LEGACY_DECISION_PROMPT
+    system = instruction + "\n\n" + prompt
+    hashes = {key: hashlib.sha256(text.encode("utf-8")).hexdigest()
+              for key, text in {"instructions": instruction, "decision_prompt": prompt,
+                                "system_prompt": system}.items()}
+    return system, {"name": "ama-decision-v" + str(version), "version": version,
+                    "turn_id_binding": "runtime_current_observation" if version == 3 else "model_validated",
+                    "prompt_sha256": hashes}
 
 
 def render(turn, folder: Path) -> list:
@@ -97,14 +129,24 @@ def exchange(agent, recorder, message, *, episode_id, turn_id):
 
 def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, runs_root=Path("runs"),
             instruction_file=None, tools_path=None, max_calls=8, input_fn=None, remote_tools=None,
-            concurrency=1, max_run_seconds=None, recovery=None, resume_runs=(), _dataset=None) -> Path:
+            concurrency=1, max_run_seconds=None, recovery=None, resume_runs=(), _dataset=None,
+            output_contract_version=CURRENT_OUTPUT_CONTRACT_VERSION) -> Path:
+    request_interval_seconds = 0
+    if recovery is not None and concurrency != 1:
+        from .recovery_run import RecoveryPolicy
+        policy = recovery if isinstance(recovery, RecoveryPolicy) else RecoveryPolicy.model_validate(recovery)
+        if not policy.pacing_only or resume_runs:
+            raise ValueError('concurrent pacing requires no retries or resume')
+        request_interval_seconds = policy.request_interval_seconds
+        recovery = None
     if recovery is not None:
         if mode != 'run' or concurrency != 1:
             raise ValueError('episode recovery requires run mode and concurrency1')
         from .recovery_run import execute_recovering
         return execute_recovering(dataset_dir, model, policy=recovery, max_run_seconds=max_run_seconds,
             episode_ids=episode_ids, split=split, runs_root=runs_root, instruction_file=instruction_file,
-            tools_path=tools_path, max_calls=max_calls, remote_tools=remote_tools, resume_runs=resume_runs)
+            tools_path=tools_path, max_calls=max_calls, remote_tools=remote_tools, resume_runs=resume_runs,
+            output_contract_version=output_contract_version)
     if concurrency != 1 or max_run_seconds is not None:
         if mode != 'run':
             raise ValueError('concurrency and run budget require run mode')
@@ -112,7 +154,9 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
         return execute_concurrent(dataset_dir, model, concurrency=concurrency,
             max_run_seconds=max_run_seconds, episode_ids=episode_ids, split=split,
             runs_root=runs_root, instruction_file=instruction_file, tools_path=tools_path,
-            max_calls=max_calls, remote_tools=remote_tools)
+            max_calls=max_calls, remote_tools=remote_tools,
+            request_interval_seconds=request_interval_seconds,
+            output_contract_version=output_contract_version)
     remote_client = None
     if remote_tools is not None:
         if tools_path is not None:
@@ -135,13 +179,15 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
         raise ValueError("no episodes selected")
     if max_calls < 1:
         raise ValueError("max_calls must be positive")
-    instruction_path = Path(instruction_file) if instruction_file else dataset.folder / "instructions.txt"
-    instruction = instruction_path.read_text(encoding="utf-8")
-    system = instruction + "\n\n" + (DECISION_PROMPT if mode == "run" else
-        "This is exploratory chat. Respond naturally; JSON decisions are not required. "
-        "Use only observations released so far; a follow-up is not a new dataset turn.")
+    system, protocol = run_protocol(dataset, instruction_file, output_contract_version)
+    if mode != "run":
+        path = Path(instruction_file) if instruction_file else dataset.folder / "instructions.txt"
+        system = path.read_text(encoding="utf-8") + "\n\n" + (
+            "This is exploratory chat. Respond naturally; JSON decisions are not required. "
+            "Use only observations released so far; a follow-up is not a new dataset turn.")
     recorder = Recorder(runs_root, dataset=dataset, episodes=episodes, mode=mode, model=model,
-                        max_calls=max_calls, tools_path=tools_path)
+                        max_calls=max_calls, tools_path=tools_path,
+                        output_contract_version=output_contract_version, output_protocol=protocol)
     print(f"records: {recorder.run_dir}", flush=True)
     termination = "completed"
     interrupted = False
@@ -183,15 +229,18 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                         if remote_session:
                             remote_session.release(turn, dataset.folder)
                         message = render(turn, dataset.folder)
-                        message.append(f"Final Decision turn_id: {turn.id}. Currently citeable evidence IDs: "
+                        anchor = (f"Final Decision turn_id: {turn.id}. " if output_contract_version == 2 else "")
+                        message.append(anchor + "Currently citeable evidence IDs: "
                                        + json.dumps(sorted(visible | agent.evidence_ids)))
+                        recorder.event("evidence_release", episode_id=episode.id, turn_id=turn.id,
+                                       source="observation", evidence_ids=[e.id for e in turn.evidence])
                         row = exchange(agent, recorder, message,
                                        episode_id=episode.id, turn_id=turn.id)
                         if row["termination"] == "completed":
                             try:
                                 allowed = visible | agent.evidence_ids
                                 row["decision"], row["output_validation"] = normalize_decision(
-                                    row["reply"], turn.id, allowed)
+                                    row["reply"], turn.id, allowed, version=output_contract_version)
                             except (ValueError, TypeError) as exc:
                                 row.update(termination="invalid_decision", error=str(exc))
                         else:
@@ -244,6 +293,8 @@ def explore(dataset, episode, agent, recorder, input_fn, remote_session=None):
         if source == "dataset":
             if remote_session:
                 remote_session.release(turn, dataset.folder)
+            recorder.event("evidence_release", episode_id=episode.id, turn_id=turn.id,
+                           source="observation", evidence_ids=[e.id for e in turn.evidence])
             print(f"\n[dataset] Observation {index + 1}/{len(episode.turns)}: {turn.id}")
             for part in message:
                 print(part if isinstance(part, str) else f"[image] {part['path']}")

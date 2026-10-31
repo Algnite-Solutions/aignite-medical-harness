@@ -29,6 +29,7 @@ class Agent:
         self.evidence_ids: set[str] = set()
         self.evidence_releases: list[dict] = []
         self.tool_events: list[dict] = []
+        self.tool_call_ids: set[str] = set()
 
     def _emit(self, kind: str, value=None) -> None:
         if self.on_event is not None:
@@ -78,8 +79,10 @@ class Agent:
                 if not isinstance(requests, list):
                     raise ModelError("tool_calls must be a list")
                 ids = [r.get("id") if isinstance(r, dict) else None for r in requests]
-                if any(not isinstance(i, str) or not i for i in ids) or len(set(ids)) != len(ids):
-                    raise ModelError("tool calls require unique non-empty IDs")
+                if (any(not isinstance(i, str) or not i for i in ids) or len(set(ids)) != len(ids)
+                        or self.tool_call_ids.intersection(ids)):
+                    raise ModelError("tool calls require unique non-empty IDs throughout the Agent session")
+                self.tool_call_ids.update(ids)
 
                 # 3. 每个调用都先有对应 tool 消息，再附图像，最后回到模型。
                 attachments = []
@@ -104,7 +107,7 @@ class Agent:
                         if result.evidence_ids:
                             text += "\nCiteable evidence IDs: " + json.dumps(result.evidence_ids)
                             self.evidence_ids.update(result.evidence_ids)
-                            self.evidence_releases.append({"tool_call_id": request["id"],
+                            self.evidence_releases.append({"source": "tool", "tool_call_id": request["id"],
                                                            "name": name, "evidence_ids": result.evidence_ids})
                         attachments.extend(call_attachments)
                         event.update(status=result.status, error=result.error)

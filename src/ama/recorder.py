@@ -6,6 +6,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from .decisions import CURRENT_OUTPUT_CONTRACT_VERSION
+
 
 def write_json(path: Path, value) -> None:
     temporary = path.with_name(path.name + ".tmp")
@@ -18,7 +20,8 @@ def write_json(path: Path, value) -> None:
 
 class Recorder:
     def __init__(self, root: Path, *, dataset, episodes, mode, model,
-                 max_calls, tools_path=None):
+                 max_calls, tools_path=None, output_contract_version=CURRENT_OUTPUT_CONTRACT_VERSION,
+                 output_protocol=None):
         run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid4().hex[:8]
         self.run_dir = Path(root).resolve() / run_id
         self.run_dir.mkdir(parents=True)
@@ -32,7 +35,9 @@ class Recorder:
             "termination": "running",
         }
         if mode == "run":
-            self.manifest["output_contract_version"] = 2
+            self.manifest["output_contract_version"] = output_contract_version
+            if output_protocol is not None:
+                self.manifest["output_protocol"] = output_protocol
         self.manifest["log_schema_version"] = 3
         write_json(self.run_dir / "manifest.json", self.manifest)
         self.messages: dict[str, list[dict]] = {}

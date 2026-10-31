@@ -345,7 +345,7 @@ def test_reuse_frozen_cohort_and_native_run(tmp_path, capsys):
             text = [p['text'] for p in history[-1]['content'] if p['type'] == 'text']
             evidence_id = next(s.split()[1] for s in text if s.startswith('Evidence:'))
             return {'role': 'assistant', 'content': json.dumps({
-                'turn_id': 't1', 'answer': {'findings': 'A generated synthetic observation.'},
+                'answer': {'findings': 'A generated synthetic observation.'},
                 'citations': [evidence_id], 'reasoning_summary': 'Based on the supplied image.'})}
 
     # Enforce the same evaluator boundary as production: a run must not open targets.

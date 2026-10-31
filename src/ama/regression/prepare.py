@@ -69,6 +69,21 @@ def frozen_selection(source, benchmark, suite, source_lock, manifest=None, trust
                     and report.get('split_counts') == {'train': 19654, 'validation': 6259, 'test': 6719})
             ids = ds.info.splits['test']
             require(len(ids) == 6719)
+    elif benchmark == 'medagentbench':
+        from ..importers.medagentbench import SMOKE_IDS
+        require(frozen.get('schema') == 'ama-regression-cohort-v1'
+                and frozen.get('benchmark') == benchmark and frozen.get('suite') == suite
+                and frozen.get('scorer') == spec.scorer)
+        ids = frozen['episode_ids']
+        expected = list(SMOKE_IDS) if suite == 'sample' else ds.info.splits.get('test', [])
+        require(ids == expected and len(ids) == getattr(spec, suite + '_count'))
+        require(set(ds.info.splits.get('test', [])) == set(ds.targets), 'targets_incomplete')
+        require(ds.info.splits.get('smoke') == list(SMOKE_IDS))
+        require(Counter(eid.split('_')[0] for eid in ds.info.splits.get('test', []))
+                == {f'task{i}': 30 for i in range(1, 11)})
+        # The full patient search universe is independent of the selected tasks.
+        from ..importers.medagentbench import make_tools
+        make_tools(source, ids[0])
     elif benchmark == 'mimic-cdm':
         require(suite == 'sample', 'full_scope_unregistered')
         require(trusted_source_sha256 is not None, 'original_cohort_identity_required')
@@ -120,12 +135,19 @@ def write_rows(path, values):
     path.write_text(''.join(json.dumps(x, ensure_ascii=False) + '\n' for x in values), encoding='utf-8')
 
 
-def prepare_bundle(*, source: Path, out: Path, benchmark: str, suite: str,
+def prepare_bundle(*, source: Path, out: Path | None = None, nas_root: Path | None = None, benchmark: str, suite: str,
                    source_lock: Path, manifest: Path | None = None,
                    trusted_source_sha256: str | None = None):
+    from ..catalog import suite_directory
+    require(benchmark in REGISTRY and suite in {'sample', 'full'}, 'config_invalid')
+    if nas_root is not None:
+        nas_root = Path(nas_root).absolute()
+        standard = suite_directory(nas_root, benchmark, suite)
+        require(out is None or Path(out).absolute() == standard, 'resource_layout_invalid')
+        out = standard
+    require(out is not None, 'output_not_configured')
     source, out = Path(source), Path(out)
     no_symlinks(out.parent)
-    require(benchmark in REGISTRY and suite in {'sample', 'full'}, 'config_invalid')
     require(not out.exists() and not out.is_symlink(), 'output_exists')
     require(source.resolve() != out.resolve() and source.resolve() not in out.resolve().parents
             and out.resolve() not in source.resolve().parents, 'output_overlaps_source')
@@ -140,15 +162,17 @@ def prepare_bundle(*, source: Path, out: Path, benchmark: str, suite: str,
         artifact_hashes[relative] = verified_artifacts[relative] if verified_artifacts is not None else digest(path)
     tool_files = []
     if REGISTRY[benchmark].tools:
-        tool_files = read_json(source / 'tool_data_files.json')
-        require(isinstance(tool_files, list) and set(tool_files) == {'cases.jsonl', 'lab_mapping.json'},
-                'tool_data_invalid')
+        tool_files = list(REGISTRY[benchmark].tool_files)
+        if benchmark == 'mimic-cdm':
+            declared = read_json(source / 'tool_data_files.json')
+            require(isinstance(declared, list) and len(declared) == len(tool_files)
+                    and set(declared) == set(tool_files), 'tool_data_invalid')
     # NAS remains authoritative. Only small metadata and locks are written here;
     # source images, references and tool data are never copied or linked.
     out.mkdir(parents=True, exist_ok=False)
     try:
         inputs, evaluation, tools = out / 'inputs', out / 'evaluation', out / 'tools'
-        for p in (inputs, evaluation, tools):
+        for p in (inputs, evaluation, *([tools] if tool_files else [])):
             p.mkdir()
         write_json(inputs / 'dataset.json', {'schema': 'ama-dataset', 'name': ds.info.name,
                                             'splits': {suite: ids}})
@@ -175,13 +199,18 @@ def prepare_bundle(*, source: Path, out: Path, benchmark: str, suite: str,
             path = source / relative
             require(not path.is_symlink() and path.resolve().parent == source.resolve(), 'tool_data_invalid')
             tool_hashes[relative] = digest(path)
+        if benchmark == 'medagentbench':
+            scoring_lock = read_json(evaluation / 'scoring-lock.json')
+            scoring_lock['tool_files'] = tool_hashes
+            write_json(evaluation / 'scoring-lock.json', scoring_lock)
         tool_data = {'source_version': version, 'transform_version': 'ama-regression-projection-v1',
                      'data_sha256': canonical(tool_hashes) if tool_hashes else None,
                      'database_sha256': None, 'index_sha256': None,
                      'resource_root': str(source.resolve()) if tool_hashes else None,
                      'status': 'prepared' if tool_hashes else 'unprepared'}
-        write_json(tools / 'tool-data.json', {**tool_data, 'files': tool_hashes,
-                   'input_lock_sha256': input_sha, 'source_lock_sha256': source_sha})
+        if tool_files:
+            write_json(tools / 'tool-data.json', {**tool_data, 'files': tool_hashes,
+                       'input_lock_sha256': input_sha, 'source_lock_sha256': source_sha})
         binding = {'version': version, 'scorer': REGISTRY[benchmark].scorer,
                    'inputs': {'directory': str(inputs.resolve()), 'lock_sha256': input_sha,
                               'artifact_root': str(artifact_root.resolve()) if artifact_root else None},
@@ -190,15 +219,48 @@ def prepare_bundle(*, source: Path, out: Path, benchmark: str, suite: str,
                                   'targets_file': str((source / 'targets.jsonl').resolve()),
                                   'rules_file': str((source / 'eval.json').resolve())},
                    'model': None, 'budget': None, 'tool_data': tool_data if tool_files else None}
+        if nas_root is not None:
+            # Every resource reference must stay inside the configured NAS root.
+            for block, fields in ((binding['inputs'], ('directory', 'artifact_root')),
+                                  (binding['evaluation'], ('directory', 'targets_file', 'rules_file')),
+                                  (tool_data, ('resource_root',))):
+                for field in fields:
+                    if block.get(field):
+                        try:
+                            block[field] = str(Path(block[field]).relative_to(nas_root))
+                        except ValueError:
+                            raise RegressionError('resource_outside_nas_root') from None
+            if tool_files:
+                write_json(tools / 'tool-data.json', {**tool_data, 'files': tool_hashes,
+                    'input_lock_sha256': input_sha, 'source_lock_sha256': source_sha})
         write_json(out / 'scope.json', binding)
-        for p in out.rglob('*'):
-            if p.is_file():
-                p.chmod(0o444)
+        # Validate evaluator bindings only in this explicit offline preparation.
+        from .inputs import InputLock
+        from .config import Scope
+        from .execution import score_lock, project_targets
+        validated = Scope.model_validate(binding)
+        scoring = score_lock(validated, name=benchmark, suite=suite, base=nas_root or Path('/'))
+        # Check target identity without leaving an additional copy behind.
+        scratch = evaluation / '.selected-targets.jsonl'
+        project_targets(validated, InputLock.model_validate(read_json(inputs / 'input-lock.json')), scoring, scratch,
+                        base=nas_root or Path('/'))
+        scratch.unlink()
+        manifest = {'schema': 'ama-evaluation-suite-v1', 'benchmark': benchmark, 'suite': suite,
+                    'version': version, 'source_lock_sha256': source_sha, 'scope': binding,
+                    'episodes': counts['episodes'], 'turns': counts['turns'],
+                    'sample_exception': REGISTRY[benchmark].sample_exception if suite == 'sample' else None,
+                    'identity_status': read_json(source_lock).get('identity_status', 'source-locked'),
+                    'resource_base': 'nas_root' if nas_root else 'absolute'}
+        write_json(out / 'manifest.json', manifest)
+        # Last write is the completion marker, after input and evaluator validation.
         write_json(out / 'prepared.json', {'schema': 'ama-regression-prepared-v1',
                    'benchmark': benchmark, 'suite': suite, 'input_lock_sha256': input_sha,
                    'scoring_lock_sha256': binding['evaluation']['lock_sha256'],
+                   'manifest_sha256': digest(out / 'manifest.json'),
                    'storage_mode': 'nas_readonly_reference'})
-        (out / 'prepared.json').chmod(0o444)
+        for p in out.rglob('*'):
+            if p.is_file():
+                p.chmod(0o444)
     except BaseException:
         shutil.rmtree(out)
         raise

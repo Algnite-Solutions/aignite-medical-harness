@@ -353,3 +353,14 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def configure_cli(parser):
+    parser.add_argument('--limit', type=int)
+    parser.add_argument('--id', action='append', dest='ids')
+
+
+def import_from_cli(args):
+    # Preserve the original two-view source conversion. The reviewed open-answer
+    # interactive cohort is a separate explicit preparation step.
+    return import_mimic_cdm(args.source, args.out, limit=args.limit, ids=args.ids)

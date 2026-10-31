@@ -50,7 +50,7 @@ def test_tool_events_arrive_before_next_model_request():
 @pytest.mark.parametrize("bad", [call(name="unknown"), call(arguments="invalid"), call(arguments="[]"),
                                  call(arguments='{"wrong":1}')])
 def test_tool_error_can_be_corrected(bad):
-    model = FakeModel(calls(bad), calls(call()), "recovered")
+    model = FakeModel(calls(bad), calls(call(id="call-2")), "recovered")
     agent = Agent(model, tools=[addition()])
     assert agent.chat("go") == "recovered"
     assert "error" in json.loads(agent.history[2]["content"])
@@ -123,3 +123,22 @@ def test_budget_resets_per_input_and_duplicate_ids_are_not_executed():
     with pytest.raises(ModelError, match="unique"):
         agent.chat("go")
     assert not any(m["role"] == "tool" for m in agent.history)
+
+
+@pytest.mark.parametrize('followup', [False, True])
+def test_tool_call_ids_cannot_repeat_in_later_rounds_or_chats(followup):
+    responses = [calls(call(id='same'))]
+    if followup:
+        responses += ['done']
+    responses += [calls(call(id='same'))]
+    model = FakeModel(*responses)
+    agent = Agent(model, tools=[addition()])
+    if followup:
+        assert agent.chat('first') == 'done'
+    with pytest.raises(ModelError, match='throughout the Agent session'):
+        agent.chat('continue')
+    assert len(agent.tool_events) == 1
+    assert agent.tool_call_ids == {'same'}
+    # A separate Agent session has its own ID namespace.
+    other = Agent(FakeModel(calls(call(id='same')), 'done'), tools=[addition()])
+    assert other.chat('new session') == 'done'

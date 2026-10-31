@@ -168,3 +168,56 @@ def test_multiple_and_nested_thinking_blocks():
     parsed, checks = normalize_decision(raw, "t1", {"hpi"})
     assert parsed == final()
     assert checks["ignored_reasoning_blocks"] == 2
+
+
+@pytest.mark.parametrize('legacy', ['wrong', None, 17, ['t2'], {'routing': 'wrong'}])
+def test_v3_ignores_legacy_routing_ids_without_filling_or_changing_answer(legacy):
+    value = {'answer': {'turn_id': 'task-data', 'label': 'synthetic'},
+             'citations': ['hpi'], 'reasoning_summary': 'Released evidence supports this label.',
+             'turn_id': legacy}
+    parsed, checks = normalize_decision(json.dumps(value), 'observation-B', {'hpi'}, version=3)
+    assert parsed == {**value, 'turn_id': 'observation-B'}
+    assert checks['turn_id_source'] == 'runtime_current_observation'
+    assert checks['supplied_legacy_turn_ids'] == [legacy]
+    assert checks['recovered_fields'] == {} and checks['missing_fields'] == []
+    assert checks['citations'] == 'valid' and checks['summary_present']
+    assert not checks['strict_compliance']
+
+
+def test_v3_requires_only_three_output_fields_and_keeps_answer_types():
+    for answer, citations in [('yes', ['hpi']), ({'label': 'synthetic'}, ['hpi']), (None, [])]:
+        value = {'answer': answer, 'citations': citations, 'reasoning_summary': 'Evidence is sufficient.'}
+        parsed, checks = normalize_decision(json.dumps(value), 'runtime', {'hpi'}, version=3)
+        assert parsed == {'turn_id': 'runtime', **value}
+        assert type(parsed['answer']) is type(answer)
+        assert checks['strict_compliance'] and checks['recovered_fields'] == {}
+        assert checks['supplied_legacy_turn_ids'] == []
+        metrics = output_metrics([{'decision': parsed, 'output_validation': checks}], 3)
+        assert metrics['contract_version'] == 3
+        assert metrics['strict_output_compliance']['value'] == 1
+
+
+def test_v3_ignores_conflicting_legacy_ids_but_rejects_conflicting_answers_and_metadata():
+    value = final(turn_id='wrong')
+    raw = json.dumps(value) + '\n' + json.dumps({**value, 'turn_id': ['another']})
+    parsed, checks = normalize_decision(raw, 'actual', {'hpi'}, version=3)
+    assert parsed['turn_id'] == 'actual' and parsed['answer'] == value['answer']
+    assert checks['supplied_legacy_turn_ids'] == ['wrong', ['another']]
+    for changed in [{'answer': 'different'}, {'citations': ['other']}, {'reasoning_summary': 'Different.'}]:
+        with pytest.raises(ValueError, match='conflicting'):
+            normalize_decision(json.dumps(value) + '\n' + json.dumps({**value, **changed}),
+                               'actual', {'hpi'}, version=3)
+    with pytest.raises(ValueError, match='turn_id'):
+        normalize_decision(raw, 'actual', {'hpi'})  # Default remains historical V2.
+
+
+def test_v3_preserves_invalid_citations_and_missing_metadata():
+    parsed, checks = normalize_decision(json.dumps({'answer': 'yes', 'citations': ['future']}),
+                                       'runtime', {'hpi'}, version=3)
+    assert parsed['citations'] == ['future'] and checks['citations'] == 'invalid'
+    assert checks['unknown_citation_ids'] == ['future']
+    assert checks['missing_fields'] == ['reasoning_summary']
+    assert not checks['summary_present'] and checks['recovered_fields'] == {}
+    _, missing = normalize_decision('{"label":"synthetic"}', 'runtime', set(), version=3)
+    assert missing['missing_fields'] == ['citations', 'reasoning_summary']
+    assert 'turn_id' not in missing['recovered_fields']
