@@ -7,8 +7,16 @@
 - 已交付标准`ama run → ama eval`、统一inference解析与指纹、Decision v3运行时stage绑定、有界并发/共享启动限速、JSON/JUnit/摘要及取消保存。最新离线验证为**644 passed、1 skipped**。
 - 调度审查修复了发送前限速、429停止后等待请求和取消/预算边界；输出诊断按同一stage最后调用区分length、正常停止无Decision和未知metadata，不把其他stage的length误作原因。原始记录和验收检查保持不变。
 - DGX CXR的50例缺字段实际是40个裸findings对象、10个仅answer对象；PathVQA是38个正常停止的非JSON文本与8个length空最终文本。未发现stage绑定或解析器吞字段造成这些失败，不补造引用/摘要，不自动改prompt或采样参数。
-- 后续常规回归使用DGX Qwen；MedAI/Discovery CDM100新对比待执行/待报告，独立记录，不预填成绩。SAGE不再有后台病例运行，也不自动重新启动300例。
+- 后续常规回归使用DGX Qwen；MedAI已按用户要求停止；Discovery并发2、零间隔pilot已终止，未进入100例正式运行，独立记录，不预填成绩。SAGE不再有后台病例运行，也不自动重新启动300例。
 - 尚需关闭sample输出验收、真实故障/取消证据完整性及full真实运行门槛。阶段6是回归CI，阶段7是消费通过结果的CD；当前失败基线不能触发共享环境提升。本次不自动部署。见[七阶段计划](implementation-plan.zh-CN.md)。
+
+## Discovery CDM：并发2、零间隔容量试验
+
+2026-10-31，按用户要求执行并发2、请求启动间隔0的独立pilot。2例共6条模型调用记录，约12.745秒；4次成功工具调用回复、1次HTTP429、1次取消，0个有效最终Decision。实际请求有重叠；两个独立工具会话均已清理，无调用配对或stage归属错误。原始记录未保留429细分类别，不能将其确定为TPM超限。
+
+容量试验未通过，因此没有启动新的100例正式实验，也没有可报告的完整医学分数。先前并发1/60秒间隔实验因用户调整调度而停止：14例尝试、13个有效输出、42次调用、0次HTTP429、14个会话均清理，标准eval退出0；不能把该部分结果当作100例完成结果。
+
+私有证据：`local_data/regression-step5/discovery-cdm-v3-c2-nowait-20261031-a/terminal-comparison.json`。MedAI已按用户要求停止，不再重试。以上结果不改变默认DGX回归配置。
 
 ## SAGE-A1.5终态：部分覆盖，未通过
 

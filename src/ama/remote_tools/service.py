@@ -31,7 +31,8 @@ class Session:
 
 class ToolService:
     def __init__(self, data: RegisteredData, *, code_version, environment_id, token_env,
-                 work_directory, ttl_seconds=600, max_sessions=128, clock=time.monotonic):
+                 work_directory, ttl_seconds=600, max_sessions=128, clock=time.monotonic,
+                 control_directory=None):
         if not code_version or not environment_id or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', token_env):
             raise RemoteError('service_config_invalid')
         self.token = os.environ.get(token_env)
@@ -45,10 +46,35 @@ class ToolService:
         self.lock = threading.RLock()
         self.closed = False
         self.cleanup_failures = 0
+        self.control_directory = Path(control_directory) if control_directory else None
         self.info = Info(code_version=code_version, environment_id=environment_id,
                          tool_schema_sha256=schema_digest(data.specs), tools=data.specs,
                          data=data.identity(), image_tools=data.adapter.image_tools)
         self.validators = {s.name: parameter_validator(s.parameters) for s in data.specs}
+        self._publish_control()
+
+    def _maintenance(self):
+        if self.control_directory is None:
+            return None
+        path = self.control_directory / 'maintenance.json'
+        if not path.exists():
+            return None
+        try:
+            value = json.loads(path.read_text())['nonce']
+            if not isinstance(value, str) or not re.fullmatch('[a-f0-9]{32}', value):
+                raise ValueError()
+            return value
+        except (OSError, ValueError, KeyError, TypeError):
+            return 'invalid'  # Fail closed for admission; never acknowledge bad control.
+
+    def _publish_control(self):
+        if self.control_directory is not None:
+            value = {'schema': 'ama-tools-control-v1', 'maintenance': self._maintenance(),
+                     'active_sessions': len(self.sessions), 'closed': self.closed,
+                     'cleanup_failures': self.cleanup_failures}
+            temporary = self.control_directory / 'status.tmp'
+            temporary.write_text(json.dumps(value))
+            temporary.replace(self.control_directory / 'status.json')
 
     def authenticate(self, authorization):
         if not hmac.compare_digest(authorization or '', 'Bearer ' + self.token):
@@ -62,6 +88,7 @@ class ToolService:
                     self._delete(sid)
                 except RemoteError:
                     pass  # retain failure count, but still reap the remaining sessions
+            self._publish_control()
             return len(expired)
 
     def _delete(self, sid):
@@ -89,6 +116,7 @@ class ToolService:
                     self._delete(sid)
                 except RemoteError:
                     pass
+            self._publish_control()
             return {'status': 'error' if self.cleanup_failures else 'ok',
                     'cleanup_failures': self.cleanup_failures}
 
@@ -110,6 +138,8 @@ class ToolService:
             if method == 'GET' and path == '/v1/info':
                 return 200, {**self.info.model_dump(), 'cleanup_failures': self.cleanup_failures}
             if method == 'POST' and path == '/v1/sessions':
+                if self._maintenance() is not None:
+                    raise RemoteError('service_maintenance', 503)
                 request = SessionRequest.model_validate(payload)
                 if (request.data_version != self.info.data.version
                         or request.registration_sha256 != self.info.data.registration_sha256):
@@ -133,6 +163,7 @@ class ToolService:
                         backend.close()
                     shutil.rmtree(directory)
                     raise
+                self._publish_control()
                 return 201, {'session_id': request.session_id, 'status': 'created'}
             match = re.fullmatch(r'/v1/sessions/([a-f0-9]{32})(?:/(evidence|calls))?', path)
             if not match:
@@ -140,6 +171,7 @@ class ToolService:
             sid, action = match.groups()
             if method == 'DELETE' and action is None:
                 self._delete(sid)  # idempotent cleanup, including lost create replies
+                self._publish_control()
                 return 200, {'session_id': sid, 'status': 'deleted'}
             value = self._session(sid)
             if method == 'POST' and action == 'evidence':

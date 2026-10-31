@@ -26,6 +26,7 @@ class ServeConfig(Strict):
     port: int = Field(default=8080, ge=0, le=65535)
     ttl_seconds: float = Field(default=600.0, gt=0)
     max_sessions: int = Field(default=128, gt=0)
+    control_directory: str | None = None
 
 
 class SafeParser(argparse.ArgumentParser):
@@ -71,7 +72,8 @@ def main(argv=None):
                 from .service import ToolService, ToolsHTTPServer
                 service = ToolService(data, code_version=config.code_version, environment_id=config.environment_id,
                     token_env=config.token_env, work_directory=config.work_directory,
-                    ttl_seconds=config.ttl_seconds, max_sessions=config.max_sessions)
+                    ttl_seconds=config.ttl_seconds, max_sessions=config.max_sessions,
+                    control_directory=config.control_directory)
                 try:
                     server = ToolsHTTPServer((config.host, config.port), service)
                 except BaseException:

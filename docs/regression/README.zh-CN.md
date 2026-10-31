@@ -4,7 +4,7 @@
 
 架构与执行状态更新：2026-10-31。阶段1–4已实现；阶段5已交付标准run→eval、有界病例并发与共享请求限速、统一inference配置、Decision v3与报告。最新离线验证644 passed、1 skipped。DGX三个固定sample各100例均完成执行和标准评分：CDM84/100且验收通过；CXR综合0.2983但50例缺引用/摘要；PathVQA binary21/49、open F1 0.016993，38例无JSON、8例截断。因此整套真实验收未通过，不能宣布Step 5全部完成。
 
-SAGE独立评测已终止并审计：CDM100例、69/100；CXR仅尝试51例，PathVQA仅尝试43例，其余因预算未执行。后续常规回归目标是DGX Qwen；MedAI/Discovery CDM100新对比待执行/待报告。详细结果和比较限制见[当前对齐进度](model-alignment-progress.zh-CN.md)，后续边界见[同一PR七阶段计划](implementation-plan.zh-CN.md)。阶段6回归CI与阶段7验收驱动CD尚未交付，本次不自动部署或切换共享环境。
+SAGE独立评测已终止并审计：CDM100例、69/100；CXR仅尝试51例，PathVQA仅尝试43例，其余因预算未执行。后续常规回归目标是DGX Qwen；MedAI已停止；Discovery并发2、零间隔pilot遇HTTP429，未进入100例正式运行。详细结果和比较限制见[当前对齐进度](model-alignment-progress.zh-CN.md)，后续边界见[同一PR七阶段计划](implementation-plan.zh-CN.md)。阶段6[回归CI](ci.zh-CN.md)与阶段7[验收驱动CD](shared-promotion.zh-CN.md)代码已实现，正在完成实际配置和安装验证；mini runner已按leahai账户注册，尚未启动。自动触发须待workflow进入main，当前失败基线不会触发共享环境提升。
 
 CDM使用经授权冻结到NAS的重建cohort，并在Spark端口18082的真实CDM工具服务完成会话调用；原历史open100身份仍未逐例确认。CXR/PathVQA当前任务不需要远端工具，图像来自NAS observation，不能称为已覆盖其远端工具。sample与full各自锁定，full尚未完成真实全集推理与评分。
 

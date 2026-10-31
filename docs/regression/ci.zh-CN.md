@@ -1,0 +1,37 @@
+# 阶段6：Private仓库的DGX回归CI
+
+实现位于 `.github/workflows/regression.yml` 与 `ama.regression.ci`。本阶段使用GitHub Private仓库、Free计划、mini现有leahai账户、独立运行目录和Docker，不要求付费分支保护，也不使用VM或新增macOS账户。宿主账户并未隔离，运行目录和Docker边界不能表述为独立OS账户隔离。代码交付不表示runner实机触发已通过；账户、Docker权限、NAS挂载、SSH和真实事件链仍需运维验证。阶段5已有CXR/PathVQA输出失败不会被CI改成通过。
+
+## 可信协调与触发
+
+现有无密钥CI保留。它接收内部PR打开/更新/重开和main push；新workflow通过默认分支的 `workflow_run: completed` 收到这些事件，不要求前置CI成功才运行回归。协调器只checkout并运行可信main源码，另一个独立checkout提供被测head的git blobs；PR代码只进入Docker构建和推理/评分容器，不在宿主执行其pip安装或脚本，也不挂载宿主socket/home/发布凭据。
+
+入口和Python事件校验双重拒绝公开仓库、外部fork、其他事件类型；PR使用head SHA并记录base SHA，不用merge SHA。main使用触发CI记录中的实际提交。manual只允许main上的workflow_dispatch，可选sample/full和单任务/全部启用任务；manual结果不能用于自动CD提升。
+
+全仓库共用串行concurrency组，`queue: max`、`cancel-in-progress: false`。GitHub最多保留100个等待项，超过容量的取消属于未完成，不是通过；见[GitHub排队文档](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)。原无密钥CI自身取消时，completed事件仍交由回归协调器处理；runner离线、平台未触发或手动取消必须显示缺失/取消记录，不能补成绿灯。工作流首度使用前必须已存在于默认分支。
+
+## 稳定运维路径与配置
+
+复用现有账户 `leahai`，runner标签 `self-hosted, macOS, ARM64, ama-mini`。固定配置 `/usr/local/etc/ama/ci.json`，Python环境 `/Users/leahai/ama-ci-runtime/venv`，每次运行目录 `/Users/leahai/ama-ci-runtime/runs/<run_id>-<run_attempt>`。不挂载整个用户home，不使用临时venv或 `/private/tmp` 配置。运维JSON及其父目录由root管理，当前用户不可直接改写；安装这些文件仍需本机sudo。
+
+[运维配置模板](../../deploy/examples/ci-operator.json)中的图像和评分路径是必须替换的占位符，不能直接当作就绪配置。配置分别白名单允许输入目录、仅图像资源目录、评分/工具资源目录。正式infer只挂输入与图像，score容器才挂参考答案并禁网；既有容器入口不挂整个NAS。密钥仅来自runner服务环境变量；Spark候选token由远端工具账户的私有token文件读取，SSH参数和日志不含token值。
+
+原site配置决定启用集合，默认CDM interactive、CXR findings、PathVQA各100例。操作员execution配置显式选择 `dgx-qwen36`、`qwen3.6`、`http://10.214.105.106:8000/v1`、`qwen_chat_template`。样本任务统一thinking=true、temperature=0、max_tokens=8192、并发4、请求超时300秒；CDM每turn最多24调用，CXR/PathVQA最多1调用。任务预算CDM60分钟、CXR45分钟、PathVQA60分钟，suite180分钟；workflow240分钟留出构建和清理时间。
+
+full仅手动选择，使用独立scope、锁、操作员明确的预算和既有测量前提，不回退sample。操作员指定full suite预算，workflow最多72小时留出构建/清理裕量；数据未准备、测量不满足或预算不足均明确失败。当前尚未完成真实full全集验收。
+
+## 镜像与工具版本
+
+每个被测SHA都通过既有 `export_context → build_images` 从提交allowlist构建arm64镜像，并记录release/image/context身份。实际执行使用该提交导出的只读源码，前后核验哈希，不拿旧镜像加可变checkout声称构建了新SHA。
+
+工具与harness目前共享同一Python wheel/CLI，故保守地比较整个 `src/ama/`、pyproject、deploy和dockerignore与操作员显式pin的工具code SHA；不声称精细识别了只影响工具的源码。纯文档/测试变化可以复用pin。变化时复用既有NAS发布、远端 `import_release/deploy` 入口建立独立候选；没有变化则仅执行pinned候选status/readiness校验。缺pin、旧commit不可读取、版本不匹配、端口冲突或服务未就绪均阻塞，不静默降级。harness与tools允许独立release身份；旧execution未配置独立tools字段时保持原行为。
+
+候选端口从操作员限定范围按run identity选择，冲突失败，不覆盖共享服务。PR或失败run清理本次新建候选；成功main全启用sample保留候选供独立CD消费者核验。复用的pinned候选从不由该run清理。不会重建或切换模型服务。
+
+## 脱敏报告和CD边界
+
+详细病例、工具记录、原始stderr留mini私有目录。GitHub只上传重建后的白名单聚合report.json、JUnit与摘要，不上传原始regression目录或日志。每次运行清理30天前已完成run；保留候选的run也删除过期详细病例日志，只保留部署身份供运维处理。长期没有新任务时应由运维定时调用同一保留策略。
+
+只有push-main、sample、完整启用集合且全部通过，才生成独立 `ama-main-acceptance` artifact，含 `acceptance.json` 和脱敏 `report.json`。receipt绑定collector run/attempt、源CI run/attempt、head/base、site字节摘要、report字节摘要、source摘要及candidate规范化摘要。它是验收提案，不是凭本地JSON自述就能放行的签名。
+
+阶段7的独立operator使用自己的GitHub权限，验证collector来自可信默认分支workflow、源CI确为当前main的push、两次run状态与SHA、artifact归属/字节摘要、完整启用集合、工具/协议/数据身份。只有全部一致才能提升；manual、PR、过期main、缺记录、失败和取消不能提升。CI没有共享环境CD凭据，也不直接调用promotion。

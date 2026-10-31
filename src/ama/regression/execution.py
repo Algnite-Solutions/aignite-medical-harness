@@ -56,6 +56,8 @@ class ExecutionConfig(Strict):
     model_capabilities: ModelCapabilities | None = None
     release_manifest: str
     release_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+    tools_release_manifest: str | None = None
+    tools_release_sha256: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$')
     platform: str = Field(pattern=r'^linux/(arm64|amd64)$')
     source_directory: str
     concurrency: int = Field(default=1, ge=1, le=128)
@@ -455,6 +457,16 @@ def write_reports(output, report):
     (output / 'summary.md').write_text('\n'.join(lines) + '\n')
 
 
+def resolve_tools_release(config, runtime_base, harness_release):
+    """Optional independent tool pin; legacy configurations keep one release."""
+    if bool(config.tools_release_manifest) != bool(config.tools_release_sha256):
+        raise RegressionError('tools_release_pin_incomplete')
+    if config.tools_release_manifest:
+        return read_release(local_path(config.tools_release_manifest, runtime_base),
+            config.tools_release_sha256, verify_archives=True, platform=config.platform)
+    return harness_release
+
+
 def execute_suite(site_file, execution_file, output, *, suite='sample', concurrency=None, baseline=None):
     from .inputs import InputLock
     site_file, execution_file, output = Path(site_file).absolute(), Path(execution_file).absolute(), Path(output).absolute()
@@ -600,12 +612,14 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                     client_path = local_path(config.remote_tools, runtime_base)
                     client_config = ClientConfig.model_validate(read_json(client_path))
                     candidate = read_json(local_path(config.candidate_manifest, runtime_base))
-                    expected_tools = next(i.image_id for i in release.images if i.role == 'tools' and i.platform == config.platform)
-                    if (candidate.get('status') != 'ready' or candidate.get('release_sha256') != config.release_sha256
+                    tools_release_sha256 = config.tools_release_sha256 or config.release_sha256
+                    tools_release = resolve_tools_release(config, runtime_base, release)
+                    expected_tools = next(i.image_id for i in tools_release.images if i.role == 'tools' and i.platform == config.platform)
+                    if (candidate.get('status') != 'ready' or candidate.get('release_sha256') != tools_release_sha256
                             or candidate.get('images', {}).get('tools', {}).get('image_id') != expected_tools
                             or candidate.get('data') != client_config.data.model_dump()
                             or candidate.get('code_sha') != client_config.code_version
-                            or candidate.get('code_sha') != release.code_sha
+                            or candidate.get('code_sha') != tools_release.code_sha
                             or candidate.get('candidate') != client_config.environment_id
                             or candidate.get('tool_schema_sha256') != client_config.tool_schema_sha256
                             or client_config.data.input_lock_sha256 != scope.inputs.lock_sha256
@@ -629,12 +643,15 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                     'scoring_lock_sha256': scope.evaluation.lock_sha256, 'scorer': scope.scorer,
                     'source_sha256': source_id['sha256'], 'image_id': image.image_id,
                     'release_sha256': config.release_sha256, 'model_config_sha256': model_identity,
-                    'candidate_manifest_sha256': candidate_id, 'max_calls': budget.max_calls_per_turn,
+                    'candidate_manifest_sha256': candidate_id,
+                    'max_calls': budget.max_calls_per_turn,
                     'request_timeout_seconds': budget.request_timeout_seconds, 'concurrency': concurrency,
                     'acceptance_policy_sha256': ACCEPTANCE_POLICY_SHA256,
                     'model_inventory_policy': config.model_inventory_policy,
                     'model_inventory_capability_evidence_sha256': config.model_inventory_capability_evidence_sha256,
                     'recovery_policy': config.recovery.model_dump() if config.recovery else None}
+                if remote and config.tools_release_sha256:
+                    identity['tools_release_sha256'] = config.tools_release_sha256
                 if site.schema_name == 'ama-regression-site-v2':
                     identity['regression_config_version'] = site.schema_name
                     from ..decisions import CURRENT_OUTPUT_CONTRACT_VERSION

@@ -1,4 +1,4 @@
-"""Small, explicit candidate deployment entry point; never promotes shared services.
+"""Explicit candidate deployment and acceptance-gated shared tools promotion.
 
 Build/publish on mini; import/deploy on the tools host. Docker output and private
 manifests stay on their host; CLI prints only identities and aggregate state.
@@ -44,6 +44,7 @@ class CandidateConfig(Strict):
     pids_limit: int = Field(default=128, ge=32, le=4096)
     ready_timeout_seconds: float = Field(default=90.0, gt=0, le=600)
     stop_grace_seconds: int = Field(default=35, ge=5, le=300)
+    control_directory: str | None = None
 
     @model_validator(mode='after')
     def addresses(self):
@@ -52,6 +53,8 @@ class CandidateConfig(Strict):
             raise ValueError('session_memory_must_fit')
         if not Path(self.data_directory).is_absolute() or not Path(self.release_manifest).is_absolute():
             raise ValueError('absolute_data_path_required')
+        if self.control_directory and not Path(self.control_directory).is_absolute():
+            raise ValueError('absolute_control_path_required')
         return self
 
 
@@ -76,7 +79,8 @@ def plan(config: CandidateConfig, state: Path):
     server = ServeConfig.model_validate({'schema': 'ama-tools-server-v1', 'data_directory': '/data',
         'registration_sha256': config.registration_sha256, 'code_version': config.code_sha,
         'environment_id': config.candidate, 'token_env': 'AMA_TOOLS_TOKEN', 'work_directory': '/work/sessions',
-        'host': '0.0.0.0', 'port': 8080, 'ttl_seconds': config.ttl_seconds, 'max_sessions': config.max_sessions})
+        'host': '0.0.0.0', 'port': 8080, 'ttl_seconds': config.ttl_seconds, 'max_sessions': config.max_sessions,
+        'control_directory': '/control' if config.control_directory else None})
     client = ClientConfig.model_validate({'schema': 'ama-tools-client-v1', 'base_url': 'http://127.0.0.1:8080',
         'token_env': 'AMA_TOOLS_TOKEN', 'code_version': config.code_sha, 'environment_id': config.candidate,
         'data': data.identity().model_dump(), 'tool_schema_sha256': data.registration.tool_schema_sha256,
@@ -99,11 +103,18 @@ def plan(config: CandidateConfig, state: Path):
                         'interval': '10s', 'timeout': '8s', 'retries': 3, 'start_period': '5s'},
         'logging': {'driver': 'json-file', 'options': {'max-size': '10m', 'max-file': '3'}},
         'labels': {'org.ama.candidate': config.candidate, 'org.ama.code.sha': config.code_sha}}
+    if config.control_directory:
+        control = Path(config.control_directory)
+        no_symlinks(control)
+        if not control.is_dir():
+            raise RemoteError('control_directory_missing')
+        service['volumes'].append({**_bind(control, '/control'), 'read_only': False})
     return {'name': 'ama-' + config.candidate, 'services': {'tools': service}}, server, client
 
 
 def _fingerprint(config):
-    return _sha(_json(config.model_dump(by_alias=True)))
+    # New optional control capability must not invalidate old candidate ownership.
+    return _sha(_json(config.model_dump(by_alias=True, exclude_none=True)))
 
 
 def _compose(state, *arguments, env=None, timeout=120):
@@ -192,7 +203,7 @@ def deploy(config, state):
         'release_sha256': config.release_sha256, 'identity_kind': release.identity_kind,
         'tool_schema_sha256': client.tool_schema_sha256, 'data': client.data.model_dump(),
         'created_at': datetime.now(timezone.utc).isoformat(), 'shared_promotion': 'not_requested'}
-    generated = {'compose.json': compose, 'server.json': server.model_dump(by_alias=True),
+    generated = {'compose.json': compose, 'server.json': server.model_dump(by_alias=True, exclude_none=True),
                  'readiness.json': client.model_dump(by_alias=True)}
     manifest['files'] = {name: _sha(_json(value)) for name, value in generated.items()}
     _write(state / 'manifest.json', manifest)
@@ -271,6 +282,17 @@ def main(argv=None):
         command = sub.add_parser(name)
         command.add_argument('--config', type=Path, required=True)
         command.add_argument('--state-dir', type=Path, required=True)
+    for name in ('promote', 'rollback', 'reconcile'):
+        command = sub.add_parser(name, help='acceptance-gated shared tools change')
+        command.add_argument('--config', type=Path, required=True)
+        command.add_argument('--state-dir', type=Path, required=True)
+        if name == 'reconcile':
+            command.add_argument('--once', action='store_true', required=True)
+        if name == 'promote':
+            command.add_argument('--receipt', type=Path, required=True)
+            command.add_argument('--report', type=Path, required=True)
+            command.add_argument('--candidate-config', type=Path, required=True)
+            command.add_argument('--candidate-state', type=Path, required=True)
     try:
         args = parser.parse_args(argv)
         if args.command == 'context':
@@ -281,6 +303,17 @@ def main(argv=None):
             result = publish_release(args.manifest, args.manifest_sha256, args.releases_dir, args.release_id)
         elif args.command == 'import':
             result = import_release(args.manifest, args.manifest_sha256, args.platform)
+        elif args.command in {'promote', 'rollback', 'reconcile'}:
+            from .promotion import load_operator_config, promote, rollback, reconcile
+            shared = load_operator_config(args.config)
+            if args.command == 'promote':
+                result = promote(shared, args.state_dir, receipt_path=args.receipt,
+                    report_path=args.report, candidate_config_path=args.candidate_config,
+                    candidate_state=args.candidate_state)
+            elif args.command == 'rollback':
+                result = rollback(shared, args.state_dir)
+            else:
+                result = reconcile(shared, args.state_dir)
         else:
             config = CandidateConfig.model_validate(json.loads(args.config.read_text()))
             state = args.state_dir
@@ -301,7 +334,10 @@ def main(argv=None):
         return 130
     except (ValueError, OSError, KeyError, TypeError) as exc:
         category = exc.category if isinstance(exc, RemoteError) else 'deployment_configuration_invalid'
-        print(json.dumps({'stage': 'candidate_deployment', 'status': 'blocked', 'acceptance': 'not_run',
+        shared = 'args' in locals() and args.command in {'promote', 'rollback', 'reconcile'}
+        print(json.dumps({'stage': 'shared_promotion' if shared else 'candidate_deployment',
+                          'status': 'failed' if shared and category in {
+                              'shared_change_failed', 'shared_rollback_failed', 'candidate_not_ready'} else 'blocked', 'acceptance': 'not_run',
                           'category': category}))
         return 2
 
