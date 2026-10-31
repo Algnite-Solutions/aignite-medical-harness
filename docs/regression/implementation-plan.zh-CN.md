@@ -8,7 +8,7 @@
 | 2：注册、配置、数据预检 | `ama regression list/check`；注册与启用分离；统一NAS `sample/full`，分别锁定输入/评分身份；site-v2共享inference与任务覆盖 | 已交付。三个sample已准备；CDM使用经授权重建的固定cohort，不能称为原open100逐例复现；full缺失不得回退sample |
 | 3：远端工具与初始化 | 版本化info/sessions/evidence/calls/delete协议、Python客户端、显式CDM SQLite初始化、病例会话隔离及清理 | 已交付。真实CDM工具服务在Spark候选端口18082完成模型调用验收；CXR/PathVQA当前固定协议无需远端工具，图像从NAS释放 |
 | 4：双镜像与手动候选部署 | `ama-harness` / `ama-tools`，arm64/amd64；镜像不含数据、权重和密钥；NAS镜像包/清单SHA及image ID；Compose、隔离候选和挂载验证 | 已交付。历史[部署审计](container-deployment-audit.zh-CN.md)保留不变；没有切换共享环境或重建模型服务 |
-| 5：回归、报告、真实手动验收 | 标准`ama run → ama eval`；有界病例并发及共享请求启动限速；固定sample/full、版本指纹、Decision v3 stage绑定、JSON/JUnit/摘要、失败和取消持久化 | 实现已交付，阶段5收尾离线644 passed、1 skipped；CI/CD新增后的全套739 passed、1 skipped。DGX三个sample各100例均尝试并评分；CDM通过，CXR/PathVQA输出验收失败。SAGE已终态但两个任务受预算限制。full尚未完成真实全集运行，因此整体门槛未关闭 |
+| 5：回归、报告、真实手动验收 | 标准`ama run → ama eval`；有界病例并发及共享请求启动限速；固定sample/full、版本指纹、Decision v3 stage绑定、JSON/JUnit/摘要、失败和取消持久化 | 实现已交付，阶段5收尾离线644 passed、1 skipped；CI/CD新增后的全套742 passed、1 skipped。DGX三个sample各100例均尝试并评分；CDM通过，CXR/PathVQA输出验收失败。SAGE已终态但两个任务受预算限制。full尚未完成真实全集运行，因此整体门槛未关闭 |
 | 6：内部回归CI | 内部PR head、main实际提交与手动任务；默认DGX Qwen运行显式启用sample；手动选任务/sample/full；现有leahai账户下独立runner目录、容器执行、串行排队、脱敏结果与30天内网日志 | 已实现[可信main协调器](ci.zh-CN.md)，mini runner已注册但未启动。待实际配置安装，以及runner网络/NAS、SHA关联、预算、取消、故障变红和报告回传验证。workflow须先进入main才可验证真实自动触发。外部fork不运行内网任务；不使用pull_request_target执行PR代码；缺失或失败不得绿灯 |
 | 7：验收驱动共享环境CD | 独立消费main对应候选验收结果，将精确匹配的工具镜像/协议/数据版本提升到共享环境，保留回退 | 尚未交付。仅实际main提交通过的完整验收可以提升；PR head通过不能直接提升；部署与切换须有独立动作和证据；本次收尾不自动部署 |
 
@@ -63,7 +63,7 @@ site-v2初始共享配置为thinking=true、temperature=0、max_tokens=8192，�
 
 ## 本次运维收尾记录
 
-- 全套离线测试739 passed、1 skipped；真实独立合成tools容器的HTTP维护拒绝、已有会话调用、排空及SIGTERM清理均通过，自建容器已删除。
+- 全套离线测试742 passed、1 skipped；真实独立合成tools容器的HTTP维护拒绝、已有会话调用、排空及SIGTERM清理均通过，自建容器已删除。
 - CDM小型派生数据已统一到`processed/ama-evaluation/mimic-cdm/sample/{inputs,evaluation,tools,provenance}`。旧`processed/ama-regression-cohorts`已删除；39个历史路径映射可追溯，13个等字节副本在独立核验后删除，输入/评分锁和原预测不变。没有复制原始数据或图像。
 - 标准评分重放：DGX CDM84/100、SAGE CDM69/100，完整scored对象逐项一致，没有新增推理。Spark新稳定候选使用相同镜像、release与数据身份，预检和清理通过。
 - mini现有leahai账户的runner已注册，专用SSH连接已验证。私有配置与安装脚本已准备；配置安装需本机管理员认证。mini的NAS NFS读取仍超时，未宣称runner执行就绪。

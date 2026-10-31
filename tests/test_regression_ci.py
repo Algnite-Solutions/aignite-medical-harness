@@ -100,6 +100,16 @@ def test_missing_report_and_cancellation_are_red(tmp_path):
         assert 'failures="1"' in (tmp_path/'junit.xml').read_text()
 
 
+@pytest.mark.parametrize('category', ['source_ci_not_passed', 'cancelled', 'candidate_cleanup_failed'])
+def test_junit_preserves_coordinator_failure_after_benchmarks_pass(tmp_path, category):
+    import xml.etree.ElementTree as ET
+    ci.publish_public(tmp_path, {'status': 'incomplete', 'acceptance': 'not_passed', 'category': category,
+        'benchmarks': [{'benchmark': 'pathvqa', 'status': 'passed', 'category': 'accepted'}]})
+    suite = ET.parse(tmp_path / 'junit.xml').getroot()
+    assert suite.get('tests') == '2' and suite.get('failures') == '1'
+    assert suite.find("testcase[@name='coordinator']/failure").get('message') == category
+
+
 def test_tool_change_diff_uses_pinned_commit_and_allowlisted_paths(monkeypatch):
     seen = []
     monkeypatch.setattr(ci.subprocess, 'run', lambda command, **kw: seen.append(command) or SimpleNamespace(stdout='src/ama/tools.py\n'))

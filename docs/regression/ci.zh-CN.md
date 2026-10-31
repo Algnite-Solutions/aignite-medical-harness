@@ -53,4 +53,4 @@ sudo /Users/leahai/ama-ci-runtime/venv/bin/python scripts/install_mini_ci_config
   --staging /Users/leahai/aignite_medical_harness/local_data/ci-cd-stage6-20261031
 ```
 
-只安装配置和服务定义，不创建账户、不启动listener；需先恢复NAS访问。全套离线739 passed、1 skipped，最新实机与剩余门槛见[验收记录](ci-cd-implementation-audit.json)。
+只安装配置和服务定义，不创建账户、不启动listener；需先恢复NAS访问。全套离线742 passed、1 skipped，最新实机与剩余门槛见[验收记录](ci-cd-implementation-audit.json)。

@@ -268,6 +268,9 @@ def publish_public(public, report):
     if not rows:
         suite.set('tests', '1'); suite.set('failures', '1')
         ET.SubElement(ET.SubElement(suite, 'testcase', name='preflight'), 'failure', message='ci_precondition_failed')
+    elif (report['status'] != 'passed' or report['acceptance'] != 'passed') and suite.get('failures') == '0':
+        suite.set('tests', str(len(rows) + 1)); suite.set('failures', '1')
+        ET.SubElement(ET.SubElement(suite, 'testcase', name='coordinator'), 'failure', message=report['category'])
     ET.ElementTree(suite).write(public/'junit.xml', encoding='utf-8', xml_declaration=True)
     (public/'summary.md').write_text('AMA regression: ' + report['status'] + ' (' + report['category'] + ')\n\n' +
         '\n'.join('- ' + r['benchmark'] + ': ' + r['status'] + ' (' + r['category'] + ')' for r in rows) + '\n')

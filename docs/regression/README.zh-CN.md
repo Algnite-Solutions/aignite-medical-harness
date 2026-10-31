@@ -2,7 +2,7 @@
 
 2026-10-31 新配置与协议：[统一 inference 配置与运行时 stage 归属](inference-and-stage-binding.zh-CN.md)。site-v2 默认全部启用任务 thinking / 8192，Decision v3 由 runtime 绑定 turn_id；历史实验解释保持原样。
 
-架构与执行状态更新：2026-10-31。阶段1–4已实现；阶段5已交付标准run→eval、有界病例并发与共享请求限速、统一inference配置、Decision v3与报告。CI/CD新增后的全套离线验证739 passed、1 skipped，真实合成容器维护/排空/退出验证通过；详见[实现验收记录](ci-cd-implementation-audit.json)。DGX三个固定sample各100例均完成执行和标准评分：CDM84/100且验收通过；CXR综合0.2983但50例缺引用/摘要；PathVQA binary21/49、open F1 0.016993，38例无JSON、8例截断。因此整套真实验收未通过，不能宣布Step 5全部完成。
+架构与执行状态更新：2026-10-31。阶段1–4已实现；阶段5已交付标准run→eval、有界病例并发与共享请求限速、统一inference配置、Decision v3与报告。CI/CD新增后的全套离线验证742 passed、1 skipped，真实合成容器维护/排空/退出验证通过；详见[实现验收记录](ci-cd-implementation-audit.json)。DGX三个固定sample各100例均完成执行和标准评分：CDM84/100且验收通过；CXR综合0.2983但50例缺引用/摘要；PathVQA binary21/49、open F1 0.016993，38例无JSON、8例截断。因此整套真实验收未通过，不能宣布Step 5全部完成。
 
 SAGE独立评测已终止并审计：CDM100例、69/100；CXR仅尝试51例，PathVQA仅尝试43例，其余因预算未执行。后续常规回归目标是DGX Qwen；MedAI已停止；Discovery并发2、零间隔pilot遇HTTP429，未进入100例正式运行。详细结果和比较限制见[当前对齐进度](model-alignment-progress.zh-CN.md)，后续边界见[同一PR七阶段计划](implementation-plan.zh-CN.md)。阶段6[回归CI](ci.zh-CN.md)与阶段7[验收驱动CD](shared-promotion.zh-CN.md)代码已实现，正在完成实际配置和安装验证；mini runner已按leahai账户注册，尚未启动。自动触发须待workflow进入main，当前失败基线不会触发共享环境提升。
 

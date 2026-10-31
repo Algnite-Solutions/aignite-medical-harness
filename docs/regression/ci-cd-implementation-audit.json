@@ -1,9 +1,8 @@
 {
   "schema": "ama-ci-cd-implementation-audit-v1",
   "date": "2026-10-31",
-  "implementation_commit": "be7c6de206faa069bf8c928d89a157e9785838ab",
   "offline_tests": {
-    "passed": 739,
+    "passed": 742,
     "skipped": 1
   },
   "synthetic_container": {
@@ -62,5 +61,13 @@
     "Promotion failure and exact rollback are covered offline, not by a real shared-environment switch.",
     "Existing DGX CXR and PathVQA baseline remains failed; it cannot authorize CD.",
     "No full-suite clinical evaluation was performed in this CI/CD implementation step."
-  ]
+  ],
+  "initial_implementation_commit": "be7c6de206faa069bf8c928d89a157e9785838ab",
+  "spark_ci_operator": {
+    "installed_commit": "be7c6de206faa069bf8c928d89a157e9785838ab",
+    "wheel_sha256": "e94b99e690b3dafc0205beddbed7d28afba96fbfe72036f69298420b102158e1",
+    "current_candidate_config_compatibility": "passed",
+    "candidate_status": "ready",
+    "service_restarted": false
+  }
 }
