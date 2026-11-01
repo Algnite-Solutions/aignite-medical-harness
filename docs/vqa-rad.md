@@ -1,4 +1,4 @@
-# VQA-RAD: AMA import and fixed test100 comparison
+# VQA-RAD: AMA import and fixed-subset comparisons
 
 ## 数据位置 / Prepared data
 
@@ -10,10 +10,14 @@
 |---|---:|---:|---|
 | Full / 全量 | 2,244 | 314 | train 1,793; test 451 |
 | Fixed test100 / 固定子集 | 100 | 84 | test only; 55 yes/no, 45 open |
+| Fixed test200 / 补充实验子集 | 200 | 135 | test only; 109 yes/no, 91 open |
 
 NAS 上分别以包含 `dataset.json` 的目录作为 AMA 数据集路径；若子集有外层归档目录，
 应指向其中的 `dataset/`。两包均含图像、问题、evaluator-only 答案、评分配置、双语数据卡、
 来源记录和校验清单。无需重新下载或导入即可运行。不要将真实数据、逐例记录或密钥提交 Git。
+
+新增 test200 包已在本地准备好：`data/processed/vqa-rad-test200-seed42-v1/dataset/`；
+尚未上传 NAS。原全量和 test100 包保留。
 
 ## Source and migrated semantics
 
@@ -170,6 +174,38 @@ The same command with `--max-new-cases 1` runs a reusable pilot. Saved output ca
 be evaluated without API calls using `--compare-only` instead of execution options.
 Comparison checks frozen selection, config/code hashes, actual initial messages,
 image hashes, terminal coverage and all-case denominators before writing results.
+
+## Actual test200 results / 200 条补充实验
+
+Executed 2026-11-01 using the same three configurations above. Selection:
+`sorted(random.Random(42).sample(range(451), 200))`, from the same pinned source
+and test ordering. These are 200 QA records, not 200 patients; 135 distinct images,
+109 yes/no and 91 open questions. Source positions and checksums are saved with
+the standalone package. This is our subset, not an official AutoMedBench cohort.
+
+The selection includes all previous 100 records. All 200 were run afresh per model;
+old outputs were not mixed into this experiment, and the test100 results are retained.
+
+| Model | Valid answers | Heuristic | EM | Token F1 | Yes/no | Strict AMA | Reported tokens |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| GLM | 187/200 | 0.5748 | 0.540 | 0.6096 | 86/109 | 91% | 322,226 |
+| Qwen | 199/200 | 0.6152 | 0.570 | 0.6603 | 91/109 | 100% | 477,341 |
+| DeepSeek | 200/200 | 0.5641 | 0.525 | 0.6033 | 86/109 | 100% | 339,047 |
+
+GLM returned 13 invalid decisions; Qwen abstained once. These score zero, with
+all 200 records retained in the denominator. Transport retry events: 6/8/0;
+interrupted batches resumed only unfinished requests. Each episode has exactly
+one saved returned output, including invalid outputs. Pilot outputs were reused.
+
+Offline comparison checked identical inputs, cohort coverage and code hashes;
+recomputation reproduced the comparison byte-for-byte. The package was exported
+separately, and the nine benchmark/export tests passed. Results describe this
+subset and these API configurations; they do not establish a significant model
+ranking or explain differences from the earlier run.
+
+- Standalone package aggregate SHA256: `938ae06b08e38f3fa7330a0afb830c8727094499b856671c3025d7dbe7b72c7c`.
+- Comparison SHA256: `a0a50d4c4871217502225ba2d96a766e506adcaf71c11ea2e5747231052d8506`.
+- Local records: `data/experiments/vqa-rad-pr12-test200-seed42-v1/` (ignored by Git).
 
 ## Verification evidence
 
