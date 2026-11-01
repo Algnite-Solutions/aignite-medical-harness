@@ -57,8 +57,11 @@ def answer_metrics(prediction: str, reference: str) -> dict[str, float]:
             "accuracy_heuristic": em if gold in {"yes", "no"} else (em + f1) / 2}
 
 
-def score_vqa_rad(dataset: Dataset, decisions: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
-    """Missing, failed, empty and malformed answers remain in the denominator."""
+def score_vqa_rad(dataset: Dataset, decisions: dict[str, list[dict[str, Any]]], *, histories=None) -> dict[str, Any]:
+    """Score final answers only; histories is accepted for the shared scorer interface.
+
+    Missing, failed, empty and malformed answers remain in the denominator.
+    """
     from ..scorer import _rate, expected_rows
 
     if set(decisions) - {ep.id for ep in dataset.episodes}:

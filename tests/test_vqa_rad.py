@@ -165,6 +165,10 @@ def test_scorer_denominators_and_malformed_decisions(tmp_path):
         # "positive" has staged type=open, but belongs to normalized yes/no metrics.
     }
     result = score_vqa_rad(ds, decisions)
+    # Shared evaluator passes histories; VQA scores depend only on final answers.
+    assert REGISTRY[SCORER](ds, decisions, histories=None) == result
+    histories = {ids[2]: [{"role": "assistant", "content": "yes"}]}
+    assert REGISTRY[SCORER](ds, decisions, histories=histories) == result
     assert result["aggregate"]["accuracy_heuristic"] == {"num": 2.0, "den": 4, "value": 0.5}
     assert result["aggregate"]["yes_no_accuracy"]["den"] == 3
     assert result["by_question_type"]["open"]["exact_match"]["den"] == 2
