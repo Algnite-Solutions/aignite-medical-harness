@@ -6,6 +6,12 @@ vectors), searches similar training images in Qdrant, and returns their paired
 original reports or source labels/Q&A according to the selected dataset. Reports are stored text, not text embeddings. AMA needs only
 the HTTP client; it does not install the encoder or connect to Qdrant.
 
+The optional [backend batch/MRI examples](../examples/medheb_backend/README.md)
+document the separate encoding workflow and its current limits. Offline encoding
+batches are not HTTP query batches. The MRI prototype's `/search/mri` endpoint
+is not registered by this AMA tool; a `modality="mri"` filter on `/search/image`
+does not make it accept 3D NIfTI volumes.
+
 ## Connection and credentials
 
 Configure these environment variables:

@@ -27,7 +27,7 @@ ama eval runs/<run-directory>
 ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36
 ```
 
-GitHub Actions runs the deterministic tests and an installed-CLI check on Python 3.11 for PRs to `main`
+GitHub Actions runs the deterministic tests and an installed-CLI check on Python 3.11 for PRs to `main` or `image-search`
 and updates to `main`. CI requires no model API keys.
 
 Models are aliases in `ama.json`; fake models exist only in tests. A configured alias is not a guarantee
@@ -45,7 +45,8 @@ Chat answers may be natural language; **chat records cannot be scored**.
 
 Both commands automatically check visible data and read the dataset's `instructions.txt`.
 Use `--instruction-file path` to replace it. `--max-calls 8` limits API calls per input;
-`--timeout 60` sets the per-request timeout. There are no automatic retries or context trimming.
+`--timeout 60` sets the per-request timeout. By default there are no retries;
+context trimming is not performed.
 
 ## Optional tools
 
@@ -63,12 +64,20 @@ Tool errors go back to the model. API errors terminate the episode instead of pr
 
 ### Similar MIMIC-CXR image retrieval
 
-Use `--tools src/ama/image_search_tools.py` to enable `image_search(image_path, top_k=5)`.
-It sends a server-prepared JPEG relative path to the MedHEB retrieval API and returns
-paired training reports, provenance, cosine scores, and unique citeable evidence IDs.
-Configure `MEDHEB_SEARCH_URL` and `MEDHEB_SEARCH_KEY` (or `MEDHEB_SEARCH_KEY_FILE`);
-the tool does not upload local images or connect to Qdrant. See
-[connection, input-path and dummy-test instructions](docs/image-search-tools.md).
+Use `--tools src/ama/image_search_tools.py` for the episode-bound
+`image_search(image_id, top_k=5, dataset=None, modality=None)` tool. It resolves a
+currently visible image ID through an exact SHA256 lookup, then sends its prepared
+server path to the MedHEB API. Results include original reference reports/labels,
+provenance, cosine scores and citeable evidence IDs. No local image is uploaded.
+Configure `MEDHEB_SEARCH_URL`, `MEDHEB_QUERY_LOOKUP`, and `MEDHEB_SEARCH_KEY`
+(or `MEDHEB_SEARCH_KEY_FILE`). `--retrieval-config` fixes search arguments;
+`--retrieval-mode off|tool|prefetch` controls whether/how retrieval runs.
+See [connection, configuration and tests](docs/image-search-tools.md).
+
+The optional [backend encoding examples](examples/medheb_backend/README.md) cover
+configurable GPU batches and exploratory NIfTI-to-volume embeddings, independently
+of AMA's lightweight dependencies. HTTP multi-image batching and the experimental
+MRI endpoint are **not** connected to this AMA tool.
 
 ## Read in four steps
 
@@ -148,7 +157,9 @@ A hard process kill during an exchange may lose that exchange, but leaves the pr
 Final-answer extraction ignores marked `<think>...</think>` blocks, including JSON drafts inside them,
 while retaining the raw transcript and recording how many blocks were excluded. Such replies still
 fail strict JSON compliance; malformed thinking markers are rejected and citation IDs are not rewritten.
-Invalid decisions are kept, without correction dialogues. Failed/missing turns remain in evaluation.
+Invalid decisions are kept. By default no correction dialogue runs;
+`ama run --decision-retries 1` (maximum 2) enables bounded, recorded correction
+attempts within the same `--max-calls` budget. Failed/missing turns remain in evaluation.
 Output contract v2 requests `answer`, `citations`, and a concise `reasoning_summary` alongside
 `turn_id`. Recoverable JSON answers are normalized without extra model calls; raw replies and
 format/citation/summary diagnostics remain available. Evaluation reports task accuracy separately
