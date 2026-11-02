@@ -95,6 +95,7 @@ def execute_recovering(dataset_dir, model, *, policy, max_run_seconds, episode_i
     from .data import load_dataset, resolve_dataset_dir, validate_visible_files
     from .runner import execute, run_protocol
     from .remote_tools.client import ClientConfig, RemoteClient
+    from .tools import local_tool_identity
     if remote_tools is not None and not isinstance(remote_tools, RemoteClient):
         remote_tools = RemoteClient(ClientConfig.model_validate(json.loads(Path(remote_tools).read_text())))
     policy = policy if isinstance(policy, RecoveryPolicy) else RecoveryPolicy.model_validate(policy)
@@ -115,9 +116,10 @@ def execute_recovering(dataset_dir, model, *, policy, max_run_seconds, episode_i
         'input_files': data_identity, 'model': model.name,
         'model_config': model.config, 'max_calls': max_calls, 'timeout': model.timeout,
         'instruction': digest(Path(instruction_file)) if instruction_file else None,
-        'remote_tools': remote_identity, 'recovery': policy.model_dump(),
+        'remote_tools': remote_identity, 'local_tools': local_tool_identity(tools_path),
+        'recovery': policy.model_dump(),
         'source_files': {p: digest(Path(__file__).parent / p) for p in
-            ('runner.py', 'agent.py', 'model.py', 'recovery_run.py', 'data.py', 'decisions.py')}})
+            ('runner.py', 'agent.py', 'model.py', 'recovery_run.py', 'data.py', 'decisions.py', 'tools.py')}})
     recorder = Recorder(runs_root, dataset=dataset, episodes=episodes, mode='run', model=model,
                         max_calls=max_calls, tools_path=tools_path,
                         output_contract_version=output_contract_version, output_protocol=protocol)

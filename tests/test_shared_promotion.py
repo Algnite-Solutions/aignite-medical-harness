@@ -14,6 +14,7 @@ from ama import promotion as p
 from ama.regression.config import REGISTRY
 from ama.regression.inputs import canonical
 from ama.remote_tools.protocol import RemoteError
+from ama.remote_tools.probes import PROBE_POLICY_SHA256, coverage_summary
 from test_deployment import candidate, fake_docker
 
 
@@ -40,8 +41,9 @@ def accepted(candidate, tmp_path, monkeypatch):
         'github_repository': 'owner/repo', 'github_token_env': 'TEST_GITHUB_TOKEN',
         'drain_timeout_seconds': .01})
     identity = {'suite': 'sample', 'benchmark': 'mimic-cdm', 'source_sha256': 'b'*64,
-        'candidate_manifest_sha256': canonical(manifest), 'tools_release_sha256': config.release_sha256,
+        'candidate_manifest_sha256': d.candidate_identity_sha256(manifest), 'tools_release_sha256': config.release_sha256,
         'input_lock_sha256': manifest['data']['input_lock_sha256'], 'recovery_policy': None}
+    identity['tool_probe_policy_sha256'] = PROBE_POLICY_SHA256
     checks = dict.fromkeys(['cohort_complete', 'execution_completed', 'all_turns_processed',
         'tools_and_cleanup_ok', 'model_transport_ok', 'model_call_accounting', 'calls_within_limit',
         'scoring_completed', 'inference_exit_valid', 'no_explicit_stop'], True)
@@ -50,11 +52,12 @@ def accepted(candidate, tmp_path, monkeypatch):
         'benchmarks': [{'benchmark': 'mimic-cdm', 'status': 'passed', 'category': 'accepted',
             'checks': checks, 'contract_checks': dict.fromkeys(['all_decisions_present', 'citations_valid', 'summaries_present'], True),
             'inference_exit_code': 0, 'scoring_exit_code': 0, 'identity': identity, 'fingerprint': canonical(identity),
+            'tool_probe': coverage_summary(),
             'expected_episodes': 2, 'expected_turns': 2, 'observed_turns': 2, 'completed_turns': 2}]}
     receipt = {'schema': 'ama-main-acceptance-v1', 'event': 'push', 'ref': 'refs/heads/main',
         'head_sha': 'f'*40, 'source_sha256': 'b'*64, 'report_sha256': p._sha(encoded(report)),
         'site_config_sha256': p._sha(site.read_bytes()), 'enabled_benchmarks': ['mimic-cdm'],
-        'candidate_manifest_sha256': canonical(manifest), 'run_id': 10, 'run_attempt': 1,
+        'candidate_manifest_sha256': d.candidate_identity_sha256(manifest), 'run_id': 10, 'run_attempt': 1,
         'candidate_name': config.candidate,
         'trigger_run_id': 9, 'trigger_run_attempt': 1}
     return shared, config, candidate_state, manifest, report, receipt
@@ -82,7 +85,7 @@ def test_old_candidate_config_and_server_shape_remain_compatible(accepted):
 def test_candidate_metadata_cannot_replace_registered_identity(accepted, field):
     shared, candidate, state, manifest, report, receipt = deepcopy(accepted)
     manifest[field] = {} if field == 'data' else 'forged'
-    candidate_hash = canonical(manifest)
+    candidate_hash = d.candidate_identity_sha256(manifest)
     receipt['candidate_manifest_sha256'] = candidate_hash
     row = report['benchmarks'][0]
     row['identity']['candidate_manifest_sha256'] = candidate_hash
@@ -200,6 +203,46 @@ def test_first_promotion_and_same_identity_are_idempotent(accepted, tmp_path, mo
     (state / 'control/maintenance.json').write_bytes(encoded({'nonce': 'a'*32}))
     with pytest.raises(RemoteError, match='shared_maintenance_pending'):
         p.promote(shared, state, **paths)
+
+
+def test_accepted_candidate_survives_health_refresh_then_actual_promotion(accepted, tmp_path, monkeypatch):
+    _, candidate, candidate_state, manifest, *_ = accepted
+    before = (candidate_state / 'manifest.json').read_bytes()
+    refreshed = d.status(candidate, candidate_state)
+    assert 'health_checked_at' in refreshed
+    assert (candidate_state / 'manifest.json').read_bytes() == before
+    assert d.candidate_identity_sha256(refreshed) == d.candidate_identity_sha256(manifest)
+    shared, state, paths = promotion_inputs(accepted, tmp_path, monkeypatch)
+    assert p.promote(shared, state, **paths)['status'] == 'promoted'
+
+
+def test_failed_current_candidate_health_still_prevents_promotion(accepted, tmp_path, monkeypatch):
+    shared, state, paths = promotion_inputs(accepted, tmp_path, monkeypatch)
+    def unavailable(*args, **kwargs):
+        raise RemoteError('candidate_not_ready')
+    monkeypatch.setattr(d, '_ready', unavailable)
+    with pytest.raises(RemoteError, match='candidate_not_ready'):
+        p.promote(shared, state, **paths)
+    assert not (state / 'current.json').exists()
+    assert json.loads((accepted[2] / 'health.json').read_text())['status'] == 'not_ready'
+
+
+@pytest.mark.parametrize('field', ['code_sha', 'images', 'data', 'tool_schema_sha256', 'config_sha256', 'files'])
+def test_health_projection_does_not_hide_real_deployment_drift(accepted, field):
+    manifest = deepcopy(accepted[3])
+    manifest[field] = 'changed'
+    assert d.candidate_identity_sha256(manifest) != d.candidate_identity_sha256(accepted[3])
+    with pytest.raises(RemoteError):
+        validate((*accepted[:3], manifest, *accepted[4:]))
+
+
+@pytest.mark.parametrize('probe', [None, {}, {'status': 'passed'}])
+def test_legacy_or_partial_tool_probe_is_not_accepted(accepted, probe):
+    values = list(deepcopy(accepted))
+    values[4]['benchmarks'][0]['tool_probe'] = probe
+    values[5]['report_sha256'] = p._sha(encoded(values[4]))
+    with pytest.raises(RemoteError, match='tool_probe_coverage_incomplete'):
+        validate(values)
 
 
 def test_busy_sessions_abort_before_down_and_leave_current_intact(accepted, tmp_path, monkeypatch):

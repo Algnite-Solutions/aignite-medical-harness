@@ -29,7 +29,9 @@ worker调用标准 `execute()`，不实现第二套模型循环；子记录全�
 执行前验证受控release SHA、所选平台的两个发布包字节身份，以及本地harness镜像的实际image ID、平台、代码 / context / base / 依赖锁labels。
 启动前查询模型清单，明确要求配置的请求ID存在，不使用第一个模型或适配器代替。模型配置只保留环境变量名，密钥不写入报告。
 工具任务还要求私有候选manifest、客户端和真实info的release / image / code / schema / data身份一致；候选工具输入锁及源cohort锁必须与本任务相同。
-因此合成CDM候选不能作为原open100的候选。运营probe独立创建并删除会话，正式病例各自建立新会话。
+因此合成CDM候选不能作为原open100的候选。回归前置探针按登记定义逐一实际调用CDM五工具，并验证状态、内容结构与证据；imaging先在锁定cohort内寻找有报告的病例，再验证正向读取与未知report ID负向断言，全cohort无报告明确阻塞，不能删去未覆盖工具。探针会话与正式病例独立，不读取targets；当前未提供探针契约的其他工具任务明确unsupported。
+
+探针总预算由`tool_probe_timeout_seconds`限定（默认60秒、上限600秒，且不超过任务run预算），每次请求按剩余时间收紧连接/请求超时，超时仅保留有界DELETE清理。实际call/session事件及失败类别在finally写入私有`tool-probe.json`；执行报告与CI脱敏产物保留固定覆盖断言、策略hash及调用/会话计数，promotion拒绝旧版无完整探针记录的验收。
 
 阶段5的harness源码可通过显式只读 `src/` overlay在已核验的阶段4运行时镜像执行；每次固定源码全文件内容摘要、可获取的Git SHA及镜像原始代码SHA，并在结束后重核源码未变。
 报告明确标记 `source_overlay=true`，不把未提交源码冒充镜像labels中的已提交代码；依赖仍来自被核验镜像。本轮保留原有镜像身份，未重建模型服务。
@@ -100,6 +102,7 @@ full输入已分别核验为CXR 2,138例 / 3,506图、PathVQA 6,719题；没有�
 这些是本次Discovery明确选择的实验参数，不是声称provider公布的配额。间隔约束每次模型请求的起始时间，包含工具后续请求；HTTP429优先遵守 `Retry-After`，没有该header时按观察到的连续429指数冷却。恢复次数、单病例尝试数、单请求超时和总wall budget都有上限，不能无限循环；恢复额度耗尽后保留未执行病例，再对后续任务进行独立有界测试。
 
 `ama regression run` 将策略以只读文件传入infer容器，标准入口也可显式使用 `ama run ... --concurrency 1 --max-run-seconds SECONDS --recovery-config POLICY.json`。`--resume-run PRIOR_RUN` 只导入严格匹配cohort／模型配置／源码／工具身份／策略的已完成病例，不发送它们；执行配置的 `resume_runs` 按benchmark列出对应私有run目录并只读挂载。不同2048／8192输出配置或不同策略的结果不静默混合。
+本地工具身份绑定entrypoint路径、实际源码及静态本地import依赖；同路径改字节、切换工具文件或依赖变化均拒绝导入旧结果。恢复锁同时检查已加载模块，源码变化后须新进程加载，不能用新文件hash标记内存里的旧实现。无法锁定的用户动态import明确拒绝恢复，普通run的动态工具和多病例执行仍可使用。
 
 重试仅针对操作或模型响应故障，例如HTTP429／连接超时／最终文本缺失；格式已被现有解析器修复、不可解析Decision或医学错误不会触发自动重试。工具或清理失败不允许自动新会话恢复。最终标准 `ama eval` 可以报告完整的eventual完成分数；JSON同时保留原始失败、首次完成数、恢复数及 `eventual_clinical_scores_valid_for_comparison`，不能把恢复后成功写成首次请求无故障。
 

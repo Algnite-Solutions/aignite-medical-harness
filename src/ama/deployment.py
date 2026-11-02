@@ -134,6 +134,19 @@ def _manifest(state):
     return json.loads((state / 'manifest.json').read_text())
 
 
+def candidate_identity(manifest):
+    """Acceptance binds deployment identity, never a mutable health observation."""
+    health_fields = {'status', 'category', 'verified_at', 'health_checked_at', 'stopped_at',
+                     'readiness_scope', 'acceptance'}
+    return {'schema': 'ama-candidate-identity-v1',
+            'deployment': {key: value for key, value in manifest.items() if key not in health_fields}}
+
+
+def candidate_identity_sha256(manifest):
+    from .regression.inputs import canonical
+    return canonical(candidate_identity(manifest))
+
+
 def _owned(config, state):
     no_symlinks(state)
     for name in ('manifest.json', 'compose.json', 'server.json', 'readiness.json'):
@@ -232,13 +245,12 @@ def status(config, state):
         _, _, client = plan(config, state)
         _ready(config, state, client, wait=False)
     except BaseException:
-        manifest.update(status='not_ready', category='candidate_not_ready')
-        _write(state / 'manifest.json', manifest)
+        _write(state / 'health.json', {'status': 'not_ready', 'category': 'candidate_not_ready',
+                                      'health_checked_at': datetime.now(timezone.utc).isoformat()})
         raise
-    manifest.update(status='ready', verified_at=datetime.now(timezone.utc).isoformat())
-    manifest.pop('category', None)
-    _write(state / 'manifest.json', manifest)
-    return manifest
+    health = {'status': 'ready', 'health_checked_at': datetime.now(timezone.utc).isoformat()}
+    _write(state / 'health.json', health)
+    return {**manifest, **health}
 
 
 def stop(config, state):

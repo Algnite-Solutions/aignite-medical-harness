@@ -100,6 +100,20 @@ def test_missing_report_and_cancellation_are_red(tmp_path):
         assert 'failures="1"' in (tmp_path/'junit.xml').read_text()
 
 
+def test_ci_projection_keeps_complete_tool_coverage_without_private_trace():
+    from ama.remote_tools.probes import coverage_summary
+    summary = coverage_summary(call_count=9, session_count=7)
+    row = {'benchmark': 'mimic-cdm', 'status': 'passed', 'category': 'accepted', 'tool_probe': summary,
+           'private_trace': 'PRIVATE case ID and result text'}
+    result = ci.public_report({'benchmarks': [row]}, {'selected_benchmarks': ['mimic-cdm']})
+    assert result['benchmarks'][0]['tool_probe'] == summary
+    assert 'PRIVATE' not in json.dumps(result)
+    row['tool_probe'] = {**summary, 'private_arguments': 'PRIVATE'}
+    result = ci.public_report({'benchmarks': [row]}, {'selected_benchmarks': ['mimic-cdm']})
+    assert result['benchmarks'][0]['tool_probe'] == {'status': 'failed'}
+    assert 'PRIVATE' not in json.dumps(result)
+
+
 @pytest.mark.parametrize('category', ['source_ci_not_passed', 'cancelled', 'candidate_cleanup_failed'])
 def test_junit_preserves_coordinator_failure_after_benchmarks_pass(tmp_path, category):
     import xml.etree.ElementTree as ET

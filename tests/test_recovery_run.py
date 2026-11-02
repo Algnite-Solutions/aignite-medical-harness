@@ -88,6 +88,54 @@ def test_resume_completed_episodes_without_requests_and_reject_config_drift(tmp_
             runs_root=tmp_path/'c',resume_runs=[first])
 
 
+@pytest.mark.parametrize('change', ['different_entrypoint', 'same_path_bytes', 'imported_helper'])
+def test_resume_rejects_changed_tool_implementation_before_any_model_request(tmp_path, monkeypatch, change):
+    root = dataset(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    tool = tmp_path / 'tools_a.py'
+    helper = tmp_path / 'recovery_tool_helper.py'; helper.write_text('VALUE = 1\n')
+    tool.write_text('from recovery_tool_helper import VALUE\nTOOLS = []\n')
+    first = execute_recovering(root, FakeModel(), policy=policy(), max_run_seconds=2,
+        tools_path=tool, runs_root=tmp_path/'a', model_factory=lambda: FakeModel(reply('t1'), reply('t2')))
+    if change == 'different_entrypoint':
+        tool = tmp_path / 'tools_b.py'; tool.write_text('TOOLS = []\n')
+    elif change == 'same_path_bytes':
+        tool.write_text('TOOLS = [] # different implementation\n')
+    else:
+        helper.write_text('VALUE = 2\n')
+    with pytest.raises(ValueError, match='fingerprint'):
+        execute_recovering(root, FakeModel(), policy=policy(), max_run_seconds=2,
+            tools_path=tool, runs_root=tmp_path/'b', resume_runs=[first],
+            model_factory=lambda: pytest.fail('must reject before model request'))
+
+
+def test_unchanged_local_tools_allow_zero_request_resume(tmp_path):
+    root = dataset(tmp_path); tool = tmp_path / 'tools.py'; tool.write_text('TOOLS = []\n')
+    first = execute_recovering(root, FakeModel(), policy=policy(), max_run_seconds=2,
+        tools_path=tool, runs_root=tmp_path/'a', model_factory=lambda: FakeModel(reply('t1'), reply('t2')))
+    second = execute_recovering(root, FakeModel(), policy=policy(), max_run_seconds=2,
+        tools_path=tool, runs_root=tmp_path/'b', resume_runs=[first],
+        model_factory=lambda: pytest.fail('unchanged completed episode must not be requested'))
+    assert json.loads((second / 'manifest.json').read_text())['imported_model_calls'] == 2
+
+
+def test_dynamic_user_tool_dependencies_cannot_claim_safe_recovery(tmp_path):
+    root = dataset(tmp_path); tool = tmp_path / 'dynamic.py'
+    tool.write_text("import importlib\nmath = importlib.import_module('math')\nTOOLS = []\n")
+    with pytest.raises(ValueError, match='dynamic local tool dependencies'):
+        execute_recovering(root, FakeModel(), policy=policy(), max_run_seconds=2,
+                           tools_path=tool, runs_root=tmp_path/'a')
+
+
+def test_normal_multiepisode_run_keeps_dynamic_tool_loading(tmp_path):
+    from ama.runner import execute
+    root = dataset(tmp_path, two=True); tool = tmp_path / 'dynamic.py'
+    tool.write_text("import importlib\nmath = importlib.import_module('math')\nTOOLS = []\n")
+    run = execute(root, FakeModel(reply('t1'), reply('t2'), reply('t1'), reply('t2')),
+                  tools_path=tool, runs_root=tmp_path / 'runs')
+    assert json.loads((run / 'manifest.json').read_text())['termination'] == 'completed'
+
+
 def test_invalid_decision_not_retried_and_cancelled_child_stops_scheduling(tmp_path):
     root=dataset(tmp_path,two=True);created=[]
     def factory():

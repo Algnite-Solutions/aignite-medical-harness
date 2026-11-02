@@ -49,6 +49,7 @@ def failure_category(exc, default):
 
 
 class ExecutionConfig(Strict):
+    tool_probe_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
     schema_name: str = Field(alias='schema', pattern='^ama-regression-execution-v1$')
     model: str
     model_config_file: str
@@ -636,14 +637,15 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                             or client_config.data.input_lock_sha256 != scope.inputs.lock_sha256
                             or client_config.data.source_lock_sha256 != lock.source_lock_sha256):
                         raise RegressionError('candidate_identity_mismatch')
-                    # Probe has its own session; benchmark workers create fresh sessions.
-                    client = RemoteClient(client_config); client.info()
-                    with client.session(lock.episode_ids[0], private / 'probe-cache'):
-                        pass
-                    if client.events[-1].get('status') != 'ok':
-                        raise RegressionError('candidate_probe_cleanup_failed')
+                    from ..remote_tools.probes import probe_tools
+                    from ..deployment import candidate_identity_sha256
+                    # Positive coverage uses independent sessions, before any benchmark worker.
+                    client = RemoteClient(client_config)
+                    row['tool_probe'] = probe_tools(name, client, inputs, lock.episode_ids, private / 'probe-cache',
+                        max_seconds=min(config.tool_probe_timeout_seconds, budget.max_run_seconds or 600),
+                        trace_file=private / 'tool-probe.json')
                     remote = (client_path, client_config.token_env)
-                    candidate_id = canonical(candidate)
+                    candidate_id = candidate_identity_sha256(candidate)
                 task = private / name; task.mkdir(mode=0o700)
                 if site.schema_name == 'ama-regression-site-v2':
                     model_file = task / 'model.json'
@@ -661,6 +663,9 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                     'model_inventory_policy': config.model_inventory_policy,
                     'model_inventory_capability_evidence_sha256': config.model_inventory_capability_evidence_sha256,
                     'recovery_policy': config.recovery.model_dump() if config.recovery else None}
+                if remote:
+                    identity['tool_probe_policy_sha256'] = row['tool_probe']['policy_sha256']
+                    identity['tool_probe_timeout_seconds'] = min(config.tool_probe_timeout_seconds, budget.max_run_seconds or 600)
                 if remote and config.tools_release_sha256:
                     identity['tools_release_sha256'] = config.tools_release_sha256
                 if site.schema_name == 'ama-regression-site-v2':

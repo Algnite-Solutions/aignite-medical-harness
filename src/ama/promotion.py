@@ -164,7 +164,7 @@ def validate_acceptance(config, receipt_bytes, report_bytes, candidate, candidat
     rows = report.get('benchmarks', [])
     if sorted(r.get('benchmark', '') for r in rows) != enabled:
         raise RemoteError('acceptance_scope_incomplete')
-    candidate_hash = canonical(candidate_manifest)
+    candidate_hash = d.candidate_identity_sha256(candidate_manifest)
     if (receipt.get('candidate_manifest_sha256') != candidate_hash
             or candidate_manifest.get('status') != 'ready'
             or candidate_manifest.get('protocol') != PROTOCOL
@@ -201,6 +201,10 @@ def validate_acceptance(config, receipt_bytes, report_bytes, candidate, candidat
                 or row.get('completed_turns') != row['expected_turns']):
             raise RemoteError('acceptance_coverage_incomplete')
         if REGISTRY[row['benchmark']].tools:
+            from .remote_tools.probes import PROBE_POLICY_SHA256, validate_coverage
+            validate_coverage(row['benchmark'], row.get('tool_probe'))
+            if identity.get('tool_probe_policy_sha256') != PROBE_POLICY_SHA256:
+                raise RemoteError('tool_probe_coverage_incomplete')
             tools_rows.append(row)
             if (identity.get('candidate_manifest_sha256') != candidate_hash
                     or identity.get('tools_release_sha256', identity.get('release_sha256')) != candidate.release_sha256
@@ -409,6 +413,8 @@ def promote(config, state, *, receipt_path, report_path, candidate_config_path, 
     manifest = d._owned(candidate, Path(candidate_state))
     evidence = GitHubEvidence(config)
     current_main = evidence.verify(receipt_bytes, report_bytes)
+    # A historical acceptance never substitutes for current registration/container health.
+    d.status(candidate, Path(candidate_state))
     identity = validate_acceptance(config, receipt_bytes, report_bytes, candidate, manifest, current_main=current_main)
     with _lock(state):
         current = _read_pointer(state, 'current')

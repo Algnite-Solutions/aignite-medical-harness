@@ -126,6 +126,7 @@ Docker进程Running只证明存活；healthcheck是容器内带鉴权的info/neg
 
 私有manifest保存发布清单SHA、两个镜像ID及包hash、代码SHA、协议/工具schema、数据版本/锁、部署时间与生成配置hash。
 server/readiness/compose文件漂移时status/stop拒绝使用它们；先恢复经记录的原文件，再执行stop。
+验收与比较使用统一的不可变候选身份投影，绑定代码、配置、镜像、release、协议/schema、数据及生成文件hash，不包含健康检查时间戳。status把最新健康观察写入独立`health.json`，不改写已验收部署清单；promotion仍重新检查真实容器/登记健康，数据、镜像、schema或配置漂移仍拒绝提升。
 未ready、异常、中断写失败状态；失败部署保留私有记录与显式stop入口，不静默回退旧共享版本。
 SIGTERM走服务清理路径；stop grace默认35秒，HTTP读超时30秒，客户端连接/请求探针分别2/5秒，候选ready总等待默认90秒。
 工具TTL默认600秒、max_sessions32；会话副作用请求不重试，超时依旧按阶段3的uncertain语义处理。

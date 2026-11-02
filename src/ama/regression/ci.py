@@ -25,6 +25,7 @@ from .inputs import canonical, digest, no_symlinks, read_json
 from .layout import bind_site
 from .progress import from_environment
 from ..container_images import build_images, export_context, publish_release, read_release
+from ..deployment import candidate_identity_sha256
 
 TASKS = ('mimic-cdm', 'mimic-cxr', 'pathvqa')
 SECONDS = dict(zip(TASKS, (3600, 2700, 3600)))
@@ -38,7 +39,8 @@ CATEGORIES = {'accepted', 'decision_contract_invalid', 'environment_failure', 'm
               'candidate_identity_mismatch', 'candidate_tools_required', 'not_executed',
               'scope_not_configured', 'full_measured_budget_required', 'sample_measurement_not_accepted',
               'full_budget_below_measured_estimate', 'ci_precondition_failed', 'source_ci_not_passed',
-              'candidate_cleanup_failed'}
+              'candidate_cleanup_failed', 'tool_probe_assertion_failed', 'tool_probe_unsupported',
+              'tool_probe_coverage_incomplete', 'tool_probe_budget_exhausted', 'candidate_probe_cleanup_failed'}
 COUNTS = {'expected_episodes', 'expected_turns', 'observed_turns', 'completed_turns', 'model_calls',
           'failed_model_calls', 'http_429', 'wall_seconds'}
 DIAGNOSTICS = {'parsed_decisions', 'strict_decisions', 'missing_decisions', 'not_executed_turns',
@@ -52,7 +54,7 @@ OUTPUT_CHECKS = {'all_decisions_present', 'strict_output_compliance', 'citations
                  'summaries_present', 'task_answer_valid'}
 HASH_KEYS = {'input_lock_sha256', 'scoring_lock_sha256', 'source_sha256', 'release_sha256',
              'model_config_sha256', 'candidate_manifest_sha256', 'tools_release_sha256',
-             'acceptance_policy_sha256'}
+             'acceptance_policy_sha256', 'tool_probe_policy_sha256'}
 
 
 def require(condition, category='ci_precondition_failed'):
@@ -230,6 +232,15 @@ def public_report(report, context):
                 'status': row.get('status') if row.get('status') in {'passed', 'failed', 'blocked'} else 'failed',
                 'category': row.get('category') if row.get('category') in CATEGORIES else 'preflight_failed'}
         item.update({k: row[k] for k in COUNTS if numeric(row.get(k))})
+        if 'tool_probe' in row:
+            from ..remote_tools.probes import coverage_summary, validate_coverage
+            try:
+                validate_coverage(row['benchmark'], row['tool_probe'])
+            except ValueError:
+                item['tool_probe'] = {'status': 'failed'}
+            else:
+                item['tool_probe'] = coverage_summary(call_count=row['tool_probe']['call_count'],
+                                                       session_count=row['tool_probe']['session_count'])
         for key, allowed in [('checks', CHECKS), ('output_checks', OUTPUT_CHECKS), ('contract_checks', OUTPUT_CHECKS)]:
             item[key] = {k: v for k, v in row.get(key, {}).items() if k in allowed and type(v) is bool}
         item['output_diagnostics'] = {k: v for k, v in row.get('output_diagnostics', {}).items() if k in DIAGNOSTICS and numeric(v)}
@@ -241,7 +252,8 @@ def public_report(report, context):
             valid = valid or (key == 'suite' and value in {'sample', 'full'})
             valid = valid or (key == 'benchmark' and value in TASKS)
             valid = valid or (key == 'scorer' and value in {REGISTRY[n].scorer for n in TASKS})
-            valid = valid or (key in {'max_calls', 'request_timeout_seconds', 'concurrency', 'output_contract_version'} and numeric(value))
+            valid = valid or (key in {'max_calls', 'request_timeout_seconds', 'concurrency', 'output_contract_version',
+                                     'tool_probe_timeout_seconds'} and numeric(value))
             valid = valid or (key == 'recovery_policy' and value is None)
             valid = valid or (key == 'regression_config_version' and value in {'ama-regression-site-v1', 'ama-regression-site-v2'})
             valid = valid or (key == 'model_inventory_policy' and value == 'required')
@@ -397,7 +409,7 @@ def run(operator, context, repo, output, *, suite='sample', benchmark='all'):
                 receipt = {**context, 'schema': 'ama-main-acceptance-v1',
                     'report_sha256': digest(output/'public'/'report.json'),
                     'site_config_sha256': digest(Path(operator['site_config'])),
-                    'candidate_manifest_sha256': canonical(read_json(private/'candidate.json')),
+                    'candidate_manifest_sha256': candidate_identity_sha256(read_json(private/'candidate.json')),
                     'candidate_name': read_json(private/'candidate.json')['candidate'],
                     'source_sha256': report['harness']['source_sha256']}
                 for name in ('run_id', 'run_attempt', 'trigger_run_id', 'trigger_run_attempt'):
