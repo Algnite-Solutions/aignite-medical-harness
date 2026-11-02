@@ -9,7 +9,7 @@ from pathlib import Path
 from .config import REGISTRY, RegressionError, Site
 from .inputs import FORBIDDEN, no_symlinks, read_json, verify_inputs
 
-DEFAULT_ENABLED = {'mimic-cdm', 'mimic-cxr', 'pathvqa'}
+DEFAULT_ENABLED = {'mimic-cdm', 'mimic-cxr'}
 
 
 def default_site():

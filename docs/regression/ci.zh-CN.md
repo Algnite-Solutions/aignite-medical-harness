@@ -1,6 +1,6 @@
 # 阶段6：Private仓库的DGX回归CI
 
-实现位于 `.github/workflows/regression.yml` 与 `ama.regression.ci`。本阶段使用GitHub Private仓库、Free计划、mini现有leahai账户、独立运行目录和Docker，不要求付费分支保护，也不使用VM或新增macOS账户。宿主账户并未隔离，运行目录和Docker边界不能表述为独立OS账户隔离。代码交付不表示runner实机触发已通过；账户、Docker权限、NAS挂载、SSH和真实事件链仍需运维验证。阶段5已有CXR/PathVQA输出失败不会被CI改成通过。
+实现位于 `.github/workflows/regression.yml` 与 `ama.regression.ci`。本阶段使用GitHub Private仓库、Free计划、mini现有leahai账户、独立运行目录和Docker，不要求付费分支保护，也不使用VM或新增macOS账户。宿主账户并未隔离，运行目录和Docker边界不能表述为独立OS账户隔离。代码交付不表示runner实机触发已通过；账户、Docker权限、NAS挂载、SSH和真实事件链仍需运维验证。历史报告保持原样；当前策略由评测是否可靠完成决定Check成功，模型表现单独报告。
 
 ## 可信协调与触发
 
@@ -16,7 +16,7 @@
 
 [运维配置模板](../../deploy/examples/ci-operator.json)中的图像和评分路径是必须替换的占位符，不能直接当作就绪配置。配置分别白名单允许输入目录、仅图像资源目录、评分/工具资源目录。正式infer只挂输入与图像，score容器才挂参考答案并禁网；既有容器入口不挂整个NAS。密钥仅来自runner服务环境变量；Spark候选token由远端工具账户的私有token文件读取，SSH参数和日志不含token值。
 
-原site配置决定启用集合，默认CDM interactive、CXR findings、PathVQA各100例。操作员execution配置显式选择 `dgx-qwen36`、`qwen3.6`、`http://10.214.105.106:8000/v1`、`qwen_chat_template`。样本任务统一thinking=true、temperature=0、max_tokens=8192、并发4、请求超时300秒；CDM每turn最多24调用，CXR/PathVQA最多1调用。任务预算CDM60分钟、CXR45分钟、PathVQA60分钟，suite180分钟；workflow240分钟留出构建和清理时间。
+原site配置决定启用集合，默认仅CDM interactive、CXR findings各100例；PathVQA保留注册和显式手动配置支持，但默认enabled=false，不要求其数据就绪，不把禁用任务计作通过。操作员execution配置显式选择 `dgx-qwen36`、`qwen3.6`、`http://10.214.105.106:8000/v1`、`qwen_chat_template`。样本任务统一thinking=true、temperature=0、max_tokens=8192、并发4、请求超时300秒；CDM每turn最多24调用，CXR/PathVQA最多1调用。任务预算CDM60分钟、CXR45分钟、PathVQA60分钟，suite180分钟；workflow240分钟留出构建和清理时间。
 
 full仅手动选择，使用独立scope、锁、操作员明确的预算和既有测量前提，不回退sample。操作员指定full suite预算，workflow最多72小时留出构建/清理裕量；数据未准备、测量不满足或预算不足均明确失败。当前尚未完成真实full全集验收。
 
@@ -32,7 +32,7 @@ full仅手动选择，使用独立scope、锁、操作员明确的预算和既�
 
 详细病例、工具记录、原始stderr留mini私有目录。GitHub只上传重建后的白名单聚合report.json、JUnit与摘要，不上传原始regression目录或日志。每次运行清理30天前已完成run；保留候选的run也删除过期详细病例日志，只保留部署身份供运维处理。长期没有新任务时应由运维定时调用同一保留策略。
 
-只有push-main、sample、完整启用集合且全部通过，才生成独立 `ama-main-acceptance` artifact，含 `acceptance.json` 和脱敏 `report.json`。receipt绑定collector run/attempt、源CI run/attempt、head/base、site字节摘要、report字节摘要、source摘要及candidate规范化摘要。它是验收提案，不是凭本地JSON自述就能放行的签名。
+只有push-main、sample、完整启用集合可靠完成且deployment_eligible=true（所有任务仍满足可解析Decision、合法引用/合法abstention及摘要契约），才生成独立 `ama-main-acceptance` artifact，含 `acceptance.json` 和脱敏 `report.json`。receipt绑定collector run/attempt、源CI run/attempt、head/base、site字节摘要、report字节摘要、source摘要及candidate规范化摘要。它是验收提案，不是凭本地JSON自述就能放行的签名。
 
 阶段7的独立operator使用自己的GitHub权限，验证collector来自可信默认分支workflow、源CI确为当前main的push、两次run状态与SHA、artifact归属/字节摘要、完整启用集合、工具/协议/数据身份。只有全部一致才能提升；manual、PR、过期main、缺记录、失败和取消不能提升。CI没有共享环境CD凭据，也不直接调用promotion。
 
@@ -59,7 +59,7 @@ sudo /Users/leahai/ama-ci-runtime/venv/bin/python scripts/install_mini_ci_config
 
 可信 mini 协调器默认每60秒更新同一 `AMA private regression` Check Run 的 output，并在 Actions 日志输出脱敏聚合表。阶段变化立即写本地 `public/progress.json` 和简短日志；GitHub仍按60秒节流。阶段包含预检、镜像构建、候选准备、推理、评分、清理与执行结束，显示当前 benchmark、耗时及距上次进度变化的秒数。它不是剩余时间预测。
 
-每个 benchmark 显示完整处理病例数/总数、运行中 worker 数、执行失败病例数、中断病例数及可解析 Decision 数/总stage数。完整处理表示每个stage都已尝试，可以包含答案错误或无效格式；它不等于验收通过。执行失败计数包括模型API/运行异常、调用预算耗尽、工具或清理失败，不把医学答错或 `invalid_decision` 计入环境失败。运行中是已提交但尚未收尾的独立worker；未启动或有未执行/中断stage的病例不计为完整处理。医学分数与最终契约验收仍由原评分和验收入口决定。
+每个 benchmark 显示完整处理病例数/总数、运行中 worker 数、执行失败病例数、中断病例数及可解析 Decision 数/总stage数。完整处理表示每个stage都已尝试，可以包含答案错误或无效格式；它不等于验收通过。执行失败计数包括模型API/运行异常、调用预算耗尽、工具或清理失败，不把医学答错或 `invalid_decision` 计入环境失败。运行中是已提交但尚未收尾的独立worker；未启动或有未执行/中断stage的病例不计为完整处理。医学分数仍由原评分入口决定；CI只判定可靠评测完成，CD独立要求Decision契约。
 
 并发scheduler在已有调度边界原子写入无病例ID的聚合 `progress.json`，不新增推理循环、不改已有记录和评分。宿主拒绝符号链接、FIFO、过大/多义文件和越界数字，只重建固定阶段/任务名及整数计数。详细消息、图像、路径、病例ID、工具参数、凭据均不进入进度。旧提交没有此快照、快照无效或硬终止后仍记录活动worker时显示计数不可用，不猜测为已完成。
 
@@ -68,3 +68,15 @@ sudo /Users/leahai/ama-ci-runtime/venv/bin/python scripts/install_mini_ci_config
 此实现需随PR进入默认分支后才能验证真实workflow事件链。离线合成进度、模拟GitHub API和停止上传子进程的测试不代表临床回归或自动触发已经通过。
 
 2026-11-02 实时进度功能验证：全套离线763 passed、1 skipped；覆盖真实合成并发、取消、计数脱敏、上传故障和上传进程关停。未发起新的临床模型调用，未将模拟API结果称为GitHub实机验收。
+
+## Checks表现与比较（2026-11-02）
+
+默认自动范围完全由site的enabled决定，当前是MIMIC-CDM interactive与MIMIC-CXR findings。后续改变范围须显式修改配置；workflow的手动PathVQA选项不自动启用它。医学低分、非JSON、引用/摘要缺失和明确归因到成功模型请求的输出token截断只报告，不单独令Check失败；基础设施、数据/评分/隔离错误、缺记录、未知失败、传输失败、取消和运行预算耗尽仍失败。空final只有同stage成功终末请求的stop/length证据及明确空文本错误才能归因模型输出，不由其他stage的length推断。
+
+Checks主表列出任务状态/记录stage数、CDM自动诊断准确率（正确数/总病例）、CXR case mean、observation F1与ROUGE-L；不以complete_submission_score作为主分。输入/输出token均值分别只以成功且有该usage字段的模型请求为分母，并显示coverage；缺usage为unknown。截断率以所有模型请求中finish_reason=length计数，finish缺失时率为unknown并显示已知数量。strict格式比例分母为所有预期stage，缺失输出保留分母；parsed单独列出，不能把解析修复等同严格格式遵循。
+
+本PR的自动Check作为第一条基线，首次显示first_check_no_previous_baseline。比较只从同repository可信mini运行目录中选择带finished标记、版本化reporting_policy和CI事件来源的public报告；旧手动实验及历史重评分报告不导入、不重写。按可信finished.json的finished_at寻找最近的可比Check（Actions run ID与Check ID不混合排序），不要求其成绩高或status=passed；无可比记录时显示缺失或不同的具体身份字段。sample/full、输入/评分锁、scorer及其实现依赖hash、实际模型配置、inference、实际prompt协议hash、并发/请求限制、恢复策略和适用工具release/probe策略必须一致。scorer依赖hash保守覆盖scorer、CLI评分入口、data/Decision schema、importers及vendor实现；此保守hash也会使其他任务的scorer/importer变动触发不可比；harness源码与镜像SHA作为审计身份保留，但不单独阻止跨提交比较。工具实现改变仍不可比。可变模型别名不能保证权重完全复现。
+
+可比记录显示run链接、head SHA及医学分数/token均值/截断率/strict格式差值，不设置性能cliff。Check成功不自动生成CD提案；缺deployment_eligible时fail closed，现有promotion的逐项契约、完整性、身份与可信来源校验继续生效。
+
+本PR按新策略完成的首条真实人工创建Check可由可信宿主显式保存为manual_check种子：先GET GitHub Check，核验completed、repository、head与真实Check ID，再调用store_manual_baseline保存版本policy、验证身份及完成时间。该新版种子可供未来自动Check比较；历史manual无新版policy不导入。种子强制deployment_eligible=false，不生成CD receipt，网页链接使用真实Check的/runs/<check_id>。

@@ -49,12 +49,12 @@ DIAGNOSTICS = {'parsed_decisions', 'strict_decisions', 'missing_decisions', 'not
                'missing_decision_unknown_finish_turns', 'valid_citations', 'summaries_present'}
 CHECKS = {'cohort_complete', 'manifest_episode_order_matches', 'manifest_cohort_matches',
           'execution_completed', 'no_explicit_stop', 'all_turns_processed', 'tools_and_cleanup_ok', 'model_transport_ok',
-          'model_call_accounting', 'calls_within_limit', 'inference_exit_valid', 'scoring_completed'}
+          'model_call_accounting', 'calls_within_limit', 'inference_exit_valid', 'scoring_completed', 'output_contract_matches'}
 OUTPUT_CHECKS = {'all_decisions_present', 'strict_output_compliance', 'citations_valid',
                  'summaries_present', 'task_answer_valid'}
 HASH_KEYS = {'input_lock_sha256', 'scoring_lock_sha256', 'source_sha256', 'release_sha256',
              'model_config_sha256', 'candidate_manifest_sha256', 'tools_release_sha256',
-             'acceptance_policy_sha256', 'tool_probe_policy_sha256'}
+             'acceptance_policy_sha256', 'tool_probe_policy_sha256', 'scorer_implementation_sha256', 'inference_sha256', 'output_protocol_sha256'}
 
 
 def require(condition, category='ci_precondition_failed'):
@@ -217,8 +217,11 @@ def public_report(report, context):
               'suite': report.get('suite') if report.get('suite') in {'sample', 'full'} else 'sample',
               'status': report.get('status') if report.get('status') in {'passed', 'failed', 'incomplete'} else 'incomplete',
               'acceptance': 'passed' if report.get('acceptance') == 'passed' else 'not_passed', 'benchmarks': []}
+    from .reporting import POLICY, SCORES, number
+    result['reporting_policy'] = POLICY
+    result['deployment_eligible'] = report.get('deployment_eligible') is True
     result['category'] = report.get('category') if report.get('category') in CATEGORIES else (
-        'accepted' if result['status'] == 'passed' else 'ci_precondition_failed')
+        'accepted' if result['status'] == 'passed' else next((r.get('category') for r in report.get('benchmarks', []) if r.get('status') != 'passed' and r.get('category') in CATEGORIES), 'ci_precondition_failed'))
     harness = report.get('harness', {})
     result['harness'] = {k: v for k, v in harness.items() if
         (k in {'source_git_sha', 'image_code_sha'} and isinstance(v, str) and SHA.fullmatch(v)) or
@@ -232,6 +235,17 @@ def public_report(report, context):
                 'status': row.get('status') if row.get('status') in {'passed', 'failed', 'blocked'} else 'failed',
                 'category': row.get('category') if row.get('category') in CATEGORIES else 'preflight_failed'}
         item.update({k: row[k] for k in COUNTS if numeric(row.get(k))})
+        item['deployment_eligible'] = row.get('deployment_eligible') is True
+        item['clinical_scores'] = {}
+        for key in sorted(SCORES):
+            value = row.get('clinical_scores', {}).get(key)
+            if number(value): item['clinical_scores'][key] = value
+            elif isinstance(value, dict):
+                item['clinical_scores'][key] = {k: value[k] for k in ('num', 'den', 'value') if number(value.get(k)) or value.get(k) is None}
+        from .reporting import request_metrics
+        perf_keys = request_metrics([], [], 0)['performance']
+        item['performance'] = {k: v for k, v in row.get('performance', {}).items()
+                               if k in perf_keys and (number(v) or v is None)}
         if 'tool_probe' in row:
             from ..remote_tools.probes import coverage_summary, validate_coverage
             try:
@@ -285,8 +299,8 @@ def publish_public(public, report):
         suite.set('tests', str(len(rows) + 1)); suite.set('failures', '1')
         ET.SubElement(ET.SubElement(suite, 'testcase', name='coordinator'), 'failure', message=report['category'])
     ET.ElementTree(suite).write(public/'junit.xml', encoding='utf-8', xml_declaration=True)
-    (public/'summary.md').write_text('AMA regression: ' + report['status'] + ' (' + report['category'] + ')\n\n' +
-        '\n'.join('- ' + r['benchmark'] + ': ' + r['status'] + ' (' + r['category'] + ')' for r in rows) + '\n')
+    from .reporting import summary
+    (public/'summary.md').write_text(summary(report))
 
 
 @contextmanager
@@ -393,6 +407,7 @@ def run(operator, context, repo, output, *, suite='sample', benchmark='all'):
             keep_candidate = (context['event'] == 'push' and context.get('trigger_conclusion') == 'success' and suite == 'sample'
                 and context.get('selected_benchmarks') == context.get('enabled_benchmarks')
                 and report.get('status') == 'passed' and report.get('acceptance') == 'passed'
+                and report.get('deployment_eligible') is True
                 and (private/'candidate.json').is_file())
             if candidate_cleanup is not None and not keep_candidate:
                 try:
@@ -402,6 +417,8 @@ def run(operator, context, repo, output, *, suite='sample', benchmark='all'):
                     report.update(status='incomplete', acceptance='not_passed', category='candidate_cleanup_failed')
             context.setdefault('selected_benchmarks', list(TASKS))
             sanitized = public_report(report, context)
+            from .reporting import attach_previous
+            attach_previous(sanitized, output.parent)
             publish_public(output/'public', sanitized)
             if (output/'regression'/'report.json').exists():
                 write(output/'regression'/'report.json', report)

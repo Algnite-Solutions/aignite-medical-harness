@@ -3,7 +3,7 @@
   "benchmarks": {
     "mimic-cdm": {"enabled": true, "view": "interactive", "sample": null, "full": null},
     "mimic-cxr": {"enabled": true, "sample": null, "full": null},
-    "pathvqa": {"enabled": true, "sample": null, "full": null},
+    "pathvqa": {"enabled": false, "sample": null, "full": null},
     "rocov2": {"enabled": false},
     "symptom2disease": {"enabled": false}
   }

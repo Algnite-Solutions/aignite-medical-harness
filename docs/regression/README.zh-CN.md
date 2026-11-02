@@ -1,3 +1,5 @@
+2026-11-02 当前自动Checks策略：仅默认启用CDM interactive与CXR findings，可靠完成评测决定Check成功，医学分数/格式/截断/tokens与上一可比Check单独展示；CD仍独立要求Decision契约。旧手动运行不作为自动比较基线，以下历史验收结论保留原策略语义。详见[当前CI策略](ci.zh-CN.md#checks表现与比较2026-11-02)。
+
 # 统一评测环境：准备审计、部署架构、远端工具、双镜像与回归执行
 
 2026-10-31 新配置与协议：[统一 inference 配置与运行时 stage 归属](inference-and-stage-binding.zh-CN.md)。site-v2 默认全部启用任务 thinking / 8192，Decision v3 由 runtime 绑定 turn_id；历史实验解释保持原样。

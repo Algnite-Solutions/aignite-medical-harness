@@ -92,7 +92,7 @@ def summary(snapshot):
     lines.extend(['', f"Last progress change: {snapshot['last_progress_seconds']}s ago.",
         'Fully processed counts episodes whose stages were attempted, including invalid model outputs; '
         'parsed Decisions are not acceptance or medical scores. Cancelled/unstarted stages are not complete.',
-        'Live telemetry only; final acceptance is reported after scoring and cleanup.'])
+        'Live telemetry only; final evaluation status and performance are reported after scoring and cleanup.'])
     return '\n'.join(lines)
 
 

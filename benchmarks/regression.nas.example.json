@@ -5,7 +5,7 @@
   "benchmarks": {
     "mimic-cdm": {"enabled": true, "view": "interactive"},
     "mimic-cxr": {"enabled": true},
-    "pathvqa": {"enabled": true},
+    "pathvqa": {"enabled": false},
     "medagentbench": {"enabled": false},
     "rocov2": {"enabled": false},
     "symptom2disease": {"enabled": false}

@@ -115,14 +115,18 @@ def test_model_transport_failure_still_fails_environment_after_reclassification(
 
 
 @pytest.mark.parametrize('failure', ['unparseable', 'unreleased_citation', 'missing_citation'])
-def test_true_decision_contract_failures_still_gate(tmp_path, failure):
+def test_decision_contract_still_gates_deployment(tmp_path, failure):
     root = dataset(tmp_path)
     reply = 'unparseable output' if failure == 'unparseable' else json.dumps({
         'turn_id': 't1', 'answer': 'an answer',
         'citations': ['unreleased'] if failure == 'unreleased_citation' else [],
         'reasoning_summary': 'Synthetic summary.'})
+    class RecordedModel(FakeModel):
+        def complete(self, history, tools=None):
+            self.last_response_metadata = {'finish_reason': 'stop'}
+            return super().complete(history, tools)
     run = execute_concurrent(root, FakeModel(), concurrency=1, runs_root=tmp_path / 'runs',
-                             model_factory=lambda: FakeModel(reply, answer('t2')))
+                             model_factory=lambda: RecordedModel(reply, answer('t2')))
     manifest = json.loads((run / 'manifest.json').read_text())
     lock = InputLock.model_validate({'schema': 'ama-regression-input-v1', 'benchmark': 'rocov2',
         'suite': 'sample', 'version': 'fixture-v1', 'scorer': 'rocov2', 'source_lock_sha256': '0' * 64,
@@ -133,7 +137,8 @@ def test_true_decision_contract_failures_still_gate(tmp_path, failure):
     classify_scored_run(result, {})
     assert result['environment_status'] == 'passed'
     assert result['contract_status'] == 'failed'
-    assert result['status'] == 'failed' and result['category'] == 'decision_contract_invalid'
+    assert result['status'] == 'passed' and result['category'] == 'accepted'
+    assert result['deployment_eligible'] is False
 
 
 def test_scoring_projects_only_locked_targets_from_full_source(tmp_path):
@@ -295,11 +300,13 @@ def test_empty_final_response_is_not_labelled_service_failure(tmp_path, finish_r
     result = assess_run(run, lock)
     result.update(benchmark='rocov2', inference_exit_code=1, scoring_exit_code=0)
     classify_scored_run(result, {})
-    assert result['status'] == 'failed'
-    assert result['category'] == expected_category
+    assert result['status'] == 'passed'
+    assert result['deployment_eligible'] is False
+    assert result['category'] == 'accepted'
+    assert result['output_diagnostics']['missing_decision_'+('length' if finish_reason == 'length' else 'stop')+'_turns'] > 0
     assert result['output_diagnostics']['transport_error_calls'] == 0
     assert result['output_diagnostics']['empty_final_text_turns'] > 0
-    assert result['checks']['all_turns_processed'] is False
+    assert result['checks']['all_turns_processed'] is True
     result['checks']['tools_and_cleanup_ok'] = False
     classify_scored_run(result, {})
     assert result['category'] == 'environment_failure'

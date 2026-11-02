@@ -47,8 +47,9 @@ def response(finish='length', *, text=False, tools=0):
 ])
 def test_null_and_empty_final_have_same_diagnosis(tmp_path, termination, error):
     result = fixture_run(tmp_path, [{'termination': termination, 'error': error, 'calls': [response()]}])
-    assert result['category'] == 'model_output_truncated'
-    assert result['status'] == 'failed'
+    assert result['category'] == 'accepted'
+    assert result['deployment_eligible'] is False
+    assert result['status'] == 'passed'
     assert result['output_diagnostics']['empty_final_text_turns'] == 1
     assert result['output_diagnostics']['missing_decision_length_turns'] == 1
     assert result['output_diagnostics']['transport_error_calls'] == 0
@@ -64,18 +65,21 @@ def test_earlier_length_and_other_stage_do_not_explain_invalid_output(tmp_path):
     assert d['missing_decision_length_turns'] == 0
     assert d['missing_decision_stop_turns'] == 1
     assert d['empty_final_text_turns'] == 0
-    assert result['category'] == 'model_output_invalid'
+    assert result['category'] == 'accepted'
 
 
 def test_mixed_output_causes_are_explicit(tmp_path):
     result = fixture_run(tmp_path, [{'calls': [response()]}, {'calls': [response('stop', text=True)]}])
-    assert result['category'] == 'model_output_mixed'
+    assert result['category'] == 'accepted'
+    assert result['output_diagnostics']['missing_decision_length_turns'] == 1
+    assert result['output_diagnostics']['missing_decision_stop_turns'] == 1
 
 
 @pytest.mark.parametrize('old_metadata', [{}, {'response_metadata': {'text_content_present': False}}])
 def test_legacy_missing_finish_is_unknown(tmp_path, old_metadata):
     result = fixture_run(tmp_path, [{'calls': [old_metadata]}])
-    assert result['category'] == 'decision_contract_invalid'
+    assert result['category'] == 'model_output_unknown'
+    assert result['status'] == 'failed'
     assert result['output_diagnostics']['missing_decision_unknown_finish_turns'] == 1
     assert result['output_diagnostics']['missing_decision_length_turns'] == 0
 

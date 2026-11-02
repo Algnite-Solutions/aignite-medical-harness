@@ -30,9 +30,9 @@ from ..recovery_run import RecoveryPolicy
 
 
 ACCEPTANCE_POLICY = {
-    'schema': 'ama-environment-decision-acceptance-v2',
+    'schema': 'ama-evaluation-completion-v3',
     'environment': 'identity, coverage, transport, budgets, tools, cleanup and scoring',
-    'required_decision_contract': 'parseable Decision, valid released citations or legitimate abstention, and summary',
+    'deployment_contract': 'parseable Decision, valid released citations or legitimate abstention, and summary',
     'model_output_diagnostics': 'strict formatting, parser-repaired wrappers and task-answer scoring do not gate',
     'clinical_scores': 'reported without pass thresholds',
     'cancellation': 'explicit cancellation or budget exhaustion cannot be accepted, including historical reassessment',
@@ -237,6 +237,20 @@ def terminal_output_diagnostics(rows, calls):
     return counts
 
 
+def turn_processed(row, events):
+    terminal = [e for e in events if e.get('kind') == 'model_call' and
+                (e.get('episode_id'), e.get('turn_id')) == (row.get('episode_id'), row.get('turn_id'))]
+    if row.get('termination') == 'completed':
+        return bool(terminal) and not terminal[-1].get('error')
+    if row.get('termination') not in {'invalid_decision', 'api_error'} or not terminal:
+        return False
+    call = terminal[-1]
+    metadata = call.get('response_metadata') or {}
+    if call.get('error') or metadata.get('finish_reason') not in {'stop', 'length'} or metadata.get('tool_call_count', 0):
+        return False
+    return row.get('termination') == 'invalid_decision' or 'final reply must contain text' in (row.get('error') or '')
+
+
 def assess_run(run, lock):
     manifest = read_json(run / 'manifest.json')
     rows = [json.loads(x) for x in (run / 'decisions.jsonl').read_text().splitlines() if x]
@@ -247,7 +261,7 @@ def assess_run(run, lock):
               'manifest_episode_order_matches': manifest.get('episode_ids') == lock.episode_ids,
               'manifest_cohort_matches': manifest.get('expected_turns') == lock.expected_turns,
               'execution_completed': manifest.get('termination') in {'completed', 'completed_with_errors'},
-              'all_turns_processed': all(r.get('termination') in {'completed', 'invalid_decision'} for r in rows),
+              'all_turns_processed': all(turn_processed(r, events) for r in rows),
               'tools_and_cleanup_ok': manifest.get('tool_status', 'ok') == 'ok' and not any(
                   e.get('kind') in {'tool_call', 'remote_cleanup', 'remote_call'} and e.get('status') in {'error', 'partial'}
                   for e in events)}
@@ -263,8 +277,9 @@ def assess_run(run, lock):
     checks['model_call_accounting'] = len(calls) == sum(r.get('model_calls', 0) for r in rows)
     checks['calls_within_limit'] = all(r.get('model_calls', 0) <= manifest['max_calls'] *
         manifest.get('recovery_policy', {}).get('max_episode_attempts', 1) for r in rows)
-    usage = {k: sum((e.get('usage') or {}).get(k, 0) for e in calls)
-             for k in ['prompt_tokens', 'completion_tokens', 'total_tokens']}
+    from .reporting import request_metrics
+    request_stats = request_metrics(calls, rows, len(expected))
+    usage = request_stats['usage']
     durations = sorted(e.get('duration_ms', 0) / 1000 for e in calls)
     def repaired(row):
         validation = row.get('output_validation', {})
@@ -301,6 +316,7 @@ def assess_run(run, lock):
             'completed_turns': sum(r.get('termination') == 'completed' for r in rows),
             'model_calls': len(calls), 'failed_model_calls': sum(bool(c.get('error')) for c in calls),
             'http_429': sum(e.get('http_status') == 429 for e in calls), 'usage': usage,
+            'performance': request_stats['performance'],
             'request_p50_seconds': durations[len(durations) // 2] if durations else None,
             'request_p95_seconds': durations[min(len(durations) - 1, int(len(durations) * .95))] if durations else None,
             'output_issues': sum(not r.get('output_validation', {}).get('strict_compliance') for r in rows)}
@@ -320,7 +336,8 @@ def classify_scored_run(row, aggregate):
         and all(row['checks'].get(k, False) for k in
             ('cohort_complete', 'all_turns_processed', 'scoring_completed', 'tools_and_cleanup_ok', 'no_explicit_stop')))
     environment_passed, contract_passed = all(row['checks'].values()), all(row['contract_checks'].values())
-    passed = environment_passed and contract_passed
+    passed = environment_passed
+    row['deployment_eligible'] = environment_passed and contract_passed
     category = 'accepted' if passed else 'decision_contract_invalid' if environment_passed else 'environment_failure'
     if not passed:
         diagnostics = row.get('output_diagnostics', {})
@@ -412,13 +429,13 @@ def run_container(command, private, name, *, timeout, progress=None):
 
 
 def compare(current, baseline):
+    from .reporting import compare_row
     by_name = {row['benchmark']: row for row in baseline.get('benchmarks', [])}
     results = []
     for row in current['benchmarks']:
-        old = by_name.get(row['benchmark'], {})
-        same = bool(row.get('fingerprint')) and row.get('fingerprint') == old.get('fingerprint')
-        results.append({'benchmark': row['benchmark'], 'comparable': same,
-                        'reason': 'fingerprints_match' if same else 'missing_or_different_fingerprint'})
+        reason = compare_row(row, by_name.get(row['benchmark'], {'benchmark': row['benchmark']}))
+        results.append({'benchmark': row['benchmark'], 'comparable': reason is None,
+                        'reason': reason or 'comparison_identity_matches'})
     return {'baseline_suite_matches': current['suite'] == baseline.get('suite'), 'benchmarks': results}
 
 
@@ -454,7 +471,7 @@ def write_reports(output, report):
             lines += ['', row['benchmark'] + ' model output diagnostics: ' + json.dumps(row['output_diagnostics'], sort_keys=True)]
     if report.get('assessment', {}).get('kind') == 'post_hoc_no_model_calls':
         lines += ['', 'Post-hoc reassessment of retained records; new model calls: 0. Original reports remain unchanged.']
-    lines += ['', 'Strict formatting/parser repairs and medical scores are diagnostic; parseable Decisions and valid released citations remain required.',
+    lines += ['', 'Model output quality and medical scores are reported; reliable evaluation completion gates CI. Deployment separately requires the Decision contract.',
               'Incomplete, failed and cancelled tasks do not pass. Raw records remain private.']
     (output / 'summary.md').write_text('\n'.join(lines) + '\n')
 
@@ -672,6 +689,9 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                     identity['regression_config_version'] = site.schema_name
                     from ..decisions import CURRENT_OUTPUT_CONTRACT_VERSION
                     identity['output_contract_version'] = CURRENT_OUTPUT_CONTRACT_VERSION
+                from .reporting import scorer_identity
+                identity['scorer_implementation_sha256'] = scorer_identity(source)
+                identity['inference_sha256'] = canonical(row.get('inference', {}))
                 row.update(status='running', category='inference', expected_episodes=counts['episodes'],
                            expected_turns=counts['turns'], fingerprint=canonical(identity), identity=identity,
                            budget=budget.model_dump())
@@ -701,6 +721,9 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                     raise RegressionError('run_manifest_missing_or_ambiguous')
                 run = found[0].parent
                 row.update(assess_run(run, lock))
+                if row.get('output_protocol') is not None:
+                    identity['output_protocol_sha256'] = canonical(row['output_protocol'])
+                    row['fingerprint'] = canonical(identity)
                 if site.schema_name == 'ama-regression-site-v2':
                     row['checks']['output_contract_matches'] = row['output_contract_version'] == identity['output_contract_version']
                 if row['http_429'] and (config.recovery is None or concurrency != 1):
@@ -756,7 +779,8 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
         passed = bool(report['benchmarks']) and all(r['status'] == 'passed' for r in report['benchmarks'])
         report.update(status='passed' if passed else 'cancelled' if cancelled else 'incomplete',
                       acceptance='passed' if passed else 'not_passed',
-                      model_calls=sum(r.get('model_calls', 0) for r in report['benchmarks']))
+                      model_calls=sum(r.get('model_calls', 0) for r in report['benchmarks']),
+                      deployment_eligible=passed and all(r.get('deployment_eligible') is True for r in report['benchmarks']))
         if baseline:
             report['comparison'] = compare(report, read_json(baseline))
         write_reports(output, report)
@@ -848,6 +872,7 @@ def reassess_report(site_file, report_file, output):
     passed = (original['status'] != 'cancelled' and bool(report['benchmarks'])
               and all(r['status'] == 'passed' for r in report['benchmarks']))
     report.update(status='passed' if passed else 'cancelled' if original['status'] == 'cancelled' else 'incomplete',
-                  acceptance='passed' if passed else 'not_passed')
+                  acceptance='passed' if passed else 'not_passed',
+                  deployment_eligible=passed and all(r.get('deployment_eligible') is True for r in report['benchmarks']))
     write_reports(output, report)
     return report

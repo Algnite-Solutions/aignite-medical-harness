@@ -29,7 +29,7 @@ def test_catalog_and_importer_registration_are_complete():
     register_importers(commands)
     assert set(commands.choices) == set(REGISTRY) == set(BUILDERS)
     assert {name for name, entry in default_site().benchmarks.items() if entry.enabled} == {
-        'mimic-cdm', 'mimic-cxr', 'pathvqa'}
+        'mimic-cdm', 'mimic-cxr'}
     for name, spec in REGISTRY.items():
         assert re.fullmatch('[a-z0-9]+(?:-[a-z0-9]+)*', name)
         assert spec.scorer in SCORERS

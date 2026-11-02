@@ -211,6 +211,7 @@ def test_cancel_handler_preserves_keyboard_interrupt(monkeypatch):
     ('push', 'source_ci_failed', False, True),
     ('push', 'source_ci_cancelled', False, True), ('push', 'candidate_cancelled', False, True),
     ('push', 'progress_unavailable', True, False),
+    ('push', 'contract_failed', False, True),
 ])
 def test_coordinator_build_run_cleanup_and_main_receipt(tmp_path, monkeypatch, trigger, outcome, receipt, stopped):
     from ama.regression.config import REGISTRY
@@ -262,6 +263,7 @@ def test_coordinator_build_run_cleanup_and_main_receipt(tmp_path, monkeypatch, t
         source = ci.source_identity(Path(cfg['source_directory']))['sha256']
         report = {'suite': 'sample', 'status': 'passed' if outcome != 'failed' else 'incomplete',
             'acceptance': 'not_passed' if outcome == 'failed' else 'passed',
+            'deployment_eligible': outcome not in {'failed', 'contract_failed'},
             'harness': {'source_sha256': '0'*64 if outcome == 'source_drift' else source},
             'benchmarks': [{'benchmark': n, 'status': 'passed', 'category': 'accepted'} for n in ci.TASKS]}
         output.mkdir(); ci.write(output/'report.json', report)
@@ -285,7 +287,7 @@ def test_coordinator_build_run_cleanup_and_main_receipt(tmp_path, monkeypatch, t
     code = ci.run(operator, context, tmp_path, output)
     assert (output/'acceptance/acceptance.json').exists() is receipt
     assert (('remote', 'stop') in calls) is stopped
-    assert code == (0 if outcome in {'passed', 'progress_unavailable'} else 2)
+    assert code == (0 if outcome in {'passed', 'progress_unavailable', 'contract_failed'} else 2)
     if outcome.startswith('source_ci_'):
         retained = json.loads((output/'public/report.json').read_text())
         assert retained['category'] == 'source_ci_not_passed' and retained['acceptance'] == 'not_passed'

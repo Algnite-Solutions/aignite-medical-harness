@@ -9,7 +9,7 @@
 ## 自动路径与信任边界
 
 1. 默认分支上的受信 CI coordinator 收到 CI 的 `workflow_run`，从源 run 的确切 SHA 导出 harness。
-2. 全部配置启用任务的 sample 完整通过后，上传 `ama-main-acceptance` artifact，恰含 `acceptance.json` 和 `report.json`。
+2. 全部配置启用任务的 sample 可靠完成且 deployment_eligible=true（Decision/引用/摘要契约仍通过）后，上传 `ama-main-acceptance` artifact，恰含 `acceptance.json` 和 `report.json`。
 3. Spark 的独立 operator 轮询 GitHub 当前 main，查找对应成功 coordinator。
 4. 使用单独 GitHub 只读凭据核验 coordinator 的 workflow path、event、main SHA、attempt 与成功状态；再核验 receipt 指向的源 CI 为当前 main 的成功 push。
 5. 下载该 coordinator 的 artifact，核验 GitHub 提供的 archive SHA-256，以及两个文件的原始字节。API、digest 或身份不可得时停止。
