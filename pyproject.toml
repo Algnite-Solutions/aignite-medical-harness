@@ -30,5 +30,8 @@ include = ["ama*"]
 testpaths = ["tests"]
 markers = [
     "api: real-API integration test (opt-in: RUN_API_TESTS=1 plus provider key env; never run by default)",
+    "loopback: deterministic local HTTP transport; runs in the default suite",
+    "compose: requires the installed Docker Compose parser, without a daemon",
+    "upstream_medagentbench: requires an optional sibling upstream checkout",
 ]
 
