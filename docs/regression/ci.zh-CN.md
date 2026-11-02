@@ -53,4 +53,18 @@ sudo /Users/leahai/ama-ci-runtime/venv/bin/python scripts/install_mini_ci_config
   --staging /Users/leahai/aignite_medical_harness/local_data/ci-cd-stage6-20261031
 ```
 
-只安装配置和服务定义，不创建账户、不启动listener；需先恢复NAS访问。全套离线742 passed、1 skipped，最新实机与剩余门槛见[验收记录](ci-cd-implementation-audit.json)。
+只安装配置和服务定义，不创建账户、不启动listener；需先恢复NAS访问。安装准备阶段离线742 passed、1 skipped，当时实机与剩余门槛见[验收记录](ci-cd-implementation-audit.json)。
+
+## 实时进度（mini → GitHub）
+
+可信 mini 协调器默认每60秒更新同一 `AMA private regression` Check Run 的 output，并在 Actions 日志输出脱敏聚合表。阶段变化立即写本地 `public/progress.json` 和简短日志；GitHub仍按60秒节流。阶段包含预检、镜像构建、候选准备、推理、评分、清理与执行结束，显示当前 benchmark、耗时及距上次进度变化的秒数。它不是剩余时间预测。
+
+每个 benchmark 显示完整处理病例数/总数、运行中 worker 数、执行失败病例数、中断病例数及可解析 Decision 数/总stage数。完整处理表示每个stage都已尝试，可以包含答案错误或无效格式；它不等于验收通过。执行失败计数包括模型API/运行异常、调用预算耗尽、工具或清理失败，不把医学答错或 `invalid_decision` 计入环境失败。运行中是已提交但尚未收尾的独立worker；未启动或有未执行/中断stage的病例不计为完整处理。医学分数与最终契约验收仍由原评分和验收入口决定。
+
+并发scheduler在已有调度边界原子写入无病例ID的聚合 `progress.json`，不新增推理循环、不改已有记录和评分。宿主拒绝符号链接、FIFO、过大/多义文件和越界数字，只重建固定阶段/任务名及整数计数。详细消息、图像、路径、病例ID、工具参数、凭据均不进入进度。旧提交没有此快照、快照无效或硬终止后仍记录活动worker时显示计数不可用，不猜测为已完成。
+
+初始Check创建失败不阻止本地评测；后续上传错误只输出固定提示并在下一周期继续尝试，不改变验收结果。GitHub token仅注入可信协调器步骤，不放入harness/tools容器。每次上传由可终止的短命进程执行（总预算12秒，单请求5秒），退出/取消时先停止上传子进程并收尾发布线程。实时PATCH只更新output，不写status/conclusion，并拒绝更新已completed的Check。workflow末尾仍以原验收结果和job状态写最终结论；进度本身不能用于CD放行。
+
+此实现需随PR进入默认分支后才能验证真实workflow事件链。离线合成进度、模拟GitHub API和停止上传子进程的测试不代表临床回归或自动触发已经通过。
+
+2026-11-02 实时进度功能验证：全套离线763 passed、1 skipped；覆盖真实合成并发、取消、计数脱敏、上传故障和上传进程关停。未发起新的临床模型调用，未将模拟API结果称为GitHub实机验收。

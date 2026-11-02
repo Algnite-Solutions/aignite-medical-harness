@@ -196,6 +196,7 @@ def test_cancel_handler_preserves_keyboard_interrupt(monkeypatch):
     ('push', 'cancelled', False, True), ('push', 'source_drift', False, True),
     ('push', 'source_ci_failed', False, True),
     ('push', 'source_ci_cancelled', False, True), ('push', 'candidate_cancelled', False, True),
+    ('push', 'progress_unavailable', True, False),
 ])
 def test_coordinator_build_run_cleanup_and_main_receipt(tmp_path, monkeypatch, trigger, outcome, receipt, stopped):
     from ama.regression.config import REGISTRY
@@ -237,7 +238,7 @@ def test_coordinator_build_run_cleanup_and_main_receipt(tmp_path, monkeypatch, t
             ci.write(private/'candidate-operation.json', {'changed': True, 'payload': {'action': 'deploy'}})
             ci.signal.raise_signal(ci.signal.SIGTERM)
         return {'candidate_manifest': str(private/'candidate.json')}, {'action': 'deploy'}
-    def execute(site_path, execution_path, output, suite):
+    def execute(site_path, execution_path, output, suite, progress=None):
         cfg = json.loads(execution_path.read_text()); calls.append(('run', suite))
         assert cfg['concurrency'] == 4
         assert cfg['source_directory'].endswith('/context/src')
@@ -254,15 +255,23 @@ def test_coordinator_build_run_cleanup_and_main_receipt(tmp_path, monkeypatch, t
     monkeypatch.setattr(ci, 'export_context', export); monkeypatch.setattr(ci, 'build_images', build)
     monkeypatch.setattr(ci, 'prepare_candidate', tools); monkeypatch.setattr(ci, 'execute_suite', execute)
     monkeypatch.setattr(ci, 'remote', lambda cfg, payload: calls.append(('remote', payload['action'])))
-    context = {'event': trigger, 'head_sha': 'a'*40, 'trigger_conclusion': 'success', 'run_id': '20', 'run_attempt': '1',
+    context = {'repository': 'org/repo', 'event': trigger, 'head_sha': 'a'*40, 'trigger_conclusion': 'success', 'run_id': '20', 'run_attempt': '1',
                'trigger_run_id': '19', 'trigger_run_attempt': '1'}
     if outcome == 'source_ci_failed': context['trigger_conclusion'] = 'failure'
     if outcome == 'source_ci_cancelled': context['trigger_conclusion'] = 'cancelled'
+    if outcome == 'progress_unavailable':
+        from contextlib import contextmanager
+        class BrokenProgress:
+            def update(self, *args, **kwargs): raise OSError('telemetry unavailable')
+        @contextmanager
+        def unavailable(*args):
+            yield BrokenProgress()
+        monkeypatch.setattr(ci, 'from_environment', unavailable)
     output = tmp_path/'20-1'
     code = ci.run(operator, context, tmp_path, output)
     assert (output/'acceptance/acceptance.json').exists() is receipt
     assert (('remote', 'stop') in calls) is stopped
-    assert code == (0 if outcome == 'passed' else 2)
+    assert code == (0 if outcome in {'passed', 'progress_unavailable'} else 2)
     if outcome.startswith('source_ci_'):
         retained = json.loads((output/'public/report.json').read_text())
         assert retained['category'] == 'source_ci_not_passed' and retained['acceptance'] == 'not_passed'

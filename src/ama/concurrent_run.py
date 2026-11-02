@@ -90,6 +90,19 @@ def execute_concurrent(dataset_dir, model, *, concurrency, max_run_seconds=None,
     finished = set()
     termination = 'completed'
     stopping_category = None
+    progress = {'schema': 'ama-run-progress-v1', 'total': len(episodes),
+                'total_turns': sum(len(ep.turns) for ep in episodes), 'started': 0,
+                'finished': 0, 'completed': 0, 'active': 0, 'execution_failed': 0,
+                'interrupted': 0, 'parsed_decisions': 0}
+
+    def persist_progress():
+        # No IDs, text, paths or credentials; optional telemetry cannot fail a run.
+        try:
+            write_json(recorder.run_dir / 'progress.json', progress)
+        except OSError:
+            pass
+
+    persist_progress()
 
     def worker(episode):
         independent = model_factory() if model_factory else BudgetModel(model, cancelled, deadline, gate, rate_limited)
@@ -110,9 +123,14 @@ def execute_concurrent(dataset_dir, model, *, concurrency, max_run_seconds=None,
     def merge(episode, future):
         nonlocal termination, stopping_category
         rows = []
+        worker_failed = False
+        child_termination = None
+        child_tool_error = False
         try:
             child = future.result()
             manifest = json.loads((child / 'manifest.json').read_text())
+            child_termination = manifest.get('termination')
+            child_tool_error = manifest.get('tool_status') == 'error'
             if (manifest.get('output_contract_version') != output_contract_version
                     or manifest.get('output_protocol') != protocol):
                 raise ValueError('child output protocol mismatch')
@@ -128,6 +146,7 @@ def execute_concurrent(dataset_dir, model, *, concurrency, max_run_seconds=None,
             if manifest['termination'] != 'completed':
                 termination = 'completed_with_errors'
         except BaseException as exc:
+            worker_failed = True
             termination = 'completed_with_errors'
             recorder.event('worker_error', episode_id=episode.id, category=type(exc).__name__)
         by_turn = {row['turn_id']: row for row in rows}
@@ -137,6 +156,19 @@ def execute_concurrent(dataset_dir, model, *, concurrency, max_run_seconds=None,
                 'model_calls': 0, 'duration_ms': 0, 'usage': None, 'tool_status': 'not_run'})
             recorder.append('decisions.jsonl', row)
         finished.add(episode.id)
+        progress['finished'] += 1
+        progress['active'] -= 1
+        complete = len(rows) == len(episode.turns) and all(
+            by_turn.get(turn.id, {}).get('termination') not in {None, 'not_executed', 'interrupted'}
+            for turn in episode.turns)
+        progress['completed'] += int(complete)
+        progress['execution_failed'] += int(worker_failed or child_tool_error or child_termination == 'error' or any(
+            row.get('termination') in {'api_error', 'error', 'call_limit'} or row.get('tool_status') == 'error'
+            for row in rows))
+        progress['interrupted'] += int(child_termination == 'interrupted' or any(
+            row.get('termination') == 'interrupted' for row in rows))
+        progress['parsed_decisions'] += sum(isinstance(row.get('decision'), dict) for row in rows)
+        persist_progress()
         recorder.append('workers.jsonl', {'episode_id': episode.id,
             'child_run': recorder.manifest['child_runs'].get(episode.id), 'status': 'recorded'})
 
@@ -152,6 +184,9 @@ def execute_concurrent(dataset_dir, model, *, concurrency, max_run_seconds=None,
                 if episode is None:
                     break
                 active[executor.submit(worker, episode)] = episode
+                progress['started'] += 1
+                progress['active'] += 1
+                persist_progress()
             if not active:
                 break
             try:
@@ -195,4 +230,5 @@ def execute_concurrent(dataset_dir, model, *, concurrency, max_run_seconds=None,
                                  tool_status='error' if any(r.get('tool_status') == 'error' for r in rows) else 'ok')
         write_json(recorder.run_dir / 'messages.json', recorder.messages)
         recorder.finish(termination)
+        persist_progress()
     return recorder.run_dir

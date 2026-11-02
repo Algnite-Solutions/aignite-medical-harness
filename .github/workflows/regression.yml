@@ -49,6 +49,7 @@ jobs:
     steps:
       - name: Mark the tested head pending
         id: head-check
+        continue-on-error: true  # A GitHub outage must not prevent local evaluation.
         uses: actions/github-script@v8
         with:
           script: |
@@ -58,7 +59,7 @@ jobs:
               ...context.repo, name: 'AMA private regression', head_sha: sha,
               status: 'in_progress',
               details_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
-              output: {title: 'Regression queued on mini', summary: 'Fixed-scope DGX regression; no acceptance result yet.'}
+              output: {title: 'Regression preparing on mini', summary: 'Fixed-scope DGX regression; no acceptance result yet.'}
             });
             core.setOutput('check-id', String(result.data.id));
       - name: Checkout trusted coordinator
@@ -77,6 +78,8 @@ jobs:
       - name: Run isolated regression
         env:
           PYTHONPATH: ${{ github.workspace }}/trusted/src
+          AMA_PROGRESS_CHECK_ID: ${{ steps.head-check.outputs.check-id }}
+          AMA_PROGRESS_GITHUB_TOKEN: ${{ github.token }}
         run: |
           "$AMA_CI_RUNTIME/venv/bin/python" -m ama.regression.ci \
             --operator "$AMA_CI_CONFIG" --event "$GITHUB_EVENT_PATH" \

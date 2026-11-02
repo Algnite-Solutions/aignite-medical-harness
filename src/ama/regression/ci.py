@@ -20,9 +20,10 @@ import subprocess
 import time
 
 from .config import REGISTRY, RegressionError, Site
-from .execution import ExecutionConfig, execute_suite, source_identity
+from .execution import ExecutionConfig, execute_suite, notify_progress, source_identity
 from .inputs import canonical, digest, no_symlinks, read_json
 from .layout import bind_site
+from .progress import from_environment
 from ..container_images import build_images, export_context, publish_release, read_release
 
 TASKS = ('mimic-cdm', 'mimic-cxr', 'pathvqa')
@@ -301,7 +302,10 @@ def run(operator, context, repo, output, *, suite='sample', benchmark='all'):
     private = output/'private'; private.mkdir(mode=0o700)
     report = {'suite': suite, 'status': 'incomplete', 'acceptance': 'not_passed', 'benchmarks': []}
     candidate_cleanup = None
-    with cancellation(), (private/'coordinator.log').open('w') as log, redirect_stdout(log), redirect_stderr(log):
+    # Capture Actions stdout before private log redirection. Publisher stops before
+    # this command returns and the workflow writes the final Check Run outcome.
+    with cancellation(), from_environment(output/'public', context.get('repository', '')) as progress, \
+            (private/'coordinator.log').open('w') as log, redirect_stdout(log), redirect_stderr(log):
         try:
             site = Site.model_validate(read_json(Path(operator['site_config'])))
             site, enabled, chosen = select(site, benchmark, suite, context['event'])
@@ -333,6 +337,7 @@ def run(operator, context, repo, output, *, suite='sample', benchmark='all'):
             require(models_path.is_absolute())
             model = read_json(models_path)['models'][cfg.model]
             require(model['base_url'].rstrip('/') == 'http://10.214.105.106:8000/v1' and model['model'] == 'qwen3.6')
+            notify_progress(progress, 'build')
             export_context(repo, context['head_sha'], private/'context')
             build_images(private/'context', private/'build', [cfg.platform])
             release = private/'build'/'release.json'; release_sha = digest(release)
@@ -345,6 +350,7 @@ def run(operator, context, repo, output, *, suite='sample', benchmark='all'):
                     budget.max_run_seconds = SECONDS[name]
                     require(budget.max_calls_per_turn == (24 if name == 'mimic-cdm' else 1))
             if 'mimic-cdm' in chosen:
+                notify_progress(progress, 'candidate', benchmark='mimic-cdm')
                 tools, candidate_cleanup = prepare_candidate(operator, repo, context['head_sha'], private/'build', release_sha, private)
                 for key, value in tools.items(): setattr(cfg, key, value)
             write(private/'site.json', site.model_dump(by_alias=True)); write(private/'execution.json', cfg.model_dump(by_alias=True))
@@ -352,7 +358,7 @@ def run(operator, context, repo, output, *, suite='sample', benchmark='all'):
             suite_seconds = 10800 if suite == 'sample' else int(operator['full_suite_seconds'])
             require(0 < suite_seconds <= 255600)
             with deadline(suite_seconds):
-                report = execute_suite(private/'site.json', private/'execution.json', output/'regression', suite=suite)
+                report = execute_suite(private/'site.json', private/'execution.json', output/'regression', suite=suite, progress=progress)
             require(source_identity(Path(cfg.source_directory))['sha256'] == expected_source)
             require(report.get('harness', {}).get('source_sha256') == expected_source)
             report['harness']['source_git_sha'] = context['head_sha']
@@ -365,6 +371,7 @@ def run(operator, context, repo, output, *, suite='sample', benchmark='all'):
             traceback.print_exc(file=log)
             report.update(status='incomplete', acceptance='not_passed', category='ci_precondition_failed')
         finally:
+            notify_progress(progress, 'cleanup')
             if context['event'] != 'workflow_dispatch' and context.get('trigger_conclusion') != 'success':
                 report.update(status='incomplete', acceptance='not_passed', category='source_ci_not_passed')
             operation = private/'candidate-operation.json'
@@ -398,6 +405,7 @@ def run(operator, context, repo, output, *, suite='sample', benchmark='all'):
                 accepted = output/'acceptance'; accepted.mkdir(mode=0o700)
                 shutil.copyfile(output/'public'/'report.json', accepted/'report.json')
                 write(accepted/'acceptance.json', receipt)
+            notify_progress(progress, 'finished')
             write(output/'finished.json', {'finished_at': time.time(), 'candidate_retained': bool(candidate_cleanup and keep_candidate)})
     return 0 if sanitized['status'] == 'passed' and sanitized['acceptance'] == 'passed' else 2
 

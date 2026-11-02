@@ -390,13 +390,14 @@ def container_command(*, image, platform, name, source, inputs, artifacts, runs,
     return command + [image]
 
 
-def run_container(command, private, name, *, timeout):
+def run_container(command, private, name, *, timeout, progress=None):
     """Keep command output private; cancel the owned container and persist records."""
     with (private / (name + '.stdout')).open('wb') as stdout, (private / (name + '.stderr')).open('wb') as stderr:
         process = subprocess.Popen(command, stdout=stdout, stderr=stderr)
         try:
             return process.wait(timeout=timeout)
         except (KeyboardInterrupt, subprocess.TimeoutExpired):
+            notify_progress(progress, 'cleanup')
             # SIGINT reaches Python's standard run loop, including worker cleanup.
             subprocess.run(['docker', 'kill', '--signal', 'SIGINT', name], stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, timeout=10, check=False)
@@ -467,8 +468,17 @@ def resolve_tools_release(config, runtime_base, harness_release):
     return harness_release
 
 
-def execute_suite(site_file, execution_file, output, *, suite='sample', concurrency=None, baseline=None):
+def notify_progress(progress, stage, **fields):
+    if progress is not None:
+        try:
+            progress.update(stage, **fields)
+        except Exception:
+            pass  # Observability cannot change evaluation behavior.
+
+
+def execute_suite(site_file, execution_file, output, *, suite='sample', concurrency=None, baseline=None, progress=None):
     from .inputs import InputLock
+    notify_progress(progress, 'preflight')
     site_file, execution_file, output = Path(site_file).absolute(), Path(execution_file).absolute(), Path(output).absolute()
     config = ExecutionConfig.model_validate(read_json(execution_file))
     site = Site.model_validate(read_json(site_file))
@@ -553,6 +563,7 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
             elif REGISTRY[name].full_count is not None:
                 row.update(expected_episodes=REGISTRY[name].full_count, expected_turns=REGISTRY[name].full_count)
             report['benchmarks'].append(row)
+            notify_progress(progress, 'preflight', benchmark=name)
             scope = getattr(entry, suite)
             task = runs = lock = started = None
             try:
@@ -674,8 +685,11 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                         command += ['--resume-run', '/resume/' + str(i)]
                 if remote:
                     command += ['--remote-tools', '/config/tools.json']
+                notify_progress(progress, 'inference', benchmark=name, total=counts['episodes'],
+                                total_turns=counts['turns'], runs=runs)
                 started = time.monotonic()
-                returncode = run_container(command, task, stem, timeout=budget.max_run_seconds + 100)
+                returncode = run_container(command, task, stem, timeout=budget.max_run_seconds + 100,
+                    **({'progress': progress} if progress is not None else {}))
                 row.update(wall_seconds=round(time.monotonic() - started, 3), inference_exit_code=returncode)
                 found = list(runs.glob('*/manifest.json'))
                 if len(found) != 1:
@@ -688,6 +702,7 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                     provider_rate_limited = True
                 row['completed_turns_per_minute'] = round(row['completed_turns'] * 60 / row['wall_seconds'], 3)
                 # Scoring resources are accessed only after inference exits.
+                notify_progress(progress, 'scoring', benchmark=name)
                 scoring_identity = score_lock(scope, name=name, suite=suite, base=base)
                 selected_targets = project_targets(scope, lock, scoring_identity,
                                                    task / 'selected-targets.jsonl', base=base)
@@ -697,7 +712,8 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                     score_resources={'targets.jsonl': selected_targets,
                                      'eval.json': local_path(scope.evaluation.rules_file, base),
                                      **scoring_tool_resources(scope, scoring_identity, base)})
-                row['scoring_exit_code'] = run_container(scoring + ['eval', '/runs/' + run.name], task, score_name, timeout=300)
+                row['scoring_exit_code'] = run_container(scoring + ['eval', '/runs/' + run.name], task, score_name, timeout=300,
+                    **({'progress': progress} if progress is not None else {}))
                 if row['scoring_exit_code'] != 0:
                     raise RegressionError('scoring_failed')
                 metrics = read_json(run / 'metrics.json')
@@ -706,6 +722,7 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                 if source_identity(source)['sha256'] != source_id['sha256']:
                     raise RegressionError('harness_source_changed_during_run')
             except (KeyboardInterrupt, subprocess.TimeoutExpired):
+                notify_progress(progress, 'cleanup', benchmark=name)
                 cancelled = True
                 row.update(status='cancelled', category='cancelled_or_budget')
                 if runs is not None:
@@ -724,6 +741,7 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         report['category'] = failure_category(exc, 'execution_setup_failed')
     finally:
+        notify_progress(progress, 'cleanup')
         # Every enabled task remains represented even if setup/cancellation failed.
         recorded = {r['benchmark'] for r in report['benchmarks']}
         for name, entry in site.benchmarks.items():
