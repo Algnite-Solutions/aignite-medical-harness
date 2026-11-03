@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import uuid
 from pathlib import Path
@@ -48,9 +49,7 @@ def create_app(root, output, manifest, token, weights_hash, runner=None):
             raise HTTPException(401, 'unauthorized')
 
     def predict(source, directory, task):
-        args = ['TotalSegmentator', '-i', str(source), '-o', str(directory), '--task', task]
-        if task == 'total_mr':
-            args += ['--roi_subset', 'liver']
+        args = [sys.executable, '-m', 'examples.mri_segmentation.infer', str(source), str(directory), task]
         subprocess.run(args, check=True, timeout=3600, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def worker():
@@ -94,6 +93,10 @@ def create_app(root, output, manifest, token, weights_hash, runner=None):
 
     threading.Thread(target=worker, daemon=True).start()
 
+    @app.get('/health')
+    def health():
+        return {'status':'ok','modality':'MR','tasks':list(TASKS),'gpu_concurrency':1}
+
     @app.post('/jobs', status_code=202)
     def submit(request: Request, authorization: str = Header(default='')):
         auth(authorization)
@@ -134,5 +137,5 @@ def from_env():
     from .runtime import verify
     fingerprint = verify()
     return create_app(os.environ['MRI_INPUT_ROOT'], os.environ['MRI_OUTPUT_ROOT'],
-        json.loads(Path(os.environ['MRI_MANIFEST']).read_text()), os.environ['MRI_TOKEN'],
+        json.loads(Path(os.environ['MRI_MANIFEST']).read_text()), Path(os.environ['MRI_TOKEN_FILE']).read_text().strip(),
         fingerprint)

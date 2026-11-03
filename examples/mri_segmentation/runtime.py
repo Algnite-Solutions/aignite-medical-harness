@@ -12,6 +12,9 @@ def verify():
     if direct.get('vcs_info',{}).get('commit_id') != REVISION:
         raise ValueError('unverified_totalsegmentator_revision')
     root = Path(os.environ['TOTALSEG_WEIGHTS_PATH'])
+    for number in (850,851,852,589):
+        if not any(root.glob(f'Dataset{number}_*/**/checkpoint_final.pth')):
+            raise ValueError(f'missing_model_{number}')
     files = sorted(p for p in root.rglob('*') if p.is_file())
     if not files or not any(p.suffix == '.pth' for p in files):
         raise ValueError('missing_weights')

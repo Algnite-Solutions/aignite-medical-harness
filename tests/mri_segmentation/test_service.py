@@ -83,10 +83,21 @@ def test_ama_adapter(monkeypatch,tmp_path):
         def __exit__(self,*args): pass
         def read(self,n): return json.dumps(self.payload).encode()
     def fake(req,timeout):
-        r=Response(); r.payload={'job_id':'abc','status':'queued'} if req.data else {'status':'empty_mask','artifacts':{'full.png':'hash'}}; return r
-    monkeypatch.setattr(ama_tools,'urlopen',fake)
+        r=Response(); r.payload={'job_id':'a'*32,'status':'queued'} if req.data else {'status':'empty_mask','execution_status':'completed','task':'total_mr','volume_ml':0,'artifacts':{}}; return r
+    class Opener:
+        open=staticmethod(fake)
+    monkeypatch.setattr(ama_tools,'build_opener',lambda *args:Opener())
     submit,status=ama_tools.make_tools(None,'episode')
-    assert 'abc' in submit.invoke(json.dumps({'sequence_id':'s','task':'total_mr'})).text
-    assert status.invoke('{"job_id":"abc"}').evidence_ids==['mri:abc:full.png']
+    assert 'a'*32 in submit.invoke(json.dumps({'sequence_id':'s','task':'total_mr'})).text
+    assert status.invoke(json.dumps({'job_id':'a'*32})).evidence_ids==[]
     with pytest.raises(ValueError): status.invoke('{"job_id":"other"}')
     with pytest.raises(ValueError): submit.invoke('{"sequence_id":"other","task":"total_mr"}')
+
+def test_request_bounds_and_auth(volume,tmp_path):
+    app=create_app(tmp_path,tmp_path/'out',{},'x'*32,'a'*64,lambda *args:None)
+    client=TestClient(app)
+    assert client.get('/health').json()['gpu_concurrency']==1
+    assert client.post('/jobs',content=b'x'*4097).status_code==413
+    assert client.post('/jobs',json=dict(case_id='c',sequence_id='s',task='total_mr')).status_code==401
+    assert client.get('/jobs/unknown').status_code==401
+    assert client.get('/jobs/unknown/artifacts/full.png').status_code==401

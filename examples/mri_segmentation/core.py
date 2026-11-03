@@ -8,7 +8,7 @@ from scipy import ndimage
 from PIL import Image
 
 REVISION = 'c59be95b839252dd993e1e32ff3369168d9f4eab'
-PROTOCOL = dict(revision=REVISION, version=1, fast=False, device='gpu',
+PROTOCOL = dict(revision=REVISION, version=2, threads_resample=2, threads_save=1, torch_threads=4, gpu_memory_fraction=.15, fast=False, device='gpu',
                 connectivity=26, margin_mm=10, max_voxels=64000000,
                 max_file_bytes=536870912, geometry_atol=1e-5)
 TASKS = {'total_mr': 'liver', 'liver_lesions_mr': 'liver_lesions'}
