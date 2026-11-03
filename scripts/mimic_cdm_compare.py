@@ -5,7 +5,7 @@ import argparse
 import json
 from pathlib import Path
 
-from ama.runner import DECISION_PROMPT
+from ama.runner import LEGACY_DECISION_PROMPT as DECISION_PROMPT
 from ama.importers.mimic_cdm_benchmark import INSTRUCTIONS, VARIANTS
 
 

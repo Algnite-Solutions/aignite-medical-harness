@@ -28,6 +28,8 @@ class Agent:
         self.on_event = on_event
         self.evidence_ids: set[str] = set()
         self.evidence_releases: list[dict] = []
+        self.tool_events: list[dict] = []
+        self.tool_call_ids: set[str] = set()
 
     def _emit(self, kind: str, value=None) -> None:
         if self.on_event is not None:
@@ -61,6 +63,9 @@ class Agent:
                 finally:
                     call["duration_ms"] = int((time.monotonic() - started) * 1000)
                     call["usage"] = getattr(self.model, "last_usage", None)
+                    metadata = getattr(self.model, 'last_response_metadata', None)
+                    if metadata is not None:
+                        call['response_metadata'] = metadata
                     self.calls.append(call)
 
                 # 2. 没有工具调用，就是本次 chat 的最终回答。
@@ -74,33 +79,48 @@ class Agent:
                 if not isinstance(requests, list):
                     raise ModelError("tool_calls must be a list")
                 ids = [r.get("id") if isinstance(r, dict) else None for r in requests]
-                if any(not isinstance(i, str) or not i for i in ids) or len(set(ids)) != len(ids):
-                    raise ModelError("tool calls require unique non-empty IDs")
+                if (any(not isinstance(i, str) or not i for i in ids) or len(set(ids)) != len(ids)
+                        or self.tool_call_ids.intersection(ids)):
+                    raise ModelError("tool calls require unique non-empty IDs throughout the Agent session")
+                self.tool_call_ids.update(ids)
 
                 # 3. 每个调用都先有对应 tool 消息，再附图像，最后回到模型。
                 attachments = []
                 for request in requests:
                     function = request.get("function") or {}
                     self._emit("tool_call", function)
+                    event = {"tool_call_id": request["id"], "name": function.get("name"), "status": "error"}
+                    pending = None
                     try:
                         if request.get("type") != "function":
                             raise ValueError("unsupported tool call type")
                         name = function["name"]
                         if name not in self.tools:
                             raise ValueError(f"unknown tool: {name}")
-                        result = self.tools[name].invoke(function.get("arguments", "{}"))
+                        result = self.tools[name].invoke_call(function.get("arguments", "{}"), request["id"])
                         text = result.text or "Image result attached."
+                        if result.status != "ok":
+                            text = json.dumps({"status": result.status, "error": result.error, "text": text}, ensure_ascii=False)
+                        call_attachments = []
                         for path in result.images:
-                            attachments.extend([f"Tool image: call_id={request['id']}, name={name}", image(path)])
+                            call_attachments.extend([f"Tool image: call_id={request['id']}, name={name}", image(path)])
                         if result.evidence_ids:
                             text += "\nCiteable evidence IDs: " + json.dumps(result.evidence_ids)
                             self.evidence_ids.update(result.evidence_ids)
-                            self.evidence_releases.append({"tool_call_id": request["id"],
+                            self.evidence_releases.append({"source": "tool", "tool_call_id": request["id"],
                                                            "name": name, "evidence_ids": result.evidence_ids})
-                    except Exception as exc:
-                        text = json.dumps({"error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False)
+                        attachments.extend(call_attachments)
+                        event.update(status=result.status, error=result.error)
+                    except BaseException as exc:
+                        event.update(status="error", error="interrupted" if isinstance(exc, KeyboardInterrupt) else f"{type(exc).__name__}: {exc}")
+                        text = json.dumps({"error": event["error"]}, ensure_ascii=False)
+                        if not isinstance(exc, Exception):
+                            pending = exc
                     self.history.append({"role": "tool", "tool_call_id": request["id"], "content": text})
+                    self.tool_events.append(event)
                     self._emit("tool_result", text)
+                    if pending is not None:
+                        raise pending
                 if attachments:
                     self.history.append({"role": "user", "content": content(attachments)})
             raise CallLimitExceeded(f"maximum model calls per chat reached: {self.max_calls}")

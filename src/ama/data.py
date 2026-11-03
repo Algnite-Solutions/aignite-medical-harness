@@ -177,8 +177,13 @@ def load_dataset(folder: Path, with_targets: bool = False) -> Dataset:
     return Dataset(folder, info, episodes, targets, eval_config)
 
 
-def validate_visible_files(dataset: Dataset) -> None:
-    """Run-safe structural validation; never opens evaluator or provenance files."""
+def validate_visible_files(dataset: Dataset, *, check_files: bool = True) -> None:
+    """Run-safe validation; external-resource callers must validate files separately.
+
+    check_files=False retains path/structure validation, without requiring a local
+    artifact mount. The default run behavior still requires all local files.
+    Never opens evaluator or provenance files.
+    """
     ids = [episode.id for episode in dataset.episodes]
     if len(ids) != len(set(ids)) or not ids:
         raise ValueError("episode IDs must be unique and non-empty")
@@ -198,7 +203,7 @@ def validate_visible_files(dataset: Dataset) -> None:
         for turn in episode.turns:
             for evidence in turn.evidence:
                 if evidence.file and (not _safe_file(dataset.folder, evidence.file)
-                                      or not (dataset.folder / evidence.file).is_file()):
+                                      or (check_files and not (dataset.folder / evidence.file).is_file())):
                     raise ValueError(f"{episode.id}: unsafe or missing evidence file {evidence.file!r}")
     for split, members in dataset.info.splits.items():
         missing = set(members) - set(ids)

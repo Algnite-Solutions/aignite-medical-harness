@@ -95,6 +95,7 @@ def merge_batch(root: Path, batch: dict) -> Path:
     return merged
 
 
+# This frozen experiment remains V2; generic ama run uses the current V3 protocol.
 def run_batch(dataset: Path, model_name: str, out: Path, *, config: Path = Path("ama.json"),
               tools: Path | None = None, timeout: float = 120, max_calls: int = 24,
               delay: float = 3) -> Path:
@@ -130,7 +131,7 @@ def run_batch(dataset: Path, model_name: str, out: Path, *, config: Path = Path(
             if previous and _decision(Path(previous))["termination"] == "completed":
                 continue
             run = execute(dataset, model, episode_ids=[case_id], runs_root=out / "shards",
-                          tools_path=tools, max_calls=max_calls)
+                          tools_path=tools, max_calls=max_calls, output_contract_version=2)
             row = _decision(run)
             batch["runs"][case_id] = str(run)
             batch["attempts"].setdefault(case_id, []).append(str(run))

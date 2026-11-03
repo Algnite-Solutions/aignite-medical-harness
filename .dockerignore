@@ -1,0 +1,15 @@
+# Deny by default, even when somebody accidentally builds from the repository root.
+**
+!pyproject.toml
+!src/
+!src/ama/
+!src/ama/**/
+!src/ama/**/*.py
+!src/ama/importers/pathvqa-source.lock.json
+!src/ama/_vendor/automedbench_report/LICENSE
+!src/ama/_vendor/automedbench_report/SOURCE.json
+!deploy/
+!deploy/Dockerfile
+!deploy/locks/
+!deploy/locks/*.txt
+!context-manifest.json

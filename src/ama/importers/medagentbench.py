@@ -971,3 +971,17 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def configure_cli(parser):
+    connection = parser.add_mutually_exclusive_group()
+    connection.add_argument('--fhir-base', default='http://localhost:8080/fhir/')
+    connection.add_argument('--snapshot', type=Path)
+    parser.add_argument('--id', action='append', dest='ids')
+    parser.add_argument('--limit', type=int)
+    parser.add_argument('--timeout', type=float, default=60)
+
+
+def import_from_cli(args):
+    return import_medagentbench(args.source, args.out, fhir_base=args.fhir_base,
+                               snapshot=args.snapshot, ids=args.ids, limit=args.limit, timeout=args.timeout)

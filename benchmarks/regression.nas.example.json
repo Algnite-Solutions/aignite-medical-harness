@@ -1,0 +1,13 @@
+{
+  "schema": "ama-regression-site-v1",
+  "inference": {"thinking": true, "temperature": 0, "max_tokens": 8192},
+  "nas_root": "/mnt/nas/data",
+  "benchmarks": {
+    "mimic-cdm": {"enabled": true, "view": "interactive"},
+    "mimic-cxr": {"enabled": true},
+    "pathvqa": {"enabled": false},
+    "medagentbench": {"enabled": false},
+    "rocov2": {"enabled": false},
+    "symptom2disease": {"enabled": false}
+  }
+}

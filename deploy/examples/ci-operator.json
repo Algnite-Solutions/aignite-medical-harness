@@ -1,0 +1,30 @@
+{
+  "schema": "ama-ci-operator-v1",
+  "site_config": "/usr/local/etc/ama/site.json",
+  "execution_config": "/usr/local/etc/ama/execution.json",
+  "output_root": "/Users/leahai/ama-ci-runtime/runs",
+  "nas_root": "/Volumes/nas-data",
+  "allowed_input_roots": [
+    "/Volumes/nas-data/processed/ama-evaluation/mimic-cdm/sample/inputs",
+    "/Volumes/nas-data/processed/ama-evaluation/mimic-cxr/sample/inputs",
+    "/Volumes/nas-data/processed/ama-evaluation/pathvqa/sample/inputs"
+  ],
+  "allowed_artifact_roots": ["/Volumes/nas-data/REPLACE-WITH-IMAGE-ONLY-DIRECTORY"],
+  "allowed_evaluation_roots": ["/Volumes/nas-data/REPLACE-WITH-SCORING-ONLY-DIRECTORY"],
+  "releases_directory": "/Volumes/nas-data/ama-images",
+  "full_suite_seconds": 10800,
+  "tools": {
+    "ssh_host": "ama-spark",
+    "ssh_config": "/usr/local/etc/ama/ssh_config",
+    "python": "/home/ama-tools/runtime/venv/bin/python",
+    "token_file": "/home/ama-tools/.config/ama/candidate.token",
+    "remote_nas_root": "/mnt/nas/data",
+    "pinned_config": "/usr/local/etc/ama/candidate.json",
+    "pinned_state": "/home/ama-tools/runtime/candidates/pinned",
+    "pinned_release_manifest": "/Volumes/nas-data/ama-images/PINNED/release.json",
+    "state_root": "/home/ama-tools/runtime/candidates",
+    "base_url": "http://10.214.105.106:{port}",
+    "candidate_port_base": 19000,
+    "candidate_port_count": 1000
+  }
+}
