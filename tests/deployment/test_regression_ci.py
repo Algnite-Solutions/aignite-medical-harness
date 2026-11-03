@@ -7,6 +7,7 @@ import pytest
 
 from ama.regression import ci
 from ama.regression.config import Site, RegressionError
+from tests.support.remote_tools import environment
 
 
 def event(kind='pull_request'):
@@ -302,8 +303,23 @@ def test_coordinator_build_run_cleanup_and_main_receipt(tmp_path, monkeypatch, t
         assert value['site_config_sha256'] == ci.digest(site_file)
 
 
+@pytest.fixture
+def ci_tools_server(environment):
+    import threading
+    from ama.remote_tools.service import ToolsHTTPServer
+    server = ToolsHTTPServer(('127.0.0.1', 0), environment[2])
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield environment, server.server_address[1]
+    finally:
+        server.shutdown(); server.server_close(); thread.join()
+
+
 @pytest.mark.parametrize('changed', [False, True])
-def test_candidate_reuse_or_deploy_has_explicit_release_and_state(tmp_path, monkeypatch, changed):
+@pytest.mark.parametrize('remote_env', ['AMA_TOOLS_TOKEN', 'OTHER_LOCAL_SECRET'])
+def test_candidate_reuse_or_deploy_has_explicit_release_and_state(
+        tmp_path, monkeypatch, changed, remote_env, ci_tools_server):
     from ama.deployment import CandidateConfig
     from tests.support.deployment import make_release
     release = make_release(tmp_path/'release')
@@ -315,19 +331,29 @@ def test_candidate_reuse_or_deploy_has_explicit_release_and_state(tmp_path, monk
     conf = tmp_path/'candidate.json'; ci.write(conf, pinned.model_dump(by_alias=True))
     published = tmp_path/'published'; published.mkdir()
     private = tmp_path/'123-1'/'private'; private.mkdir(parents=True)
+    environment, port = ci_tools_server
+    dataset, _, service, original_client = environment
     cfg = {'pinned_config': str(conf), 'pinned_state': '/operator/candidates/candidate-pinned/state',
            'pinned_release_manifest': str(release), 'remote_nas_root': '/remote/nas',
            'state_root': '/operator/candidates', 'token_file': '/operator/token',
            'candidate_port_base': 19000, 'candidate_port_count': 100,
-           'base_url': 'http://spark:{port}'}
+           'base_url': f'http://127.0.0.1:{port}'}
     operator = {'tools': cfg, 'nas_root': str(tmp_path), 'releases_directory': str(published)}
     monkeypatch.setattr(ci, 'pin_changes', lambda *a: changed)
+    monkeypatch.setenv('TOOLS_TOKEN', 'synthetic-token')
+    monkeypatch.setenv('AMA_TOOLS_TOKEN', 'wrong-container-token')
+    monkeypatch.setenv('OTHER_LOCAL_SECRET', 'wrong-unrelated-secret')
+    import os
+    before_environment = dict(os.environ)
+    readiness = original_client.config.model_dump(by_alias=True)
+    readiness.update(base_url='http://localhost:1', token_env=remote_env)
+    before_readiness = copy.deepcopy(readiness)
     calls = []
     def remote(config, payload):
         calls.append(payload)
         return {'manifest': {'status': 'ready', 'code_sha': payload['config']['code_sha'],
                              'release_sha256': payload['config']['release_sha256']},
-                'client': {'base_url': 'http://localhost:1'}}
+                'client': readiness}
     monkeypatch.setattr(ci, 'remote', remote)
     result, cleanup = ci.prepare_candidate(operator, tmp_path, 'a'*40, release.parent, ci.digest(release), private)
     assert result['tools_release_sha256'] == ci.digest(release)
@@ -341,6 +367,31 @@ def test_candidate_reuse_or_deploy_has_explicit_release_and_state(tmp_path, monk
         assert calls[0]['config']['host_port'] == 18082
         assert result['tools_release_manifest'] == str(release)
     assert 'TOOLS_TOKEN' not in json.dumps(calls[0].get('token', {}))
+    tools = json.loads(Path(result['remote_tools']).read_text())
+    assert tools == {**before_readiness, 'base_url': cfg['base_url'], 'token_env': 'TOOLS_TOKEN'}
+    assert readiness == before_readiness
+    assert dict(os.environ) == before_environment
+    assert not any(value in Path(result['remote_tools']).read_text()
+                   for value in ('synthetic-token', 'wrong-container-token', 'wrong-unrelated-secret'))
+    # The regular probe and Agent runner both load this exact serialized config.
+    from ama.remote_tools.cli import main as tools_main
+    assert tools_main(['probe', '--config', result['remote_tools']]) == 0
+    from ama.runner import execute
+    from tests.support.fakes import FakeModel, call, calls as model_calls, decision
+    model = FakeModel(model_calls(call('read', '{"count":2}', 'real-call')),
+                      decision('t1', {'caption': 'synthetic'}, ['hpi', 'tool-data']),
+                      decision('t2', {'caption': 'synthetic'}, ['later']))
+    run = execute(dataset, model, episode_ids=['case-A'], runs_root=tmp_path/'runs',
+                  remote_tools=result['remote_tools'])
+    assert json.loads((run/'manifest.json').read_text())['tool_status'] == 'ok'
+    assert not service.sessions
+    assert dict(os.environ) == before_environment and readiness == before_readiness
+    # Other populated env names must never become fallback credentials.
+    from ama.remote_tools.client import ClientConfig, RemoteClient
+    from ama.remote_tools.protocol import RemoteError
+    monkeypatch.delenv('TOOLS_TOKEN')
+    with pytest.raises(RemoteError, match='token_missing'):
+        RemoteClient(ClientConfig.model_validate(tools)).info()
 
 
 def test_public_fingerprint_survives_all_known_execution_identity_fields():
