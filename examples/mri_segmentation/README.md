@@ -100,3 +100,27 @@ Remaining acceptance gates: stronger per-task model-bundle completeness checks,
 durable jobs/graceful shutdown, container build/egress checks,
 actual DGX resource check, two real task runs and local overlay review. Trusted aligned annotations,
 if available, must be evaluated separately without entering inference preprocessing.
+
+## DGX single-case engineering run (2026-11-03)
+
+A one-off isolated container successfully ran `total_mr`, `roi_subset=['liver']`,
+on one original T1_PV volume selected from the existing controlled MRI manifest.
+No manual ROI was read. Input: 512×512×76, approximately 0.8203×0.8203×3 mm.
+Output shape/affine/spacing passed checks. Predicted liver volume: 1092.2048 mL.
+Inference plus measurement: 18.236 seconds (excludes startup and model hashing).
+PyTorch peak allocated CUDA memory: 2,620,505,600 bytes; this is NOT total process
+or container peak memory. Container exited 0, OOMKilled=false; limit was 24 GiB.
+Network disabled during inference; NAS/model mounts read-only. No images or masks
+are committed. This does not validate segmentation accuracy or the asynchronous
+HTTP/AMA production deployment. Lesion inference remains untested.
+
+Actual runtime: ARM64 GB10, CUDA 13, PyTorch 2.11.0+cu130, Python 3.12.13.
+Base image ID: 71944f077d9807b57e8b0c0591baf78712420c081dbbaf2f9ac7f99c96f049d0.
+GitHub access failed inside build; copied the verified full official Git repository
+and installed the same commit through a local git+file URL. A shallow copy failed;
+full history fixed installation. The default MRI task checks weights 850 AND 851,
+even with liver-only output, and uses 852 for automatic cropping. All three were
+predownloaded through the existing host proxy. Any standalone Python-API runner
+must protect its entry point with `if __name__ == '__main__'` for multiprocessing.
+Earlier statements about SSH and container validation describe the initial draft;
+this run supersedes those specific blockers, not remaining acceptance gates.
