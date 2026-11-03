@@ -31,8 +31,8 @@ ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36
 GitHub Actions 在发往 `main` 的 PR 和 `main` 更新时，使用 Python 3.11 运行确定性测试与 CLI 安装检查。
 CI 无需模型 API 密钥。
 
-内网统一回归的准备状态、双镜像部署架构与同一 PR 的七阶段计划见
-[统一评测环境](docs/regression/README.zh-CN.md)。当前完成阶段1–4：准备审计、输入预检、远端工具、双镜像/NAS分发及实际候选/挂载隔离验证；尚未完成真实模型回归验收。
+内网回归的数据准备、双镜像部署、远端工具、DGX Qwen CI 与共享环境提升见
+[回归评测指南](docs/regression/README.zh-CN.md)，其中包含当前实测结果及其适用边界。
 
 模型在 `ama.json` 注册；测试假模型只放在 tests，不是运行选项。
 注册成功不代表服务一定支持图像或工具，二者混用还需小样本检查。

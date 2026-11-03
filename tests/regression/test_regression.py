@@ -1,5 +1,5 @@
 """Behavioral tests for frozen inputs, privacy boundaries and installed workflows."""
-from tests.support.regression import write_json, make_source, configured_scope, cdm_source
+from tests.support.regression import write_json, make_source, configured_scope, cdm_source, preflight_execution
 import builtins
 from copy import deepcopy
 import io
@@ -26,7 +26,14 @@ from ama.regression.prepare import prepare_bundle
 
 
 def row(config, suite='sample'):
-    result = check(Site.model_validate(config), suite=suite, names=['rocov2'])
+    scope = config['benchmarks']['rocov2'].get(suite)
+    execution = None
+    if scope is not None:
+        model = scope['model'] or {}
+        execution = preflight_execution(Path(scope['inputs']['directory']).parent,
+            capabilities={k: model.get(k) for k in ('vision', 'tools')},
+            budgets={suite: {'rocov2': scope['budget']}} if scope['budget'] else {})
+    result = check(Site.model_validate(config), suite=suite, names=['rocov2'], execution_file=execution)
     assert result['stage'] == 'input_preflight' and result['acceptance'] == 'not_run'
     assert result['remote_readiness'] == 'not_checked'
     return result['benchmarks'][0]
@@ -109,7 +116,8 @@ def test_check_works_with_entire_evaluation_and_tools_unavailable(bundle, monkey
     assert row(config)['status'] == 'ready'
     config_path = out / 'site.json'
     write_json(config_path, config)
-    assert main(['regression', 'check', '--config', str(config_path)]) == 0
+    assert main(['regression', 'check', '--config', str(config_path),
+                 '--execution-config', str(out / 'preflight-execution.json')]) == 0
     # Remove every evaluation file; input preflight still succeeds.
     # This deletion occurs outside the checked path and doesn't weaken the trap.
 
@@ -247,7 +255,7 @@ def test_static_capabilities_and_missing_configuration(bundle):
     scope['model'] = scope['budget'] = None
     result = row(config)
     assert result['input_status'] == 'verified' and result['status'] == 'blocked'
-    assert result['issues'] == ['model_not_configured', 'budget_not_configured']
+    assert result['issues'] == ['model_capability_unverified', 'budget_not_configured']
 
 
 def test_cli_argument_errors_and_missing_config_are_safe(capsys, tmp_path):
@@ -360,7 +368,9 @@ def test_cdm_synthetic_contract_prepares_and_describes_tools(tmp_path):
     scope['model']['tools']=True
     config={'schema':'ama-regression-site-v1','benchmarks':{'mimic-cdm':{
         'enabled':True,'view':'interactive','sample':scope}}}
-    assert check(Site.model_validate(config),names=['mimic-cdm'])['benchmarks'][0]['status']=='ready'
+    execution = preflight_execution(tmp_path, capabilities={'vision': True, 'tools': True},
+        budgets={'sample': {'mimic-cdm': scope['budget']}})
+    assert check(Site.model_validate(config),names=['mimic-cdm'], execution_file=execution)['benchmarks'][0]['status']=='ready'
     assert read_json(out/'tools/tool-data.json')['status']=='prepared'
 
 

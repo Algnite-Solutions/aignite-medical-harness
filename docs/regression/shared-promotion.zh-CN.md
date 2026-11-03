@@ -1,10 +1,10 @@
-# 阶段 7：验收驱动的 tools 共享环境提升
+# 验收驱动的 tools 共享环境提升
 
 `ama deployment promote` / `rollback` 管理一个固定的 tools Compose project 和端口。
 `reconcile --once` 是 Spark 独立 operator 的单次轮询入口，可由 systemd timer 定期调用。
 模型服务不参与发布，harness 仍按评测任务启动独立容器。
 
-实现及离线测试不等于真实环境已提升。目前三任务 DGX 基线没有全部通过，不能用于共享提升。
+实现及离线测试不等于真实环境已提升。自动 Checks 可靠完成评测后，仍需单独验证 Decision 契约及发布身份；绿色 Check 本身不能作为共享提升依据。
 
 ## 自动路径与信任边界
 

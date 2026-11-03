@@ -61,7 +61,7 @@ def check(site, *, suite='sample', names=None, base=Path('.'), execution_file=No
     execution = model = None
     enabled_selected = any(site.benchmarks.get(name) and site.benchmarks[name].enabled
                            for name in selected_names(names))
-    if site.schema_name == 'ama-regression-site-v2' and execution_file is not None and enabled_selected:
+    if execution_file is not None and enabled_selected:
         from .execution import ExecutionConfig
         execution_file = Path(execution_file).absolute()
         execution = ExecutionConfig.model_validate(read_json(execution_file))
@@ -79,12 +79,11 @@ def check(site, *, suite='sample', names=None, base=Path('.'), execution_file=No
             continue
         try:
             scope = resolve_scope(site, base, name, suite)
-            if site.schema_name == 'ama-regression-site-v2':
-                if execution is None:
-                    raise RegressionError('execution_config_required')
-                from .inference import capability_issues, inference_identity, resolve_inference
-                resolved = resolve_inference(site, name, model, thinking_adapter=execution.thinking_adapter)
-                row['inference'] = inference_identity(resolved)
+            if execution is None:
+                raise RegressionError('execution_config_required')
+            from .inference import capability_issues, inference_identity, resolve_inference
+            resolved = resolve_inference(site, name, model, thinking_adapter=execution.thinking_adapter)
+            row['inference'] = inference_identity(resolved)
             inputs = local_path(scope.inputs.directory, base)
             evaluation = local_path(scope.evaluation.directory, base)
             # Lexical comparison only: never resolve, stat, traverse or open evaluation.
@@ -94,31 +93,20 @@ def check(site, *, suite='sample', names=None, base=Path('.'), execution_file=No
                                    suite=suite, version=scope.version, scorer=scope.scorer,
                                    artifact_root=local_path(scope.inputs.artifact_root, base) if scope.inputs.artifact_root else None)
             row.update(input_status='verified', evaluation_status='not_checked', **counts)
-            issues = []
-            if site.schema_name == 'ama-regression-site-v2':
-                issues.extend(capability_issues(name, execution.model_capabilities))
-            elif scope.model is None:
-                issues.append('model_not_configured')
-            else:
-                required = [getattr(scope.model, capability) for capability in ('vision', 'tools')
-                            if getattr(REGISTRY[name], capability)]
-                if False in required:
-                    issues.append('model_capability_missing')
-                elif None in required:
-                    issues.append('model_capability_unverified')
-            budget = (execution.budgets.get(suite, {}).get(name) if execution else scope.budget)
+            issues = capability_issues(name, execution.model_capabilities)
+            budget = execution.budgets.get(suite, {}).get(name)
             if budget is None:
                 issues.append('budget_not_configured')
             if REGISTRY[name].tools and (scope.tool_data is None or scope.tool_data.status != 'prepared'):
                 issues.append('tool_data_not_prepared')
-            row.update(model_status='configured' if execution or scope.model else 'not_configured',
+            row.update(model_status='configured',
                        budget_status=budget.evidence if budget else 'not_configured',
                        tool_data_status=(scope.tool_data.status if scope.tool_data else 'not_applicable'))
             if issues:
                 row.update(category=issues[0], issues=issues)
             else:
                 row.update(status='ready', category='input_preflight_only',
-                           model_reproducibility='identity_recorded' if not execution and scope.model.identity else 'alias_only')
+                           model_reproducibility='alias_only')
         except RegressionError as exc:
             row['category'] = exc.category
         except (OSError, ValueError, KeyError, TypeError):
@@ -146,7 +134,7 @@ def main(argv=None):
             p.add_argument('--suite', choices=['sample', 'full'], default='sample')
             p.add_argument('--benchmark', action='append')
             if name == 'check':
-                p.add_argument('--execution-config', type=Path, help='model connection and budgets; required for site v2')
+                p.add_argument('--execution-config', type=Path, help='model connection and budgets; required for enabled benchmarks')
         run = sub.add_parser('run', help='isolated standard run → eval with bounded episode workers')
         run.add_argument('--config', required=True, type=Path, help='site input/scoring scopes')
         run.add_argument('--execution-config', required=True, type=Path, help='verified release, model and explicit budgets')

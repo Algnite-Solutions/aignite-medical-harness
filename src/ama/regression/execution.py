@@ -538,12 +538,10 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
         resolved_models = {name: resolve_inference(site, name, base_model,
             thinking_adapter=config.thinking_adapter)
             for name, entry in site.benchmarks.items() if entry.enabled}
-        if site.schema_name == 'ama-regression-site-v2' and resolved_models:
-            model = next(iter(resolved_models.values()))
+        model = next(iter(resolved_models.values()))
         # Model validates the options without exposing the resolved key.
         from ..model import Model
         Model(config.model, model)
-        model_identity = canonical(model)
         key_env = model['api_key_env']
         request = urllib.request.Request(model['base_url'].rstrip('/') + '/models',
             headers={'Authorization': 'Bearer ' + os.environ[key_env]})
@@ -555,17 +553,13 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
         if config.recovery is not None:
             recovery_file = private / 'recovery.json'
             write_json(recovery_file, config.recovery.model_dump()); recovery_file.chmod(0o444)
-        model_file = private / 'model.json'
-        write_json(model_file, {'models': {config.model: model}}); model_file.chmod(0o444)
         report.update(harness={'image_id': image.image_id, 'image_code_sha': release.code_sha,
                                'source_sha256': source_id['sha256'], 'source_overlay': True},
                       release_sha256=config.release_sha256,
                       model_identity={'alias': config.model, 'requested_id': model['model'],
-                                      'config_sha256': model_identity, 'reproducibility': 'alias_only'})
-        if site.schema_name == 'ama-regression-site-v2':
-            report['model_identity'].pop('config_sha256')
-            report['model_identity'].update(base_config_sha256=canonical(base_model),
-                                            inference_resolution='per_benchmark')
+                                      'reproducibility': 'alias_only',
+                                      'base_config_sha256': canonical(base_model),
+                                      'inference_resolution': 'per_benchmark'})
         git_head = subprocess.run(['git', '-C', str(source.parent), 'rev-parse', 'HEAD'],
                                   capture_output=True, text=True, check=False)
         if git_head.returncode == 0:
@@ -591,19 +585,16 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                     raise RegressionError('provider_rate_limited')
                 if scope is None:
                     raise RegressionError('scope_not_configured')
-                if site.schema_name == 'ama-regression-site-v1' and scope.model is not None and scope.model.alias != config.model:
-                    raise RegressionError('model_scope_mismatch')
                 model = resolved_models[name]
                 model_identity = canonical(model)
-                if site.schema_name == 'ama-regression-site-v2':
-                    issues = capability_issues(name, config.model_capabilities)
-                    if issues:
-                        raise RegressionError(issues[0])
-                    # A capability-based inventory exception is bound to the actual request,
-                    # not to a base alias whose generation options may have changed.
-                    if available.get('object') == 'unsupported_model_inventory':
-                        fetch_model_inventory(request, config=config, model=model, runtime_base=runtime_base)
-                    row['inference'] = inference_identity(model)
+                issues = capability_issues(name, config.model_capabilities)
+                if issues:
+                    raise RegressionError(issues[0])
+                # A capability-based inventory exception is bound to the actual request,
+                # not to a base alias whose generation options may have changed.
+                if available.get('object') == 'unsupported_model_inventory':
+                    fetch_model_inventory(request, config=config, model=model, runtime_base=runtime_base)
+                row['inference'] = inference_identity(model)
                 budget = config.budgets.get(suite, {}).get(name)
                 if budget is None or budget.max_run_seconds is None:
                     raise RegressionError('explicit_run_budget_required')
@@ -664,10 +655,9 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                     remote = (client_path, client_config.token_env)
                     candidate_id = candidate_identity_sha256(candidate)
                 task = private / name; task.mkdir(mode=0o700)
-                if site.schema_name == 'ama-regression-site-v2':
-                    model_file = task / 'model.json'
-                    write_json(model_file, {'models': {config.model: model}})
-                    model_file.chmod(0o444)
+                model_file = task / 'model.json'
+                write_json(model_file, {'models': {config.model: model}})
+                model_file.chmod(0o444)
                 runs = task / 'runs'; runs.mkdir(mode=0o777); runs.chmod(0o777)
                 identity = {'suite': suite, 'benchmark': name, 'input_lock_sha256': scope.inputs.lock_sha256,
                     'scoring_lock_sha256': scope.evaluation.lock_sha256, 'scorer': scope.scorer,
@@ -685,10 +675,9 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                     identity['tool_probe_timeout_seconds'] = min(config.tool_probe_timeout_seconds, budget.max_run_seconds or 600)
                 if remote and config.tools_release_sha256:
                     identity['tools_release_sha256'] = config.tools_release_sha256
-                if site.schema_name == 'ama-regression-site-v2':
-                    identity['regression_config_version'] = site.schema_name
-                    from ..decisions import CURRENT_OUTPUT_CONTRACT_VERSION
-                    identity['output_contract_version'] = CURRENT_OUTPUT_CONTRACT_VERSION
+                identity['regression_config_version'] = site.schema_name
+                from ..decisions import CURRENT_OUTPUT_CONTRACT_VERSION
+                identity['output_contract_version'] = CURRENT_OUTPUT_CONTRACT_VERSION
                 from .reporting import scorer_identity
                 identity['scorer_implementation_sha256'] = scorer_identity(source)
                 identity['inference_sha256'] = canonical(row.get('inference', {}))
@@ -724,8 +713,7 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                 if row.get('output_protocol') is not None:
                     identity['output_protocol_sha256'] = canonical(row['output_protocol'])
                     row['fingerprint'] = canonical(identity)
-                if site.schema_name == 'ama-regression-site-v2':
-                    row['checks']['output_contract_matches'] = row['output_contract_version'] == identity['output_contract_version']
+                row['checks']['output_contract_matches'] = row['output_contract_version'] == identity['output_contract_version']
                 if row['http_429'] and (config.recovery is None or concurrency != 1):
                     provider_rate_limited = True
                 row['completed_turns_per_minute'] = round(row['completed_turns'] * 60 / row['wall_seconds'], 3)

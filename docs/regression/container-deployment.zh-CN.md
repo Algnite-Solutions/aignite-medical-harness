@@ -1,7 +1,6 @@
-# 阶段4：双镜像、NAS发布包与手动候选部署
+# 双镜像、NAS发布包与手动候选部署
 
-更新：2026-10-28。当前提供手动入口，阶段6再自动触发，阶段7才提升共享环境。
-本文件的操作步骤不等于实际执行证据；构建平台、测试提交与真实环境结果以单独的阶段4审计为准。
+本页提供构建、NAS 分发及隔离候选部署入口；自动调度见[回归 CI](ci.zh-CN.md)，共享切换见[环境提升](shared-promotion.zh-CN.md)。构建及部署操作应独立记录平台、提交和镜像身份。
 原CDM open100仍缺失，基础设施可用合成100例经**真实CDM适配器**验证，不能据此报告三个任务或600条真实模型验收通过。
 
 ## 发布形式与身份
@@ -158,7 +157,7 @@ docker compose --env-file /private/score.env -f deploy/compose.yaml --profile sc
 
 score网络关闭、无模型/tool token；保持推理manifest中的`dataset_dir=/dataset`路径不变，原`ama eval`按标准协议读取独立targets/eval。
 推理不挂targets，因此其子进程同样无该挂载；评分进程才能获得参考答案。真实运行时还需独立账户/runner权限配合，不能把同一主机管理员视作无权读取宿主机答案。
-Compose不自动执行600条矩阵/预算/报告编排；阶段5实现标准run→eval编排，阶段6再自动调用这些手动入口。
+Compose 不编排回归预算与报告；标准 run → eval 见[执行评测](execution.zh-CN.md)，自动调用见[回归 CI](ci.zh-CN.md)。
 
 单机工具候选默认bind127.0.0.1，仅host探针可达；**bridge容器不能据此默认访问该端口**。
 若需同机infer访问，操作者显式选择受控私网绑定地址，或审核并接入候选独立network；客户端base_url使用实际可达地址并单独probe。

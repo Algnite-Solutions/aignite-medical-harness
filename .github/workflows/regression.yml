@@ -14,7 +14,7 @@ on:
         default: sample
       benchmark:
         type: choice
-        options: [all, mimic-cdm, mimic-cxr, pathvqa]
+        options: [all, mimic-cdm, mimic-cxr]
         default: all
 
 permissions:

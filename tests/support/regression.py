@@ -72,3 +72,17 @@ def cdm_source(tmp_path):
     write_json(lock, {'protocol': 'mimic_cdm_open_v1', 'sampling': 'balanced_random', 'seed': 42,
                      'per_class': 25, 'excluded_admissions': 0, 'variants': list(VARIANTS), 'episode_ids': ids})
     return source,lock
+
+
+def preflight_execution(directory, *, capabilities=None, budgets=None):
+    """Synthetic shared inference connection; preflight never loads a release or key."""
+    model = directory / 'preflight-model.json'
+    write_json(model, {'models': {'fixture': {'base_url': 'https://no-network.invalid/v1',
+        'model': 'qwen-fixture', 'api_key_env': 'NO_KEY_READ'}}})
+    execution = directory / 'preflight-execution.json'
+    write_json(execution, {'schema': 'ama-regression-execution-v1', 'model': 'fixture',
+        'model_config_file': str(model), 'thinking_adapter': 'qwen_chat_template',
+        'model_capabilities': capabilities,
+        'release_manifest': '/not-read/release.json', 'release_sha256': 'a' * 64,
+        'platform': 'linux/arm64', 'source_directory': '/not-read/src', 'budgets': budgets or {}})
+    return execution

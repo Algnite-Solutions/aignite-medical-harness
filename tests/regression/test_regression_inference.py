@@ -18,7 +18,7 @@ BASE = {'base_url': 'http://unused.invalid/v1', 'model': 'qwen3.6',
 
 
 def site(**kwargs):
-    return Site.model_validate({'schema': 'ama-regression-site-v2',
+    return Site.model_validate({'schema': 'ama-regression-site-v1',
         'benchmarks': {'pathvqa': {'enabled': True}, 'mimic-cxr': {'enabled': True}}, **kwargs})
 
 
@@ -43,12 +43,12 @@ def test_invalid_defaults_rejected(values):
         site(inference=values)
 
 
-def test_legacy_and_unsupported_mapping():
-    legacy = Site.model_validate({'schema': 'ama-regression-site-v1',
+def test_only_v1_and_explicit_supported_mapping():
+    config = Site.model_validate({'schema': 'ama-regression-site-v1',
         'benchmarks': {'pathvqa': {'enabled': True}}})
-    assert resolve_inference(legacy, 'pathvqa', BASE) == BASE
+    assert resolve_inference(config, 'pathvqa', BASE, thinking_adapter='qwen_chat_template')['max_tokens'] == 8192
     with pytest.raises(ValidationError):
-        Site.model_validate({**legacy.model_dump(by_alias=True), 'inference': {'thinking': True}})
+        Site.model_validate({**config.model_dump(by_alias=True), 'schema': 'ama-regression-site-v2'})
     for adapter, model in [(None, BASE), ('qwen_chat_template', {**BASE, 'model': 'other'})]:
         with pytest.raises(RegressionError, match='thinking_mapping_unsupported'):
             resolve_inference(site(), 'pathvqa', model, thinking_adapter=adapter)
@@ -79,8 +79,8 @@ def test_check_and_execution_use_identical_private_request_config(bundle, tmp_pa
     from ama.regression.inputs import digest
     from tests.support.deployment import make_release
     _, _, config = bundle
-    config['schema'] = 'ama-regression-site-v2'
-    # No model settings copied into the dataset scope in v2.
+    config['schema'] = 'ama-regression-site-v1'
+    # Model settings come from the shared execution configuration.
     config['benchmarks']['rocov2']['sample']['model'] = None
     config['benchmarks']['rocov2']['sample']['budget'] = None
     config['benchmarks']['rocov2']['inference'] = {'max_tokens': 4096}
@@ -136,7 +136,7 @@ def test_resolution_reaches_wire_without_global_model_change(monkeypatch):
     assert payloads[1]['max_tokens'] == 8192 and payloads[1]['chat_template_kwargs']['enable_thinking'] is True
 
 
-def test_disabled_v2_tasks_do_not_require_model_or_data_access(tmp_path):
+def test_disabled_tasks_do_not_require_model_or_data_access(tmp_path):
     from ama.regression.cli import check
     config = site(benchmarks={'pathvqa': {'enabled': False}})
     result = check(config, names=['pathvqa'], execution_file=tmp_path / 'does-not-exist.json')

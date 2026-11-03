@@ -49,14 +49,14 @@ def test_main_and_manual_identity():
 
 
 def site():
-    return Site.model_validate({'schema': 'ama-regression-site-v2', 'benchmarks': {
+    return Site.model_validate({'schema': 'ama-regression-site-v1', 'benchmarks': {
         'mimic-cdm': {'enabled': True, 'view': 'interactive'}, 'mimic-cxr': {'enabled': True},
-        'pathvqa': {'enabled': True}, 'rocov2': {'enabled': False}}})
+        'pathvqa': {'enabled': False}, 'rocov2': {'enabled': False}}})
 
 
 def test_scope_explicit_disabled_and_manual_only_full():
     chosen, enabled, selected = ci.select(site(), 'mimic-cxr', 'full', 'workflow_dispatch')
-    assert selected == ['mimic-cxr'] and len(enabled) == 3
+    assert selected == ['mimic-cxr'] and len(enabled) == 2
     assert [n for n, e in chosen.benchmarks.items() if e.enabled] == selected
     for benchmark, suite, trigger in [('rocov2', 'sample', 'workflow_dispatch'),
                                       ('all', 'full', 'push'), ('pathvqa', 'sample', 'pull_request')]:
@@ -73,12 +73,12 @@ def test_nas_allowlist_rejects_escape_and_symlink(tmp_path):
 
 
 def test_public_projection_does_not_leak_untrusted_text_and_uses_original_identity():
-    context = {'selected_benchmarks': ['pathvqa']}
-    identity = {'suite': 'sample', 'benchmark': 'pathvqa', 'source_sha256': 'a'*64,
+    context = {'selected_benchmarks': ['mimic-cxr']}
+    identity = {'suite': 'sample', 'benchmark': 'mimic-cxr', 'source_sha256': 'a'*64,
                 'tools_release_sha256': None, 'image_id': 'sha256:'+'b'*64, 'recovery_policy': None,
                 'secret': 'PATIENT PRIVATE /path/token'}
     raw = {'suite': 'sample', 'status': 'incomplete', 'acceptance': 'not_passed',
-        'patient': 'SECRET', 'benchmarks': [{'benchmark': 'pathvqa', 'status': 'failed',
+        'patient': 'SECRET', 'benchmarks': [{'benchmark': 'mimic-cxr', 'status': 'failed',
             'category': 'SECRET', 'error': 'PATIENT PRIVATE /path/token', 'identity': identity,
             'fingerprint': 'f'*64, 'clinical_scores': {'arbitrary': 'SECRET'},
             'checks': {'all_turns_processed': False, 'secret': 'SECRET'},
@@ -89,6 +89,8 @@ def test_public_projection_does_not_leak_untrusted_text_and_uses_original_identi
     assert 'SECRET' not in text and 'PATIENT' not in text and '/path/token' not in text
     assert result['benchmarks'][0]['fingerprint'] == 'f'*64
     assert result['benchmarks'][0]['identity']['tools_release_sha256'] is None
+    item = result['benchmarks'][0]
+    assert 'output_diagnostics' not in item and 'output_checks' not in item
     assert raw == before
 
 
@@ -118,7 +120,7 @@ def test_ci_projection_keeps_complete_tool_coverage_without_private_trace():
 def test_junit_preserves_coordinator_failure_after_benchmarks_pass(tmp_path, category):
     import xml.etree.ElementTree as ET
     ci.publish_public(tmp_path, {'status': 'incomplete', 'acceptance': 'not_passed', 'category': category,
-        'benchmarks': [{'benchmark': 'pathvqa', 'status': 'passed', 'category': 'accepted'}]})
+        'benchmarks': [{'benchmark': 'mimic-cxr', 'status': 'passed', 'category': 'accepted'}]})
     suite = ET.parse(tmp_path / 'junit.xml').getroot()
     assert suite.get('tests') == '2' and suite.get('failures') == '1'
     assert suite.find("testcase[@name='coordinator']/failure").get('message') == category
@@ -349,7 +351,7 @@ def test_public_fingerprint_survives_all_known_execution_identity_fields():
         'max_calls': 24, 'request_timeout_seconds': 300.0, 'concurrency': 4,
         'acceptance_policy_sha256': '9'*64, 'model_inventory_policy': 'required',
         'model_inventory_capability_evidence_sha256': None, 'recovery_policy': None,
-        'regression_config_version': 'ama-regression-site-v2', 'output_contract_version': 3}
+        'regression_config_version': 'ama-regression-site-v1', 'output_contract_version': 3}
     raw = {'suite': 'sample', 'status': 'passed', 'acceptance': 'passed', 'benchmarks': [{
         'benchmark': 'mimic-cdm', 'status': 'passed', 'category': 'accepted',
         'identity': identity, 'fingerprint': ci.canonical(identity)}]}
@@ -375,3 +377,26 @@ def test_shared_tools_dependencies_trigger_new_candidate(tmp_path, changed_path)
     (tmp_path/'README.md').write_text('documentation only\n')
     git('add', '.'); git('commit', '-qm', 'docs')
     assert not ci.pin_changes(tmp_path, head, git('rev-parse', 'HEAD'))
+
+
+def test_ci_rejects_enabled_or_manually_selected_pathvqa():
+    configured = site()
+    configured.benchmarks['pathvqa'].enabled = True
+    with pytest.raises(RegressionError):
+        ci.select(configured, 'all', 'sample', 'workflow_dispatch')
+    with pytest.raises(RegressionError):
+        ci.select(site(), 'pathvqa', 'sample', 'workflow_dispatch')
+
+
+def test_public_projection_keeps_cd_checks_and_only_required_contract_fields():
+    checks = dict.fromkeys(ci.CHECKS, True)
+    checks['output_contract_matches'] = False
+    row = {'benchmark': 'mimic-cxr', 'checks': checks,
+           'contract_checks': dict.fromkeys([*ci.CONTRACT_CHECKS, 'task_answer_valid',
+                                           'strict_output_compliance'], True),
+           'output_checks': {'task_answer_valid': False}, 'output_diagnostics': {'parsed_decisions': 5}}
+    item = ci.public_report({'benchmarks': [row]},
+                            {'selected_benchmarks': ['mimic-cxr']})['benchmarks'][0]
+    assert item['checks'] == checks
+    assert set(item['contract_checks']) == ci.CONTRACT_CHECKS
+    assert 'output_checks' not in item and 'output_diagnostics' not in item

@@ -185,9 +185,10 @@ def test_suite_reuses_standard_run_eval_and_keeps_missing_task_incomplete(bundle
     release = make_release(tmp_path / 'release')
     model_file = tmp_path / 'models.json'
     model_file.write_text(json.dumps({'models': {'fixture': {'base_url': 'http://unused.invalid/v1',
-        'model': 'fixture', 'api_key_env': 'NO_KEY_READ'}}}))
+        'model': 'qwen-fixture', 'api_key_env': 'NO_KEY_READ'}}}))
     monkeypatch.setenv('NO_KEY_READ', 'synthetic-key-never-published')
     runtime = {'schema': 'ama-regression-execution-v1', 'model': 'fixture',
+        'thinking_adapter': 'qwen_chat_template', 'model_capabilities': {'vision': True, 'tools': True},
         'model_config_file': str(model_file), 'release_manifest': str(release),
         'release_sha256': digest(release), 'platform': 'linux/arm64',
         'source_directory': str(REPO / 'src'), 'concurrency': 2,
@@ -195,7 +196,7 @@ def test_suite_reuses_standard_run_eval_and_keeps_missing_task_incomplete(bundle
                                         'max_run_seconds': 10.0, 'evidence': 'unmeasured'}}}}
     runtime_file = tmp_path / 'execution.json'; runtime_file.write_text(json.dumps(runtime))
     monkeypatch.setattr(e, 'inspect_image', lambda *a: {})
-    monkeypatch.setattr(e.urllib.request, 'urlopen', lambda *a, **k: io.BytesIO(b'{"data":[{"id":"fixture"}]}'))
+    monkeypatch.setattr(e.urllib.request, 'urlopen', lambda *a, **k: io.BytesIO(b'{"data":[{"id":"qwen-fixture"}]}'))
     view = tmp_path / 'container-view'; view.mkdir()
     observed = []
 
@@ -219,7 +220,7 @@ def test_suite_reuses_standard_run_eval_and_keeps_missing_task_incomplete(bundle
             def worker_model():
                 model = FakeModel(reply)
                 model.name = 'fixture'
-                model.config = json.loads(model_file.read_text())['models']['fixture']
+                model.config = json.loads(mounts['/config/ama.json'].read_text())['models']['fixture']
                 return model
             execute_concurrent(view, worker_model(), concurrency=2, runs_root=runs,
                                model_factory=worker_model)

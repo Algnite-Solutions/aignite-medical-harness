@@ -1,27 +1,27 @@
 # 统一 inference 配置与运行时 stage 归属
 
-新 regression 配置使用 `ama-regression-site-v2`。普通 `ama run` 的模型配置读取方式不变；新的运行输出使用 Decision v3。
+regression 配置使用 `ama-regression-site-v1`。普通 `ama run` 的模型配置读取方式不变；新的运行输出使用 Decision v3。
 
 ## 配置只维护一次
 
 ```json
 {
-  "schema": "ama-regression-site-v2",
+  "schema": "ama-regression-site-v1",
   "nas_root": "/Volumes/nas-data",
   "inference": {"thinking": true, "temperature": 0, "max_tokens": 8192},
   "benchmarks": {
     "mimic-cdm": {"enabled": true, "view": "interactive"},
     "mimic-cxr": {"enabled": true},
-    "pathvqa": {"enabled": true},
+    "pathvqa": {"enabled": false},
     "rocov2": {"enabled": false},
     "symptom2disease": {"enabled": false}
   }
 }
 ```
 
-v2 默认值即 thinking=true、temperature=0、max_tokens=8192。任务可增加 `inference` 对象，仅覆盖其中显式声明的字段；省略表示继承，null 不表示继承。初始三个任务没有覆盖，包括 CXR。
+默认值即 thinking=true、temperature=0、max_tokens=8192。任务可增加 `inference` 对象，仅覆盖其中显式声明的字段；省略表示继承，null 不表示继承。默认启用的 CDM 与 CXR 没有任务级覆盖。
 
-execution 配置仍选择 `model` 和 `model_config_file`，并管理 concurrency、请求超时与每任务调用/总耗时预算。v2 另外显式声明：
+execution 配置仍选择 `model` 和 `model_config_file`，并管理 concurrency、请求超时与每任务调用/总耗时预算。还需显式声明：
 
 ```json
 {
@@ -32,16 +32,14 @@ execution 配置仍选择 `model` 和 `model_config_file`，并管理 concurrenc
 
 这些是已有完整 execution 配置的附加字段，不是完整示例。能力声明应基于已完成的服务能力验证。`qwen_chat_template` 用于已验证的 Qwen 服务，将 thinking 映射为 `chat_template_kwargs.enable_thinking`；未知 mapping 或非 Qwen 请求模型在预检失败，不把服务商默认值当作显式开启。
 
-Discovery 的 `Sage-A1.5` 使用独立的 `discovery_sage_chat_template` adapter，同样映射到 `chat_template_kwargs.enable_thinking`，仅允许该模型名和 `discovery-api.intern-ai.org.cn` 主机。映射依据包括[官方模板](https://huggingface.co/InternScience/Sage-A1.5/blob/main/chat_template.jinja)与 2026-10-31 的真实合成配对调用：true 返回 reasoning usage，false 的 reasoning_tokens 为 0。该证据只验证开关映射，不保证输出有效；本次 true 算术探针在 8192 token 上限停止且没有最终文本。临床运行仍须先通过固定 stage/工具/图像合成检查。
-
-解析顺序：模型连接及原 provider 参数 → benchmark 共享 inference → 单任务 inference。额外采样参数和其他 template 参数保留。v2 不从 NAS scope 中复制或采用旧的模型/预算设置：模型来自 execution 指定文件，能力和预算来自 execution。NAS 数据锁、scorer 和证据文件保持不变。
+解析顺序：模型连接及原 provider 参数 → benchmark 共享 inference → 单任务 inference。额外采样参数和其他 template 参数保留。配置不从 NAS scope 中复制或采用旧的模型/预算设置：模型来自 execution 指定文件，能力和预算来自 execution。NAS 数据锁、scorer 和证据文件保持不变。
 
 ```sh
 ama regression check --config site.json --execution-config execution.json
 ama regression run --config site.json --execution-config execution.json --output NEW_DIRECTORY
 ```
 
-`check` 不读密钥或调用模型。它与执行使用同一个 resolver；每任务的实际模型配置保存到私有 `private/<benchmark>/model.json`，请求参数摘要和指纹记录到报告。共享 ama.json 不会被改写。旧 site-v1 保持原有配置解释，不能带入 v2 inference 字段。
+`check` 不读密钥或调用模型。它与执行使用同一个 resolver；每任务的实际模型配置保存到私有 `private/<benchmark>/model.json`，请求参数摘要和指纹记录到报告。共享 ama.json 不会被改写。
 
 ## 模型不管理 stage ID
 
@@ -55,7 +53,7 @@ citations 只接受已释放的 evidence ID。Observation 和工具的 evidence 
 
 新运行记录 output_contract_version=3 及实际 instructions / 通用 prompt / system prompt 的 SHA-256。旧 v2 输出与错误 ID 判定保持原样；跨协议或 prompt 的恢复被拒绝。回归比较使用每任务实际配置指纹，不能以基础模型别名相同宣称可比。
 
-新 DGX 300例 baseline 同时改变协议和部分推理参数。必须保留旧实验和所有新失败记录，分别报告医学分数、引用/输出有效性、截断与工具错误；不自动换参数或选择性补跑。
+每次 DGX 运行独立保存报告，分别展示医学分数、引用/输出有效性、截断与工具错误；不自动换参数或选择性补跑。
 
 ## 并发与请求启动限速
 

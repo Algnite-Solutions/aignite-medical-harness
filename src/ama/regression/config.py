@@ -140,18 +140,13 @@ class Entry(Strict):
 
 
 class Site(Strict):
-    schema_name: Literal['ama-regression-site-v1', 'ama-regression-site-v2'] = Field(alias='schema')
+    schema_name: Literal['ama-regression-site-v1'] = Field(alias='schema')
     benchmarks: dict[str, Entry]
     nas_root: str | None = Field(default=None, min_length=1)
-    inference: Inference | None = None
+    inference: Inference = Field(default_factory=Inference)
 
     @model_validator(mode='after')
     def known_entries(self):
-        if self.schema_name == 'ama-regression-site-v1':
-            if self.inference is not None or any(e.inference is not None for e in self.benchmarks.values()):
-                raise ValueError('inference defaults require site v2')
-        elif self.inference is None:
-            self.inference = Inference()
         if not self.benchmarks or set(self.benchmarks) - REGISTRY.keys():
             raise ValueError('unknown or empty benchmarks')
         for name, entry in self.benchmarks.items():

@@ -7,10 +7,8 @@ from .inputs import canonical
 
 
 def resolve_inference(site, benchmark, model, *, thinking_adapter=None):
-    """Return a new request config; never change aliases or legacy scope settings."""
+    """Return a new request config; never change the base model alias settings."""
     resolved = deepcopy(model)
-    if site.schema_name == 'ama-regression-site-v1':
-        return resolved
     values = site.inference.model_dump()
     override = site.benchmarks[benchmark].inference
     if override is not None:

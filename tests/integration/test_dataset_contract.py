@@ -1,3 +1,4 @@
+from tests.support.regression import preflight_execution
 """Every catalog importer must pass the real offline lifecycle; no keys or NAS."""
 import argparse
 import importlib
@@ -71,7 +72,9 @@ def test_import_prepare_check_fake_run_standard_eval(name, tmp_path, monkeypatch
     site = Site.model_validate({'schema': 'ama-regression-site-v1', 'nas_root': str(nas),
         'benchmarks': {name: {'enabled': True, 'sample': configured,
                             **({'view': 'interactive'} if name == 'mimic-cdm' else {})}}})
-    result = check(site, names=[name])['benchmarks'][0]
+    execution = preflight_execution(tmp_path, capabilities={'vision': True, 'tools': True},
+        budgets={'sample': {name: configured['budget']}})
+    result = check(site, names=[name], execution_file=execution)['benchmarks'][0]
     assert result['status'] == 'ready'
     input_lock = InputLock.model_validate(read_json(out / 'inputs/input-lock.json'))
     original = load_dataset(source, with_targets=True)

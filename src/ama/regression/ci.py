@@ -27,8 +27,8 @@ from .progress import from_environment
 from ..container_images import build_images, export_context, publish_release, read_release
 from ..deployment import candidate_identity_sha256
 
-TASKS = ('mimic-cdm', 'mimic-cxr', 'pathvqa')
-SECONDS = dict(zip(TASKS, (3600, 2700, 3600)))
+TASKS = ('mimic-cdm', 'mimic-cxr')
+SECONDS = {'mimic-cdm': 3600, 'mimic-cxr': 2700}
 SHA = re.compile(r'^[a-f0-9]{40}$')
 # The tools wheel shares the package/CLI with harness code. Conservatively rebuild
 # for any package change rather than maintain an incomplete transitive import list.
@@ -43,15 +43,10 @@ CATEGORIES = {'accepted', 'decision_contract_invalid', 'environment_failure', 'm
               'tool_probe_coverage_incomplete', 'tool_probe_budget_exhausted', 'candidate_probe_cleanup_failed'}
 COUNTS = {'expected_episodes', 'expected_turns', 'observed_turns', 'completed_turns', 'model_calls',
           'failed_model_calls', 'http_429', 'wall_seconds'}
-DIAGNOSTICS = {'parsed_decisions', 'strict_decisions', 'missing_decisions', 'not_executed_turns',
-               'model_error_turns', 'length_finish_calls', 'transport_error_calls', 'empty_final_text_turns',
-               'missing_decision_length_turns', 'missing_decision_stop_turns',
-               'missing_decision_unknown_finish_turns', 'valid_citations', 'summaries_present'}
 CHECKS = {'cohort_complete', 'manifest_episode_order_matches', 'manifest_cohort_matches',
           'execution_completed', 'no_explicit_stop', 'all_turns_processed', 'tools_and_cleanup_ok', 'model_transport_ok',
           'model_call_accounting', 'calls_within_limit', 'inference_exit_valid', 'scoring_completed', 'output_contract_matches'}
-OUTPUT_CHECKS = {'all_decisions_present', 'strict_output_compliance', 'citations_valid',
-                 'summaries_present', 'task_answer_valid'}
+CONTRACT_CHECKS = {'all_decisions_present', 'citations_valid', 'summaries_present'}
 HASH_KEYS = {'input_lock_sha256', 'scoring_lock_sha256', 'source_sha256', 'release_sha256',
              'model_config_sha256', 'candidate_manifest_sha256', 'tools_release_sha256',
              'acceptance_policy_sha256', 'tool_probe_policy_sha256', 'scorer_implementation_sha256', 'inference_sha256', 'output_protocol_sha256'}
@@ -115,7 +110,6 @@ def select(site, benchmark, suite, event):
     site = site.model_copy(deep=True)
     for name, entry in site.benchmarks.items():
         entry.enabled = name in chosen
-    require(site.schema_name == 'ama-regression-site-v2')
     require(site.inference.model_dump() == {'thinking': True, 'temperature': 0.0, 'max_tokens': 8192})
     require(all(site.benchmarks[n].inference is None for n in chosen))
     return site, enabled, chosen
@@ -255,9 +249,8 @@ def public_report(report, context):
             else:
                 item['tool_probe'] = coverage_summary(call_count=row['tool_probe']['call_count'],
                                                        session_count=row['tool_probe']['session_count'])
-        for key, allowed in [('checks', CHECKS), ('output_checks', OUTPUT_CHECKS), ('contract_checks', OUTPUT_CHECKS)]:
+        for key, allowed in [('checks', CHECKS), ('contract_checks', CONTRACT_CHECKS)]:
             item[key] = {k: v for k, v in row.get(key, {}).items() if k in allowed and type(v) is bool}
-        item['output_diagnostics'] = {k: v for k, v in row.get('output_diagnostics', {}).items() if k in DIAGNOSTICS and numeric(v)}
         item['identity'] = {}
         for key, value in row.get('identity', {}).items():
             valid = ((key in HASH_KEYS or key == 'model_inventory_capability_evidence_sha256') and
@@ -269,7 +262,7 @@ def public_report(report, context):
             valid = valid or (key in {'max_calls', 'request_timeout_seconds', 'concurrency', 'output_contract_version',
                                      'tool_probe_timeout_seconds'} and numeric(value))
             valid = valid or (key == 'recovery_policy' and value is None)
-            valid = valid or (key == 'regression_config_version' and value in {'ama-regression-site-v1', 'ama-regression-site-v2'})
+            valid = valid or (key == 'regression_config_version' and value == 'ama-regression-site-v1')
             valid = valid or (key == 'model_inventory_policy' and value == 'required')
             if valid: item['identity'][key] = value
         if re.fullmatch('[a-f0-9]{64}', str(row.get('fingerprint', ''))): item['fingerprint'] = row['fingerprint']

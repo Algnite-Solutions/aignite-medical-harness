@@ -11,7 +11,8 @@ def report(run='20', head='a'):
     identity.update(suite='sample', benchmark='mimic-cxr', scorer='mimic_cxr_report',
                     model_config_sha256='a'*64, input_lock_sha256='b'*64,
                     scoring_lock_sha256='c'*64, scorer_implementation_sha256='d'*64,
-                    inference_sha256='e'*64, output_contract_version=3)
+                    inference_sha256='e'*64, output_contract_version=3,
+                    regression_config_version='ama-regression-site-v1')
     return {'reporting_policy': r.POLICY, 'status': 'passed', 'category': 'accepted',
         'ci': {'run_id': run, 'run_attempt': '1', 'head_sha': head*40, 'repository': 'org/repo', 'event': 'pull_request'},
         'benchmarks': [{'benchmark': 'mimic-cxr', 'status': 'passed', 'identity': identity,
@@ -90,7 +91,7 @@ def test_default_scope_disables_pathvqa_and_keeps_manual_support():
         site = json.loads((root/'benchmarks'/name).read_text())
         assert not site['benchmarks']['pathvqa']['enabled']
         assert site['benchmarks']['mimic-cdm']['enabled'] and site['benchmarks']['mimic-cxr']['enabled']
-    assert 'options: [all, mimic-cdm, mimic-cxr, pathvqa]' in (root/'.github/workflows/regression.yml').read_text()
+    assert 'options: [all, mimic-cdm, mimic-cxr]' in (root/'.github/workflows/regression.yml').read_text()
 
 
 def test_new_verified_manual_check_becomes_first_baseline(tmp_path):
@@ -114,3 +115,17 @@ def test_manual_seed_rejects_unverified_identity(tmp_path):
     import pytest
     with pytest.raises(ValueError, match='unverified'):
         r.store_manual_baseline(report(), tmp_path, {'id': 1, 'status': 'completed', 'head_sha': 'b'*40})
+
+
+def test_historical_site_v2_is_retained_without_comparable_claim(tmp_path):
+    old = report('19')
+    old['benchmarks'][0]['identity']['regression_config_version'] = 'ama-regression-site-v2'
+    save(tmp_path, old)
+    path = tmp_path / '19-1/public/report.json'
+    original = path.read_bytes()
+    current = report()
+    r.attach_previous(current, tmp_path)
+    comparison = current['benchmarks'][0]['comparison']
+    assert comparison['comparable'] is False
+    assert comparison['reason'] == 'different_regression_config_version'
+    assert path.read_bytes() == original

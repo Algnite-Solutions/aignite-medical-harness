@@ -1,4 +1,4 @@
-# 阶段6：Private仓库的DGX回归CI
+# Private仓库的DGX回归CI
 
 实现位于 `.github/workflows/regression.yml` 与 `ama.regression.ci`。本阶段使用GitHub Private仓库、Free计划、mini现有leahai账户、独立运行目录和Docker，不要求付费分支保护，也不使用VM或新增macOS账户。宿主账户并未隔离，运行目录和Docker边界不能表述为独立OS账户隔离。代码交付不表示runner实机触发已通过；账户、Docker权限、NAS挂载、SSH和真实事件链仍需运维验证。历史报告保持原样；当前策略由评测是否可靠完成决定Check成功，模型表现单独报告。
 
@@ -16,7 +16,7 @@
 
 [运维配置模板](../../deploy/examples/ci-operator.json)中的图像和评分路径是必须替换的占位符，不能直接当作就绪配置。配置分别白名单允许输入目录、仅图像资源目录、评分/工具资源目录。正式infer只挂输入与图像，score容器才挂参考答案并禁网；既有容器入口不挂整个NAS。密钥仅来自runner服务环境变量；Spark候选token由远端工具账户的私有token文件读取，SSH参数和日志不含token值。
 
-原site配置决定启用集合，默认仅CDM interactive、CXR findings各100例；PathVQA保留注册和显式手动配置支持，但默认enabled=false，不要求其数据就绪，不把禁用任务计作通过。操作员execution配置显式选择 `dgx-qwen36`、`qwen3.6`、`http://10.214.105.106:8000/v1`、`qwen_chat_template`。样本任务统一thinking=true、temperature=0、max_tokens=8192、并发4、请求超时300秒；CDM每turn最多24调用，CXR/PathVQA最多1调用。任务预算CDM60分钟、CXR45分钟、PathVQA60分钟，suite180分钟；workflow240分钟留出构建和清理时间。
+原site配置决定启用集合，默认仅CDM interactive、CXR findings各100例；PathVQA 不进入内网 CI，通用任务注册与显式本地配置支持保留。操作员execution配置显式选择 `dgx-qwen36`、`qwen3.6`、`http://10.214.105.106:8000/v1`、`qwen_chat_template`。样本任务统一thinking=true、temperature=0、max_tokens=8192、并发4、请求超时300秒；CDM每turn最多24调用，CXR最多1调用。任务预算CDM60分钟、CXR45分钟，suite180分钟；workflow240分钟留出构建和清理时间。
 
 full仅手动选择，使用独立scope、锁、操作员明确的预算和既有测量前提，不回退sample。操作员指定full suite预算，workflow最多72小时留出构建/清理裕量；数据未准备、测量不满足或预算不足均明确失败。当前尚未完成真实full全集验收。
 
@@ -40,8 +40,6 @@ full仅手动选择，使用独立scope、锁、操作员明确的预算和既�
 
 实际私有配置已在 mini 的 `local_data/ci-cd-stage6-20261031/` 准备，目录不进 Git，密钥文件不输出到日志。`scripts/install_mini_ci_config.py --check-only --staging <目录>` 只验证安装材料，不把它表述成服务就绪。管理员安装命令使用该脚本的 `--staging` 参数；它将配置安装到 root 管理的 `/usr/local/etc/ama`，凭据放到 leahai 的私有运行目录，并写入 `org.aignite.ama-ci` LaunchDaemon。脚本不加载 launchd、不启动 listener。
 
-当前 mini 的 `/Volumes/nas-data` 是 `10.214.105.104:/volume1/data` 的 NFS 挂载。2026-10-31 的有界读取仍超时，Spark 端 NAS 恢复不能证明 mini 挂载已恢复；不得强制卸载或将此状态标记 ready。启动器用独立进程进行 10 秒 NAS stat 检查，超时直接拒绝启动。
-
 可信 `regression.yml` 和协调器必须进入默认分支后，才可验证真实自动回归触发。PR 中尚未合并的工作流不能接收这里设计的可信 `workflow_run`；listener 注册在线不等于自动验收已通过，本地合成验证和手动运行也不能代替 GitHub 的真实触发与 CD 证据。操作员可在 NAS、Docker、SSH 和配置就绪后单独加载并启动 launchd，无额外手动确认标记；启动器检查配置和凭据权限及 NAS 可读性。当前不合并计划不变。复用 leahai 与其 Docker daemon，仍不是独立系统账户隔离。
 
 runner 的 launchd 环境显式设置 GitHub HTTP/HTTPS 代理 `127.0.0.1:7897`，并将 loopback 与 DGX 地址加入 NO_PROXY；内网模型和工具请求不绕经 GitHub 代理。
@@ -53,7 +51,7 @@ sudo /Users/leahai/ama-ci-runtime/venv/bin/python scripts/install_mini_ci_config
   --staging /Users/leahai/aignite_medical_harness/local_data/ci-cd-stage6-20261031
 ```
 
-只安装配置和服务定义，不创建账户、不启动listener；需先恢复NAS访问。安装准备阶段离线742 passed、1 skipped，当时实机与剩余门槛见[验收记录](ci-cd-implementation-audit.json)。
+只安装配置和服务定义，不创建账户、不启动listener；启动前应验证 NAS 可读。实际运行结果见[DGX Qwen 结果](model-alignment-progress.zh-CN.md)。
 
 ## 实时进度（mini → GitHub）
 
@@ -67,11 +65,9 @@ sudo /Users/leahai/ama-ci-runtime/venv/bin/python scripts/install_mini_ci_config
 
 此实现需随PR进入默认分支后才能验证真实workflow事件链。离线合成进度、模拟GitHub API和停止上传子进程的测试不代表临床回归或自动触发已经通过。
 
-2026-11-02 实时进度功能验证：全套离线763 passed、1 skipped；覆盖真实合成并发、取消、计数脱敏、上传故障和上传进程关停。未发起新的临床模型调用，未将模拟API结果称为GitHub实机验收。
-
 ## Checks表现与比较（2026-11-02）
 
-默认自动范围完全由site的enabled决定，当前是MIMIC-CDM interactive与MIMIC-CXR findings。后续改变范围须显式修改配置；workflow的手动PathVQA选项不自动启用它。医学低分、非JSON、引用/摘要缺失和明确归因到成功模型请求的输出token截断只报告，不单独令Check失败；基础设施、数据/评分/隔离错误、缺记录、未知失败、传输失败、取消和运行预算耗尽仍失败。空final只有同stage成功终末请求的stop/length证据及明确空文本错误才能归因模型输出，不由其他stage的length推断。
+默认自动范围完全由site的enabled决定，当前是MIMIC-CDM interactive与MIMIC-CXR findings。自动与手动 workflow 均仅支持 CDM/CXR，后续改变范围须显式修改实现和配置。医学低分、非JSON、引用/摘要缺失和明确归因到成功模型请求的输出token截断只报告，不单独令Check失败；基础设施、数据/评分/隔离错误、缺记录、未知失败、传输失败、取消和运行预算耗尽仍失败。空final只有同stage成功终末请求的stop/length证据及明确空文本错误才能归因模型输出，不由其他stage的length推断。
 
 Checks主表列出任务状态/记录stage数、CDM自动诊断准确率（正确数/总病例）、CXR case mean、observation F1与ROUGE-L；不以complete_submission_score作为主分。输入/输出token均值分别只以成功且有该usage字段的模型请求为分母，并显示coverage；缺usage为unknown。截断率以所有模型请求中finish_reason=length计数，finish缺失时率为unknown并显示已知数量。strict格式比例分母为所有预期stage，缺失输出保留分母；parsed单独列出，不能把解析修复等同严格格式遵循。
 

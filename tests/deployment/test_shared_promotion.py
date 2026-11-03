@@ -34,7 +34,7 @@ def accepted(candidate, tmp_path, monkeypatch):
     # Fixture has two synthetic cases; production registration still mandates 100.
     monkeypatch.setitem(REGISTRY, 'mimic-cdm', replace(REGISTRY['mimic-cdm'], sample_count=2))
     site = tmp_path / 'site.json'
-    site.write_bytes(encoded({'schema': 'ama-regression-site-v2', 'benchmarks': {
+    site.write_bytes(encoded({'schema': 'ama-regression-site-v1', 'benchmarks': {
         'mimic-cdm': {'enabled': True, 'view': 'interactive'}, 'pathvqa': {'enabled': False}}}))
     shared = p.SharedConfig.model_validate({'schema': 'ama-tools-shared-v1', 'name': 'shared-dev',
         'host_port': 18100, 'token_env': 'TEST_SHARED_TOKEN', 'site_config_file': str(site),

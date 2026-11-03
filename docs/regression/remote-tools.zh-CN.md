@@ -1,16 +1,14 @@
-# 阶段3：版本化远端工具、初始化与会话契约
+# 版本化远端工具、初始化与会话契约
 
-更新：2026-10-26。本阶段实现代码与合成契约验证，不代表 Spark 已部署 AMA 工具服务或真实 cohort 已就绪。
-继续使用同一 PR 的七个阶段；候选部署在阶段4，两个真实模型的600条sample及完整回归在阶段5。
-现有模型服务保持独立，本阶段不重建、重启或切换模型 / 共享工具环境。
+模型服务独立维护；工具的初始化、候选部署和共享提升各使用显式入口。
 
 ## 当前可用范围
 
 唯一内置生产适配器为已合并的 MIMIC-CDM 五个工具：`physical_examination`、`laboratory_results`、`microbiology`、`list_imaging`、`imaging`。
 它复用现有 `make_case_tools`，最后一个工具返回影像报告文本，不是视觉专家。
-原 open100 interactive cohort 与可信身份仍缺失；不能用源2400例、重新抽样或合成病例冒充真实初始化就绪。
+当前 CDM 使用固定重建 cohort，身份边界见[DGX Qwen 结果](model-alignment-progress.zh-CN.md)。合成病例不能冒充真实初始化就绪。
 
-CXR / PathVQA 的图像输入协议不等于远端视觉专家已接入。#14、#16、#17、#18、#21仍未合并，其实现没有复制到本阶段。
+CXR / PathVQA 的图像输入协议不等于远端视觉专家已接入。
 缺失的检索 / 视觉专家 / MedAgentBench等适配器明确unsupported，不按空工具集合判定通过。
 图像内容传输与未来turn可见性只通过测试中的合成适配器验证。
 后续部署方可用Python `RegisteredData(..., adapters=...)` 显式注入经审核适配器；默认CLI只注册CDM，没有可启用的测试假工具。
@@ -142,9 +140,4 @@ client可复用，但每次run只保存本run事件；所有调用 / 释放 / �
 未执行turn明确tool_status=not_run。本地历史实验的最终回答 / scorer语义保留，不将环境问题偷偷改写为医学错误。
 阶段5验收必须同时读取独立工具状态，不能只看医学分数。会话TTL、停止清理会尝试全部session；单个backend清理失败不会阻止其他病例清理，并保留明确失败计数。
 
-## 本阶段验证与未完成项
-
-2026-10-26最终全量离线测试 **348 passed**，包含真实HTTP loopback成功 / 负探针、HTTP200工具失败、timeout未知结果无重试、断连、重复call、版本 / schema / 全data身份、跨病例、未来图像、初始化源漂移 / 无targets、启动只读、取消 / 批量清理失败、execute→eval医学Decision保留和同client跨run隔离。
-wheel已构建并安装到独立目录，仓库外console的list / check / tools init / check / help通过；合成100例完成显式初始化和只读登记检查。屏蔽jsonschema / Pillow导入后，本地Tool、Agent及离线regression check仍可用。
-这些都是合成数据测试；没有运行MedAI / DGX真实模型推理，没有将缺失原open100冒充初始化就绪，也没有部署Spark工具服务。
-阶段4入口见[双镜像与NAS候选部署](container-deployment.zh-CN.md)；实际构建、最小只读挂载、候选部署、账户权限和远端网络/服务验收另行登记。
+候选部署入口见[双镜像与 NAS 部署](container-deployment.zh-CN.md)。实际构建、最小只读挂载、账户权限和远端网络就绪需在部署环境验证。
