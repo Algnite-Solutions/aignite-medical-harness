@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import nibabel as nib
 from PIL import Image
-from .schema import Entry
+from ama.medgemma_mri.schema import Entry
 
 MAX_BYTES = 256 * 1024 * 1024
 MAX_VOXELS = 32_000_000

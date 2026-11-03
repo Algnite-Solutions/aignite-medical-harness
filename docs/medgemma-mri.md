@@ -1,110 +1,66 @@
-# MedGemma MRI observation tool — experimental
+# MedGemma MRI AMA 工具
 
-Baseline: PR #21 head `d8dd081`, branch `cwb/image-search-integration`.
-This addition does not modify AMA core or retrieval. Retrieval reports, labels,
-answers and future-turn data are never assembled into the model prompt.
+与 `image_search_tools.py` 保持相同边界：AMA 只通过 HTTP 调用独立服务，
+不启动模型，不管理容器。服务部署、鉴权文件、病例清单和缓存由独立服务端
+项目管理，不纳入 AMA 仓库。可审阅的计算示例位于 `examples/medgemma_backend/`。
 
-## Evidence and assumptions
+## 调用方式
 
-Official sources:
-- https://huggingface.co/google/medgemma-1.5-4b-it
-- https://github.com/google-health/medgemma/blob/main/notebooks/high_dimensional_ct_hugging_face.ipynb
-
-The official 3D example uses ordered images interleaved with slice numbers,
-uniform sampling up to 85 CT slices, AutoProcessor and
-AutoModelForImageTextToText with bfloat16. CT HU windows are NOT MRI windows.
-Our MRI adaptation uses canonical RAS axial slices and volume-wide 1st/99th
-percentile grayscale normalization. This is a design assumption requiring
-clinical evaluation, not a validated official MRI preprocessing recipe.
-Default 16 slices, maximum 32; endpoints included. Only sampled axial slices
-are observed. Oblique acquisitions retain their affine; no resampling is done.
-Positions are the RAS coordinates of voxel (0,0,index), not slice centers.
-
-Local context policy is 32768 tokens including 512 generated tokens, additionally
-bounded by model config. Excess input is rejected, not truncated. No retrieval
-vectors are used as visual inputs. Generation max_time is cooperative, not a
-hard CUDA interruption deadline; the concurrency lock remains held until return.
-
-## Architecture and data flow
-
-`medgemma_mri_tools.make_tools` binds dataset absolute path + episode ID to an
-operator-approved case and sequences. Model arguments cannot choose a case or
-server path. Binding files must contain only authorized single-turn episodes.
-`Engine.read` resolves the case/sequence manifest, `prepare` checks containment,
-SHA256, file size and voxel count, canonicalizes NIfTI and samples images.
-`TransformersBackend.answer` forms one multimodal prompt and decodes only new
-tokens. `Observation` separates execution/format validity from clinical correctness
-(always not_evaluated). AMA receives bounded JSON text and a content-derived
-observation evidence ID. Raw model prose is untrusted, not a reference answer.
-No confidence probability is inferred.
-
-## Configuration
-
-Keep configuration and caches outside Git on local SSD. NAS and model mounts
-are read-only. Manifest format:
-
-```json
-{"case001":{"T2":{"path":"case001/t2.nii.gz","sha256":"<64 hex characters>"}}}
-```
-
-Client binding format (trusted, prepared by an operator):
+设置 `MRI_EPISODE_BINDINGS` 为可信操作员准备的映射文件：
 
 ```json
 {"/absolute/dataset":{"episode001":{"case_id":"case001","sequences":["T2"]}}}
 ```
 
-Only NIfTI 3D volumes are supported; DICOM/4D and automatic series selection are
-not supported. Maximum file size 256 MiB and 32 million voxels. Manifest integrity
-and immutable read-only source files are operational requirements.
-
-## Start and stop
-
-First verify free unified memory, GPU activity, model snapshot integrity and its
-40-character upstream revision. Do not stop existing services to make room.
-Set MRI_MODEL_HOST, MRI_DATA_HOST, MRI_CONFIG_HOST, MRI_CACHE_HOST to dedicated
-paths, and MRI_MODEL_REVISION to the verified snapshot commit. Config directory
-contains manifest.json and api-key (random ASCII secret >=24 characters).
+映射只允许当前已授权的单轮病例，不含诊断标签、答案或未来轮次信息。
+设置 `MRI_KEY_FILE` 为本地鉴权文件；`MRI_PORT` 默认 8771。
+远程服务通过 SSH 转发到本机回环端口。运行 AMA 时传入：
 
 ```sh
-docker compose -p cwb-medgemma-mri -f deploy/medgemma-mri/compose.yaml build
-docker compose -p cwb-medgemma-mri -f deploy/medgemma-mri/compose.yaml up -d
-docker compose -p cwb-medgemma-mri -f deploy/medgemma-mri/compose.yaml down
+--tools src/ama/medgemma_mri_tools.py
 ```
 
-Only the new container is managed. Host port 8771 is loopback-only. Image is an
-ARM64/GB10 candidate requiring target validation; dependencies and image have not
-been validated on DGX. One worker, one active inference, 24 GiB container memory
-limit, offline model loading; no runtime downloads or external imaging APIs.
-Clients use an SSH tunnel to port 8771. Set MRI_PORT, MRI_KEY_FILE and
-MRI_EPISODE_BINDINGS locally and use `--tools src/ama/medgemma_mri_tools.py`.
-To combine retrieval, export a separate make_tools factory concatenating each
-adapter's bound tools; do not pass retrieval outputs to this service.
-
-API: POST /read, X-API-Key authentication, application/json:
+`make_tools` 将当前数据集和 episode 绑定到病例与序列。模型调用：
 
 ```json
-{"case_id":"case001","sequence":"T2","question":"Describe visible abnormalities.","slices":16}
+{"sequence":"T2","question":"Describe visible abnormalities.","slices":16}
 ```
 
-Client timeout 150 seconds; generation cooperative deadline 120 seconds.
-401 authentication; 413 body >8192 bytes; 422 invalid request/volume/output;
-429 busy; 503 inference failure. Errors omit server paths and exception text.
-Bad digest, symlink escape, unsupported shape, constant/nonfinite intensities,
-context overflow and oversized output fail closed. Client failure has no evidence ID.
+适配器补全 case_id，POST 到 `http://127.0.0.1:8771/read`，使用
+`X-API-Key`。不发送影像、不访问 NAS、不接触检索报告。禁止重定向，
+忽略代理环境变量，超时 150 秒，响应上限 64 KiB。
 
-## Verification status (2026-11-03)
+## 服务接口约定
 
-DGX read-only inspection: ARM64, NVIDIA GB10, rootless Docker; 121 GiB RAM,
-53 GiB available, 9.8 GiB swap used, GPU utilization 95% at inspection.
-Existing model folder contains config and two safetensors shards; completeness
-and revision not yet verified. No existing containers changed.
+请求 schema 为 `ama.medgemma_mri.schema.ReadRequest`：case_id、sequence、
+question（1–2000 字符）、slices（默认 16，上限 32）。服务端必须通过
+受控清单解析病例及序列，不接受模型提供的文件路径。
 
-Real model inference, container build, resource peaks, clinical correctness and
-real MRI end-to-end are NOT validated. GPU activity is high; no new model was
-loaded. Synthetic tests use fake observations and do not establish reading quality.
+响应 schema 为 `Observation`，包含原始回答、请求回显、模型版本、预处理版本、
+影像 SHA256、原始及规范化尺寸、实际切片索引与 RAS 坐标、归一化参数和证据 ID。
+`source=current_mri_model_observation` 区别于历史检索资料。
+`execution_success`、`format_valid` 与 `clinical_correctness=not_evaluated`
+分开记录，模型观察不作为标准答案或校准概率。
 
-Synthetic verification: 18 tests passed under Python 3.13 with a fake backend.
-Run in an isolated environment with the service requirements plus pytest/httpx:
-`PYTHONPATH=src python -m pytest tests/test_medgemma_mri.py -q`.
-Core installs do not acquire inference dependencies; optional tests skip when
-those dependencies are absent. The adapter still requires the core Pydantic schema.
+适配器校验返回 schema 和请求绑定后，将有界 JSON 放入 ToolResult.text，
+并通过 evidence_ids 保留来源；网络错误、无效响应及超限返回错误，不产生证据 ID。
+HTTP 服务应实现鉴权、请求上限、并发限制及超时。其部署实现不随本仓库分发。
+检索与读片可由自定义 make_tools 合并注册，结果不会自动相互输入。
+
+## 当前验证与限制
+
+基线为 PR #21 的 d8dd081，未修改 AMA 公共接口。
+合成测试覆盖参数、病例/序列绑定、越界和符号链接、摘要、输入限制、切片追溯，
+以及通过 load_tools / Tool.invoke 调用适配器。假后端结果不是临床证据。
+
+2026-11-03 DGX 只读检查确认 ARM64 GB10、rootless Docker 和已有模型目录。
+先前 95% GPU 利用率只是瞬时快照，后续六次采样均为 0%，不能据此前者判断持续满载。
+未启动新模型，未验证权重完整性、真实 HTTP 服务、实际资源峰值或 MRI 临床质量。
+未修改既有检索、vLLM、Qdrant 或其他容器。
+
+运行合成测试：
+
+```sh
+python -m pip install -r examples/medgemma_backend/requirements-test.txt
+PYTHONPATH=src python -m pytest tests/test_medgemma_mri.py -q
+```

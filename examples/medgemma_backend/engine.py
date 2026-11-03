@@ -1,7 +1,7 @@
 import hashlib
 import json
 from pathlib import Path
-from .schema import Entry, Observation, ReadRequest
+from ama.medgemma_mri.schema import Entry, Observation, ReadRequest
 from .volume import prepare
 
 class Engine:

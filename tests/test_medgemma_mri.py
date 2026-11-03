@@ -3,12 +3,10 @@ import json
 import pytest
 np = pytest.importorskip("numpy")
 nib = pytest.importorskip("nibabel")
-pytest.importorskip("fastapi")
-pytest.importorskip("httpx")
 from pydantic import ValidationError
 from ama.medgemma_mri.schema import ReadRequest, Entry
-from ama.medgemma_mri.engine import Engine
-from ama.medgemma_mri.volume import prepare
+from examples.medgemma_backend.engine import Engine
+from examples.medgemma_backend.volume import prepare
 
 class Fake:
     revision = 'fake-test-only'
@@ -62,15 +60,6 @@ def test_symlink(fixture,tmp_path_factory):
     with pytest.raises(ValueError,match='unsafe'):
         prepare(root,entry.model_copy(update={'path':'link.nii'}),3)
 
-def test_api(fixture):
-    from fastapi.testclient import TestClient
-    from ama.medgemma_mri.service import create_app
-    client=TestClient(create_app(fixture[2], 'x'*24))
-    body={'case_id':'case','sequence':'T2','question':'Observe'}
-    assert client.post('/read',json=body).status_code==401
-    assert client.post('/read',json=body,headers={'x-api-key':'x'*24}).status_code==200
-    assert client.post('/read',content=b'x'*8193,headers={'x-api-key':'x'*24}).status_code==413
-
 def test_ama(fixture,monkeypatch):
     import ama.medgemma_mri_tools as adapter
     from ama.tools import load_tools
@@ -96,20 +85,10 @@ def test_ama(fixture,monkeypatch):
     with pytest.raises(ValueError): tools[0].invoke('{"sequence":"T1","question":"Observe"}')
 
 def test_limits_and_errors(fixture,monkeypatch):
-    import ama.medgemma_mri.volume as volume
+    import examples.medgemma_backend.volume as volume
     root,entry,engine=fixture
     monkeypatch.setattr(volume,'MAX_VOXELS',10)
     with pytest.raises(ValueError,match='shape_limit'): prepare(root,entry,3)
     monkeypatch.setattr(volume,'MAX_VOXELS',32_000_000)
     monkeypatch.setattr(volume,'MAX_BYTES',1)
     with pytest.raises(ValueError,match='oversized'): prepare(root,entry,3)
-
-def test_backend_failure(fixture):
-    from fastapi.testclient import TestClient
-    from ama.medgemma_mri.service import create_app
-    class Broken(Fake):
-        def answer(self,*args): raise RuntimeError('private details')
-    fixture[2].backend=Broken()
-    response=TestClient(create_app(fixture[2],'x'*24)).post('/read',json={'case_id':'case','sequence':'T2','question':'Observe'},headers={'x-api-key':'x'*24})
-    assert response.status_code==503
-    assert 'private' not in response.text
