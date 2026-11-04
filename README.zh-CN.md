@@ -93,6 +93,10 @@ AutoMedBench findings-only 任务适配、已配置的 API 模型和轻量报告
 [PathVQA 数据卡](datasets/pathvqa/README.zh-CN.md) 说明固定的 Parquet 来源、图像问答导入、
 二元/开放答案的简单评分，以及固定 100 例的 AMA 基线。真实图像、答案和逐题记录留在受控存储。
 
+固定版本导入、AutoMedBench heuristic 评分、原论文对照与固定200题实验结果见
+[VQA-RAD 说明](docs/vqa-rad.md)。全量与固定100条数据包已存放在实验室 NAS
+`/mnt/nas/data/processed/VQA-rad`（需内部访问权限）。真实数据与运行记录不提交 Git，离线验收不调用模型 API。
+
 运行目录保存实际提示、模型配置、数据哈希、预期轮次、逐条消息来源、原始回复、
 工具调用 ID/结果和终止原因。图像只记录路径，不把 base64 写进日志。
 普通追问和数据集材料在日志里分别为 human / dataset，发给模型时都是 user。
@@ -109,9 +113,3 @@ API 错误或调用上限终止当前样本，继续下一例；Ctrl-C 保存后
 
 模型原文保留在 `decisions.jsonl`，参考原文在数据集的 `targets.jsonl`，按样本和轮次 ID 对照。
 词重合与 CUI 重合不是临床正确率。
-
-### VQA-RAD 离线迁移
-
-固定版本 VQA-RAD 导入、AutoMedBench 确定性 heuristic 评分与离线验收流程见
-[迁移说明](docs/vqa-rad.md)。全量与固定100条数据包已存放在实验室 NAS
-`/mnt/nas/data/processed/VQA-rad`（需内部访问权限）。真实数据与运行记录不提交 Git，离线验收不调用模型 API。
