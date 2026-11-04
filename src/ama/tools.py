@@ -51,7 +51,7 @@ class Tool:
 
 
 def load_tools(path: str | Path | None, *, dataset_dir: Path | None = None,
-               episode_id: str | None = None) -> list[Tool]:
+               episode_id: str | None = None, disabled_tools: frozenset[str] = frozenset()) -> list[Tool]:
     if path is None:
         return []
     resolved = Path(path).resolve()
@@ -65,7 +65,12 @@ def load_tools(path: str | Path | None, *, dataset_dir: Path | None = None,
         spec.loader.exec_module(module)
         _MODULE_CACHE[resolved] = module
     factory = getattr(module, "make_tools", None)
-    tools = factory(dataset_dir, episode_id) if callable(factory) else getattr(module, "TOOLS", None)
+    if callable(factory):
+        kwargs = ({"disabled_tools": disabled_tools}
+                  if "disabled_tools" in inspect.signature(factory).parameters else {})
+        tools = factory(dataset_dir, episode_id, **kwargs)
+    else:
+        tools = getattr(module, "TOOLS", None)
     if not isinstance(tools, list) or not all(isinstance(t, Tool) for t in tools):
         raise ValueError("tools file must export TOOLS: list[Tool]")
-    return tools
+    return [tool for tool in tools if tool.name not in disabled_tools]

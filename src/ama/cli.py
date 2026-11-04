@@ -75,9 +75,15 @@ def main(argv=None):
                              required=mode == "chat")
         if mode == "run":
             command.add_argument("--split")
+            command.add_argument("--decision-retries", type=int, choices=range(3), default=0,
+                                 help="format correction attempts within max-calls (default: 0)")
         command.add_argument("--runs-root", type=Path, default=Path("runs"))
         command.add_argument("--instruction-file", type=Path)
         command.add_argument("--tools", type=Path, help="trusted Python file exporting TOOLS")
+        command.add_argument("--retrieval-mode", choices=["off", "tool", "prefetch"],
+                             help="disable image search, let the model choose, or retrieve before answering")
+        command.add_argument("--retrieval-config", type=Path,
+                             help="JSON file fixing image_search dataset, modality and/or top_k")
         command.add_argument("--max-calls", type=int, default=8, help="model calls per input")
         command.add_argument("--timeout", type=float, default=60, help="seconds per API request")
     evaluate = sub.add_parser("eval", help="separate scoring; reads references only here")
@@ -93,7 +99,9 @@ def main(argv=None):
             path = execute(args.dataset_dir, model, mode=args.command,
                            episode_ids=[args.episode] if args.command == "chat" else args.episode,
                            split=getattr(args, "split", None), runs_root=args.runs_root,
-                           instruction_file=args.instruction_file, tools_path=args.tools, max_calls=args.max_calls)
+                           instruction_file=args.instruction_file, tools_path=args.tools, max_calls=args.max_calls,
+                           retrieval_config=args.retrieval_config, retrieval_mode=args.retrieval_mode,
+                           decision_retries=getattr(args, "decision_retries", 0))
             manifest = json.loads((path / "manifest.json").read_text())
             print(f"{args.command}: {manifest['termination']} — {path}")
             if args.command == "run":

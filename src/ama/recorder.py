@@ -18,7 +18,7 @@ def write_json(path: Path, value) -> None:
 
 class Recorder:
     def __init__(self, root: Path, *, dataset, episodes, mode, model,
-                 max_calls, tools_path=None):
+                 max_calls, tools_path=None, retrieval=None, decision_retries=0):
         run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid4().hex[:8]
         self.run_dir = Path(root).resolve() / run_id
         self.run_dir.mkdir(parents=True)
@@ -31,6 +31,10 @@ class Recorder:
             "tools": str(Path(tools_path).resolve()) if tools_path else None,
             "termination": "running",
         }
+        if decision_retries:
+            self.manifest["decision_retries"] = decision_retries
+        if retrieval is not None:
+            self.manifest["retrieval"] = retrieval
         if mode == "run":
             self.manifest["output_contract_version"] = 2
         self.manifest["log_schema_version"] = 3

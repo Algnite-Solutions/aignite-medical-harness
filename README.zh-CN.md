@@ -28,7 +28,7 @@ ama eval runs/<运行目录>
 ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36
 ```
 
-GitHub Actions 在发往 `main` 的 PR 和 `main` 更新时，使用 Python 3.11 运行确定性测试与 CLI 安装检查。
+GitHub Actions 在发往 `main` 或 `image-search` 的 PR 和 `main` 更新时，使用 Python 3.11 运行确定性测试与 CLI 安装检查。
 CI 无需模型 API 密钥。
 
 模型在 `ama.json` 注册；测试假模型只放在 tests，不是运行选项。
@@ -49,11 +49,17 @@ Qwen 纯文本工具及追问通过，但本次图像输出未满足 Decision �
 
 ## 相似胸片检索工具
 
-通过 `--tools src/ama/image_search_tools.py` 启用 `image_search(image_path, top_k=5)`。
-工具把服务端预备清单中的 JPEG 相对路径发给 MedHEB API，返回相似训练病例的配对报告、
-来源、余弦相似度和去重的可引用证据 ID，不上传本地图片、不直接连接 Qdrant。
-配置 `MEDHEB_SEARCH_URL`、`MEDHEB_SEARCH_KEY`，或用 `MEDHEB_SEARCH_KEY_FILE` 指向受保护的密钥文件。
-连接方式、路径要求和 dummy 测试见[使用说明](docs/image-search-tools.md)。
+通过 `--tools src/ama/image_search_tools.py` 启用与当前病例绑定的
+`image_search(image_id, top_k=5, dataset=None, modality=None)`。
+工具把当前可见图片 ID 通过 SHA256 清单映射到服务端路径，再调用 MedHEB API，
+返回原始参考报告/标签、来源、余弦相似度和可引用证据 ID，不上传本地图片、不直接连接 Qdrant。
+配置 `MEDHEB_SEARCH_URL`、`MEDHEB_QUERY_LOOKUP` 和 `MEDHEB_SEARCH_KEY`
+（或使用 `MEDHEB_SEARCH_KEY_FILE`）。通过 `--retrieval-config` 固定检索范围和数量，
+通过 `--retrieval-mode off|tool|prefetch` 选择不开启、自主调用或提前检索。
+连接、配置和本地测试见[使用说明](docs/image-search-tools.md)。
+
+[独立后端编码示例](examples/medheb_backend/README.md)包括可配置 GPU batch 和实验性 MRI
+切片聚合，不给 AMA 主程序增加 GPU 依赖。HTTP 多图批量查询和 MRI 实验接口尚未接入此工具。
 
 ## 阅读顺序
 
@@ -98,7 +104,8 @@ AutoMedBench findings-only 任务适配、已配置的 API 模型和轻量报告
 
 `chat` chat模式下没有关于decision格式的prompt指引，作为交互和数据集观察用。
 
-`run` 的 JSON 无效时保留原文、记失败，不追加纠错对话。
+`run` 的 JSON 无效时保留原文，默认不追加纠错对话。设置 `--decision-retries 1`
+（最多 2）可启用有记录的格式纠正；这些请求仍受同一个 `--max-calls` 总预算约束。
 API 错误或调用上限终止当前样本，继续下一例；Ctrl-C 保存后停止整个批次。
 失败和缺失回答不会从评分分母中消失。部分失败时 CLI 返回非零状态，仍可独立 eval。
 
