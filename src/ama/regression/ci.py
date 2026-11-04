@@ -40,7 +40,8 @@ CATEGORIES = {'accepted', 'decision_contract_invalid', 'environment_failure', 'm
               'scope_not_configured', 'full_measured_budget_required', 'sample_measurement_not_accepted',
               'full_budget_below_measured_estimate', 'ci_precondition_failed', 'source_ci_not_passed',
               'candidate_cleanup_failed', 'tool_probe_assertion_failed', 'tool_probe_unsupported',
-              'tool_probe_coverage_incomplete', 'tool_probe_budget_exhausted', 'candidate_probe_cleanup_failed'}
+              'tool_probe_coverage_incomplete', 'tool_probe_budget_exhausted', 'candidate_probe_cleanup_failed',
+              'token_missing'}
 COUNTS = {'expected_episodes', 'expected_turns', 'observed_turns', 'completed_turns', 'model_calls',
           'failed_model_calls', 'http_429', 'wall_seconds'}
 CHECKS = {'cohort_complete', 'manifest_episode_order_matches', 'manifest_cohort_matches',
@@ -193,8 +194,11 @@ def prepare_candidate(operator, repo, head, build, release_sha, private):
     require(result['manifest']['status'] == 'ready')
     require(result['manifest']['code_sha'] == candidate.code_sha)
     require(result['manifest']['release_sha256'] == candidate.release_sha256)
-    result['client']['base_url'] = cfg['base_url'].format(port=candidate.host_port)
-    write(private/'candidate.json', result['manifest']); write(private/'tools.json', result['client'])
+    # Readiness describes the service's container environment. Local credentials
+    # must come from the trusted candidate config, never a remote-selected env name.
+    client = {**result['client'], 'base_url': cfg['base_url'].format(port=candidate.host_port),
+              'token_env': candidate.token_env}
+    write(private/'candidate.json', result['manifest']); write(private/'tools.json', client)
     write(private/'candidate-operation.json', {'changed': changed, 'payload': payload})
     write(private/'candidate-config.json', candidate.model_dump(by_alias=True))
     return {'remote_tools': str(private/'tools.json'), 'candidate_manifest': str(private/'candidate.json'),

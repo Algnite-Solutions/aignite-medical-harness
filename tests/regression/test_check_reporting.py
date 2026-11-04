@@ -66,6 +66,30 @@ def test_report_missing_top_category_uses_real_failure():
     assert result['category'] == 'environment_failure'
 
 
+def test_token_missing_stays_sanitized_and_unexecuted_metrics_remain_unknown(tmp_path):
+    raw = {'status': 'incomplete', 'category': 'ci_precondition_failed', 'benchmarks': [
+        {'benchmark': 'mimic-cdm', 'status': 'blocked', 'category': 'token_missing',
+         'model_calls': 0, 'error': 'secret-value /private/token', 'token_env': 'PRIVATE_ENV'},
+        {'benchmark': 'mimic-cxr', 'status': 'passed', 'category': 'accepted',
+         'observed_turns': 100, 'expected_turns': 100, 'clinical_scores': {'case_mean_score': .2910}}]}
+    public = ci.public_report(raw, {'selected_benchmarks': ['mimic-cdm', 'mimic-cxr']})
+    assert public['benchmarks'][0]['category'] == 'token_missing'
+    assert public['benchmarks'][0]['model_calls'] == 0
+    assert public['benchmarks'][0]['performance'] == {}
+    ci.publish_public(tmp_path/'public', public)
+    text = (tmp_path/'public/summary.md').read_text()
+    assert 'blocked ?/? (token_missing)' in text
+    assert 'parsed ?/?' in text and 'unknown [?/? stages]' in text
+    assert 'parsed 0/' not in text and '0.0000' not in text
+    assert 'passed 100/100' in text and '0.2910' in text
+    assert 'token_missing' in (tmp_path/'public/junit.xml').read_text()
+    for path in (tmp_path/'public').iterdir():
+        assert not any(secret in path.read_text() for secret in ('secret-value', '/private/token', 'PRIVATE_ENV'))
+    # Without a coordinator category, the fixed benchmark reason also reaches the top.
+    raw.pop('category')
+    assert ci.public_report(raw, public['ci'])['category'] == 'token_missing'
+
+
 def test_malformed_history_cannot_fail_evaluation(tmp_path):
     d = tmp_path/'19-1'; (d/'public').mkdir(parents=True); (d/'finished.json').write_text('{}')
     for malformed in ('{', '[]', '{"ci":null}', json.dumps({**report('19'), 'benchmarks': [None]})):

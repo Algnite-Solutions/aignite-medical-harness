@@ -202,11 +202,13 @@ def summary(report):
             value, old = perf.get(key), comp.get('performance', {}).get(key)
             return fmt(value)+(f' ({value-old:+.4f})' if comp.get('comparable') and number(value) and number(old) else '')
         tokens = metric('mean_input_tokens')+' / '+metric('mean_output_tokens')
-        tokens += f" (usage {perf.get('input_usage_requests', 0)}/{perf.get('successful_requests', 0)} input, {perf.get('output_usage_requests', 0)}/{perf.get('successful_requests', 0)} output successful requests)"
-        trunc = metric('truncation_rate')+f" [{perf.get('length_requests', 0)}/{perf.get('requests', 0)} requests; finish known {perf.get('finish_known_requests', 0)}]"
-        strict = metric('strict_format_rate')+f" [{perf.get('strict_stages', 0)}/{perf.get('expected_stages', row.get('expected_turns', '?'))} stages]"
-        strict += f"; parsed {perf.get('parsed_stages', 0)}/{perf.get('expected_stages', row.get('expected_turns', '?'))}"
+        tokens += f" (usage {perf.get('input_usage_requests', '?')}/{perf.get('successful_requests', '?')} input, {perf.get('output_usage_requests', '?')}/{perf.get('successful_requests', '?')} output successful requests)"
+        trunc = metric('truncation_rate')+f" [{perf.get('length_requests', '?')}/{perf.get('requests', '?')} requests; finish known {perf.get('finish_known_requests', '?')}]"
+        strict = metric('strict_format_rate')+f" [{perf.get('strict_stages', '?')}/{perf.get('expected_stages', row.get('expected_turns', '?'))} stages]"
+        strict += f"; parsed {perf.get('parsed_stages', '?')}/{perf.get('expected_stages', row.get('expected_turns', '?'))}"
         status = row.get('status', 'unknown')+f" {row.get('observed_turns', '?')}/{row.get('expected_turns', '?')}"
+        if row.get('status') != 'passed' and row.get('category'):
+            status += ' (' + row['category'] + ')'
         lines.append('| '+row['benchmark']+' | '+status+' | '+('; '.join(scores) or 'unavailable')+' | '+tokens+' | '+trunc+' | '+strict+' |')
         if comp.get('comparable'):
             identifier = comp.get('check_id') or comp['run_id']
