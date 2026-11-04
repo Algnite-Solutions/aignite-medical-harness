@@ -30,6 +30,10 @@ ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36
 GitHub Actions runs the deterministic tests and an installed-CLI check on Python 3.11 for PRs to `main`
 and updates to `main`. CI requires no model API keys.
 
+The [regression guide (Chinese)](docs/regression/README.zh-CN.md) covers NAS input preparation,
+two-image deployment, remote tools, DGX Qwen regression CI, and shared promotion.
+Current DGX results and evaluation limits are recorded in the guide.
+
 Models are aliases in `ama.json`; fake models exist only in tests. A configured alias is not a guarantee
 that a provider supports images, tools, or their combination. Requests use standard Chat Completions;
 unsupported history is reported, never merged or rewritten.

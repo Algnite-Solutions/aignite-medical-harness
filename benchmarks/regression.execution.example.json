@@ -1,0 +1,35 @@
+{
+  "schema": "ama-regression-execution-v1",
+  "model": "dgx-qwen36",
+  "model_config_file": "/private/ama.json",
+  "release_manifest": "/nas/ama-releases/immutable-release/release.json",
+  "release_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "platform": "linux/arm64",
+  "source_directory": "/work/ama/src",
+  "concurrency": 1,
+  "budgets": {
+    "sample": {
+      "mimic-cdm": {
+        "max_calls_per_turn": 8,
+        "request_timeout_seconds": 120.0,
+        "max_run_seconds": 900.0,
+        "evidence": "unmeasured"
+      },
+      "mimic-cxr": {
+        "max_calls_per_turn": 8,
+        "request_timeout_seconds": 120.0,
+        "max_run_seconds": 900.0,
+        "evidence": "unmeasured"
+      },
+      "pathvqa": {
+        "max_calls_per_turn": 8,
+        "request_timeout_seconds": 120.0,
+        "max_run_seconds": 900.0,
+        "evidence": "unmeasured"
+      }
+    }
+  },
+  "sample_measurement": null,
+  "remote_tools": null,
+  "candidate_manifest": null
+}

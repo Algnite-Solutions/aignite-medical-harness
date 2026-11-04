@@ -7,7 +7,7 @@ import pytest
 from ama.data import load_dataset, validate_dataset
 from ama.importers.vqa_rad import _sha
 from scripts.export_vqa_rad_cohort import export_cohort
-from test_vqa_rad_benchmark import cohort_fixture
+from tests.test_vqa_rad_benchmark import cohort_fixture
 
 
 def test_export_is_exact_and_portable(tmp_path):

@@ -1,0 +1,163 @@
+"""Synthetic source adapters for the mandatory importer lifecycle tests."""
+import csv
+import io
+import json
+import zipfile
+from pathlib import Path
+
+from ama.catalog import REGISTRY, SAMPLE_LOCKS
+from ama.data import load_dataset
+from ama.regression.inputs import digest
+from ama.regression.snapshots import identity
+
+
+def write(path, value):
+    path.write_text(json.dumps(value))
+
+
+def generic_lock(root, name, source, ids=None):
+    ds = load_dataset(source)
+    lock = root / 'cohort.json'
+    write(lock, {'schema': 'ama-regression-cohort-v1', 'benchmark': name, 'suite': 'sample',
+                 'version': REGISTRY[name].sample_version or 'synthetic-v1',
+                 'scorer': REGISTRY[name].scorer, 'episode_ids': ids or [ep.id for ep in ds.episodes]})
+    return lock
+
+
+def rocov2(root, monkeypatch):
+    from tests.support.rocov2 import source_fixture
+    from ama.importers.rocov2 import import_rocov2
+    source = root / 'imported'
+    import_rocov2(source_fixture(root), source)
+    return source, generic_lock(root, 'rocov2', source), {}
+
+
+def symptom2disease(root, monkeypatch):
+    from tests.support.symptom2disease import source_csv
+    from ama.importers.symptom2disease import import_symptom2disease
+    source = root / 'imported'
+    import_symptom2disease(source_csv(root / 'source.csv'), source)
+    return source, generic_lock(root, 'symptom2disease', source), {}
+
+
+def mimic_cdm(root, monkeypatch):
+    from tests.support.mimic_cdm import _source, _csv
+    from ama.importers.mimic_cdm import import_mimic_cdm, TABLES, PATHOLOGIES
+    from ama.importers.mimic_cdm_benchmark import build_benchmark
+    raw = _source(root / 'raw')
+    # Scale the established synthetic CSV source to four groups of 25.
+    for name, columns in TABLES.items():
+        with (raw / f'{name}.csv').open() as stream:
+            row = next(csv.DictReader(stream))
+        _csv(raw / f'{name}.csv', columns, [{**row, 'hadm_id': str(i)} for i in range(1, 101)])
+    write(raw / 'pathology_ids.json', {label: list(range(i * 25 + 1, i * 25 + 26))
+                                     for i, label in enumerate(PATHOLOGIES)})
+    converted = root / 'converted'
+    import_mimic_cdm(raw, converted)
+    cohort = root / 'open-cohort'
+    build_benchmark(converted / 'mimic_cdm_full_info', converted / 'mimic_cdm_interactive', cohort)
+    lock = cohort / 'benchmark.json'
+    return cohort / 'mimic_cdm_open_interactive', lock, {'trusted_source_sha256': digest(lock)}
+
+
+def mimic_cxr(root, monkeypatch):
+    from PIL import Image
+    from tests.support.mimic_cxr import csv_gz
+    from ama.importers.mimic_cxr_raw import prepare_raw
+    from ama.importers.mimic_cxr import import_mimic_cxr
+    raw_source = root / 'raw-source'; raw_source.mkdir()
+    rows = []
+    for i in range(100):
+        sid = str(i + 100)
+        row = {'subject_id': '10000001', 'study_id': sid, 'dicom_id': 'image' + sid}
+        rows.append(row)
+        path = raw_source / f'files/p10/p10000001/s{sid}/image{sid}.jpg'
+        path.parent.mkdir(parents=True)
+        Image.new('RGB', (4, 4), 'white').save(path)
+    csv_gz(raw_source / 'mimic-cxr-2.0.0-split.csv.gz', [*rows[0], 'split'],
+           [{**row, 'split': 'test'} for row in rows])
+    csv_gz(raw_source / 'mimic-cxr-2.0.0-metadata.csv.gz', [*rows[0], 'ViewPosition'],
+           [{**row, 'ViewPosition': 'AP'} for row in rows])
+    with zipfile.ZipFile(raw_source / 'mimic-cxr-reports.zip', 'w') as archive:
+        for row in rows:
+            archive.writestr(f"files/p10/p10000001/s{row['study_id']}.txt",
+                'FINDINGS: The lungs are clear. No pleural effusion or pneumothorax is present.\nIMPRESSION: Normal.')
+    raw = root / 'raw'
+    prepare_raw(raw_source, raw, split='test', limit=100)
+    source = root / 'imported'
+    import_mimic_cxr(raw, source, split='test', report_mode='findings-only')
+    files = [{'path': str(path.relative_to(source)), 'sha256': digest(path), 'bytes': path.stat().st_size}
+             for path in sorted(source.rglob('*')) if path.is_file()]
+    manifest = root / 'transfer.json'; write(manifest, {'files': files})
+    lock = root / 'cohort.json'
+    write(lock, {'transfer_manifest_sha256': digest(manifest), 'file_count': len(files),
+                 'episodes': 100, 'images': 100, 'split': 'test',
+                 'scorer': REGISTRY['mimic-cxr'].scorer, 'snapshot': 'findings100-v1'})
+    monkeypatch.setitem(SAMPLE_LOCKS, 'mimic-cxr', digest(lock))
+    return source, lock, {'manifest': manifest}
+
+
+def pathvqa(root, monkeypatch):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from PIL import Image
+    from ama.importers.pathvqa import import_pathvqa, REPOSITORY, REVISION
+    raw = root / 'raw'; (raw / 'data').mkdir(parents=True)
+    buffer = io.BytesIO(); Image.new('RGB', (4, 4), 'red').save(buffer, format='JPEG')
+    rows = [{'image': {'bytes': buffer.getvalue(), 'path': None}, 'question': f'Synthetic question {i}?',
+             'answer': 'yes' if i < 49 else 'bright red'} for i in range(500)]
+    files = []
+    for split in ('train', 'validation', 'test'):
+        path = raw / 'data' / f'{split}-00000-of-00001.parquet'
+        pq.write_table(pa.Table.from_pylist(rows), path)
+        files.append({'path': str(path.relative_to(raw)), 'sha256': digest(path), 'size': path.stat().st_size})
+    write(raw / 'snapshot_manifest.json', {'repository': REPOSITORY, 'resolved_revision': REVISION, 'files': files})
+    write(raw / 'source.lock.json', {'repository': REPOSITORY, 'revision': REVISION, 'files': files})
+    source = root / 'imported'
+    import_pathvqa(raw, source, source_lock=raw / 'source.lock.json')
+    ds = load_dataset(source)
+    ids = ds.info.splits['test'][:100]
+    lock = root / 'cohort.json'
+    write(lock, {'schema': 'ama-pathvqa-cohort-v2', 'episode_ids': ids,
+        'question_types': {'binary': 49, 'open': 51}, 'public_identity': identity(source, ids),
+        'evaluation_identity': identity(source, ids, include_targets=True)['evaluation_identity']})
+    monkeypatch.setitem(SAMPLE_LOCKS, 'pathvqa', digest(lock))
+    return source, lock, {}
+
+
+def medagentbench(root, monkeypatch):
+    from tests.support.medagentbench import write_snapshot
+    from ama.importers.medagentbench import import_medagentbench, SMOKE_IDS, _EVAL_TIME
+    source_repo = root / 'raw'
+    tasks = source_repo / 'data/medagentbench'; tasks.mkdir(parents=True)
+    graders = source_repo / 'src/server/tasks/medagentbench'; graders.mkdir(parents=True)
+    write(tasks / 'test_data_v2.json', [{'id': f'task{i}_{j}', 'instruction': 'Synthetic task.',
+        'context': _EVAL_TIME, 'eval_MRN': 'M1', **({'sol': ['M1']} if i == 1 else {})}
+        for i in range(1, 11) for j in range(1, 31)])
+    write(tasks / 'funcs_v1.json', [])
+    for name in ('refsol.py', 'utils.py'):
+        (graders / name).write_text('raise RuntimeError("must never execute references")')
+    resources = {'Patient': [{'resourceType': 'Patient', 'id': 'P1',
+        'identifier': [{'value': 'M1'}], 'birthDate': '1980-02-29'},
+        {'resourceType': 'Patient', 'id': 'P2', 'identifier': [{'value': 'M2'}]}],
+        'Observation': [{'resourceType': 'Observation', 'id': code, 'subject': {'reference': 'Patient/P1'},
+            'code': {'coding': [{'code': code}]}, 'effectiveDateTime': time,
+            'valueQuantity': {'value': value, 'unit': 'fixture-unit'}}
+            for code, value, time in [('MG', 1.2, _EVAL_TIME), ('K', 3.3, _EVAL_TIME),
+                                      ('GLU', 4.25, _EVAL_TIME), ('A1C', 7.0, '2023-11-01T00:00:00+00:00')]]}
+    source = root / 'imported'
+    import_medagentbench(source_repo, source, snapshot=write_snapshot(root / 'snapshot', resources))
+    return source, generic_lock(root, 'medagentbench', source, list(SMOKE_IDS)), {}
+
+
+def vqa_rad(root, monkeypatch):
+    from tests.test_vqa_rad import source_fixture
+    from ama.importers.vqa_rad import import_vqa_rad
+    source = root / 'imported'
+    import_vqa_rad(source_fixture(root / 'source'), source)
+    ids = load_dataset(source).info.splits['test']
+    return source, generic_lock(root, 'vqa-rad', source, ids), {}
+
+
+BUILDERS = {'vqa-rad': vqa_rad, 'mimic-cdm': mimic_cdm, 'mimic-cxr': mimic_cxr, 'pathvqa': pathvqa,
+            'rocov2': rocov2, 'symptom2disease': symptom2disease, 'medagentbench': medagentbench}

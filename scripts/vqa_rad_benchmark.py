@@ -21,7 +21,7 @@ from ama.importers.vqa_rad import REVISION, _sha
 from ama.importers.vqa_rad_scoring import SCORER
 from ama.model import content
 from ama.recorder import write_json
-from ama.runner import DECISION_PROMPT, execute, render
+from ama.runner import LEGACY_DECISION_PROMPT, execute, render
 from scripts.mimic_cdm_batch import merge_batch
 from scripts.symptom2disease_benchmark import (
     RetryingModel, _frozen_attempt, _one_decision, _recover_shards,
@@ -171,7 +171,7 @@ def run_model(root: Path, model_name: str, *, config: Path, runs_root: Path,
                     write_json(record, batch)
                     return None
                 run = execute(Path(cohort["dataset_dir"]), model, episode_ids=[episode_id],
-                              runs_root=out / "shards", max_calls=1)
+                              runs_root=out / "shards", max_calls=1, output_contract_version=2)
                 row = _one_decision(run)
                 attempt = {"run": str(run), "termination": row["termination"],
                            "error_kind": model.last_error_kind}
@@ -208,7 +208,7 @@ def compare(root: Path, names: list[str], runs_root: Path) -> dict:
     cohort = verify(root, evaluator=True)
     dataset = load_dataset(Path(cohort["dataset_dir"]))
     by_id = {episode.id: episode for episode in dataset.episodes}
-    system = (dataset.folder / "instructions.txt").read_text() + "\n\n" + DECISION_PROMPT
+    system = (dataset.folder / "instructions.txt").read_text() + "\n\n" + LEGACY_DECISION_PROMPT
     require(bool(names) and len(names) == len(set(names)), "distinct model aliases required")
     results, paired, shared = {}, {}, None
     by_model = {}

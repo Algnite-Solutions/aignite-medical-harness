@@ -15,7 +15,7 @@ from ama.importers.vqa_rad import REPO, REVISION, import_vqa_rad
 from ama.importers.vqa_rad_scoring import SCORER, answer_metrics, normalize_answer, score_vqa_rad
 from ama.runner import execute
 from ama.scorer import REGISTRY
-from fakes import FakeModel
+from tests.support.fakes import FakeModel
 
 pq = pytest.importorskip("pyarrow.parquet")
 pa = pytest.importorskip("pyarrow")

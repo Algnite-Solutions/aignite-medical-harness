@@ -10,7 +10,8 @@ requires-python = ">=3.11"
 dependencies = ["pydantic>=2.7"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "Pillow>=10", "pyarrow>=17"]
+dev = ["pytest>=8", "Pillow>=10", "pyarrow>=17", "jsonschema>=4.23"]
+remote-tools = ["jsonschema>=4.23", "Pillow>=10"]
 vqa-rad = ["pyarrow>=17", "Pillow>=10"]
 mimic-cxr = ["Pillow>=10"]
 pathvqa = ["pyarrow>=17", "Pillow>=10"]
@@ -30,4 +31,7 @@ include = ["ama*"]
 testpaths = ["tests"]
 markers = [
     "api: real-API integration test (opt-in: RUN_API_TESTS=1 plus provider key env; never run by default)",
+    "loopback: deterministic local HTTP transport; runs in the default suite",
+    "compose: requires the installed Docker Compose parser, without a daemon",
+    "upstream_medagentbench: requires an optional sibling upstream checkout",
 ]

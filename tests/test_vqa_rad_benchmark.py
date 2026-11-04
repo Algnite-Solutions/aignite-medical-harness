@@ -7,9 +7,9 @@ import pytest
 from ama.data import load_dataset
 from ama.importers.vqa_rad import import_vqa_rad
 from ama.model import ModelError
-from fakes import FakeModel
+from tests.support.fakes import FakeModel
 from scripts import vqa_rad_benchmark as protocol
-from test_vqa_rad import source_fixture
+from tests.test_vqa_rad import source_fixture
 
 
 def cohort_fixture(tmp_path, count=3):

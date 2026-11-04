@@ -1,0 +1,116 @@
+# Inference and scoring run in separate containers. No host dataset root is mounted.
+# Tools are deployed by `ama deployment deploy`, which emits its own isolated Compose project.
+name: ${AMA_RUN_PROJECT:?unique run project required}
+services:
+  infer:
+    profiles: [infer]
+    image: ${AMA_HARNESS_IMAGE:?verified Docker image ID required}
+    platform: ${AMA_PLATFORM:?linux/arm64 or linux/amd64 required}
+    pull_policy: never
+    user: "10001:10001"
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: ${AMA_HARNESS_MEMORY:-2g}
+    cpus: ${AMA_HARNESS_CPUS:-2}
+    restart: "no"
+    stop_grace_period: 35s
+    working_dir: /work
+    environment:
+      AMA_TOOLS_TOKEN: ${AMA_TOOLS_TOKEN:-}
+      MEDAI_API_KEY: ${MEDAI_API_KEY:-}
+      DGX_API_KEY: ${DGX_API_KEY:-}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=32m,uid=10001,gid=10001,mode=0700"]
+    volumes:
+      - type: bind
+        source: ${AMA_INPUTS:?input-only metadata required}/dataset.json
+        target: /dataset/dataset.json
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${AMA_INPUTS:?input-only metadata required}/episodes.jsonl
+        target: /dataset/episodes.jsonl
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${AMA_INPUTS:?input-only metadata required}/instructions.txt
+        target: /dataset/instructions.txt
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${AMA_ARTIFACTS:?restricted artifacts directory required}
+        target: /dataset/artifacts
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${AMA_MODEL_CONFIG:?model config file required}
+        target: /config/ama.json
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${AMA_RUNS:?run output directory required}
+        target: /runs
+        bind: {create_host_path: false}
+    command: [run, /dataset, --model, "${AMA_MODEL:?explicit model alias required}", --config, /config/ama.json, --runs-root, /runs]
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+  score:
+    profiles: [score]
+    image: ${AMA_HARNESS_IMAGE:?verified Docker image ID required}
+    platform: ${AMA_PLATFORM:?linux/arm64 or linux/amd64 required}
+    pull_policy: never
+    user: "10001:10001"
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: ${AMA_HARNESS_MEMORY:-2g}
+    cpus: ${AMA_HARNESS_CPUS:-2}
+    network_mode: none
+    restart: "no"
+    working_dir: /work
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=32m,uid=10001,gid=10001,mode=0700"]
+    volumes:
+      - type: bind
+        source: ${AMA_INPUTS:?input-only metadata required}/dataset.json
+        target: /dataset/dataset.json
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${AMA_INPUTS:?input-only metadata required}/episodes.jsonl
+        target: /dataset/episodes.jsonl
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${AMA_INPUTS:?input-only metadata required}/instructions.txt
+        target: /dataset/instructions.txt
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${AMA_ARTIFACTS:?restricted artifacts directory required}
+        target: /dataset/artifacts
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${AMA_TARGETS:-/not-mounted-in-infer/targets.jsonl}
+        target: /dataset/targets.jsonl
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${AMA_EVAL:-/not-mounted-in-infer/eval.json}
+        target: /dataset/eval.json
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${AMA_RUNS:?run output directory required}
+        target: /runs
+        bind: {create_host_path: false}
+    command: [eval, "/runs/${AMA_RUN_ID:-SET_COMPLETED_RUN_ID}"]
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}

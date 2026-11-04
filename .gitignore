@@ -9,8 +9,11 @@ tmp/
 runs/
 **/provenance.jsonl
 dist/
+build/
 .DS_Store
 datasets/mimic_cdm/
+datasets/medagentbench/
+datasets/medagentbench_subset/
 _agent/
 
 # Local VQA-RAD source data, derived datasets and private manifests

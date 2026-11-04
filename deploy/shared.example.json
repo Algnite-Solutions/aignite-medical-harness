@@ -1,0 +1,15 @@
+{
+  "schema": "ama-tools-shared-v1",
+  "name": "shared-development",
+  "bind_host": "127.0.0.1",
+  "host_port": 18100,
+  "token_env": "AMA_SHARED_TOOLS_TOKEN",
+  "site_config_file": "/etc/ama/regression-site.json",
+  "github_repository": "Algnite-Solutions/aignite-medical-harness",
+  "github_token_env": "AMA_CD_GITHUB_TOKEN",
+  "workflow_path": ".github/workflows/regression.yml",
+  "trigger_workflow_path": ".github/workflows/ci.yml",
+  "artifact_name": "ama-main-acceptance",
+  "candidates_directory": "/home/xsuper/ama-ci-runtime/candidates",
+  "drain_timeout_seconds": 120
+}
