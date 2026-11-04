@@ -1,0 +1,28 @@
+{
+  "models": {
+    "qwen3.6-dgx": {
+      "base_url": "http://10.214.105.106:8000/v1",
+      "model": "qwen3.6",
+      "api_key_env": "DGX_API_KEY",
+      "temperature": 0,
+      "max_tokens": 8192,
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    },
+    "deepseek-flash": {
+      "base_url": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "api_key_env": "SLAKE_DEEPSEEK_KEY",
+      "temperature": 0,
+      "max_tokens": 8192
+    },
+    "glm-5.3-flash": {
+      "base_url": "https://open.bigmodel.cn/api/paas/v4",
+      "model": "glm-5.3-flash",
+      "api_key_env": "SLAKE_GLM_KEY",
+      "temperature": 0,
+      "max_tokens": 8192
+    }
+  }
+}
