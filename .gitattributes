@@ -1,0 +1,2 @@
+# Keep the SLAKE executable wrapper portable across Windows and Linux checkouts.
+scripts/run_slake.sh text eol=lf

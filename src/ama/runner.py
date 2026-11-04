@@ -41,13 +41,15 @@ An imaging catalog does not release report findings. Do not guess or abbreviate 
 For abstention use answer=null, citations=[], and explain the uncertainty in reasoning_summary.'''
 
 
-def run_protocol(dataset, instruction_file=None, version=CURRENT_OUTPUT_CONTRACT_VERSION):
+def run_protocol(dataset, instruction_file=None, version=CURRENT_OUTPUT_CONTRACT_VERSION,
+                 decision_prompt=None):
     """One shared protocol builder for serial, concurrent and recovery manifests."""
     if type(version) is not int or version not in {2, 3}:
         raise ValueError("unsupported output contract version")
     path = Path(instruction_file) if instruction_file else dataset.folder / "instructions.txt"
     instruction = path.read_text(encoding="utf-8")
-    prompt = DECISION_PROMPT if version == 3 else LEGACY_DECISION_PROMPT
+    prompt = decision_prompt if decision_prompt is not None else (
+        DECISION_PROMPT if version == 3 else LEGACY_DECISION_PROMPT)
     system = instruction + "\n\n" + prompt
     hashes = {key: hashlib.sha256(text.encode("utf-8")).hexdigest()
               for key, text in {"instructions": instruction, "decision_prompt": prompt,
@@ -130,7 +132,10 @@ def exchange(agent, recorder, message, *, episode_id, turn_id):
 def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, runs_root=Path("runs"),
             instruction_file=None, tools_path=None, max_calls=8, input_fn=None, remote_tools=None,
             concurrency=1, max_run_seconds=None, recovery=None, resume_runs=(), _dataset=None,
-            output_contract_version=CURRENT_OUTPUT_CONTRACT_VERSION) -> Path:
+            output_contract_version=CURRENT_OUTPUT_CONTRACT_VERSION,
+            decision_prompt: str | None = None) -> Path:
+    if decision_prompt is not None and (output_contract_version != 2 or concurrency != 1 or recovery is not None):
+        raise ValueError("custom decision prompt requires serial legacy output contract v2")
     request_interval_seconds = 0
     if recovery is not None and concurrency != 1:
         from .recovery_run import RecoveryPolicy
@@ -179,7 +184,8 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
         raise ValueError("no episodes selected")
     if max_calls < 1:
         raise ValueError("max_calls must be positive")
-    system, protocol = run_protocol(dataset, instruction_file, output_contract_version)
+    system, protocol = run_protocol(dataset, instruction_file, output_contract_version,
+                                    decision_prompt=decision_prompt)
     if mode != "run":
         path = Path(instruction_file) if instruction_file else dataset.folder / "instructions.txt"
         system = path.read_text(encoding="utf-8") + "\n\n" + (

@@ -70,6 +70,9 @@ Qwen 纯文本工具及追问通过，但本次图像输出未满足 Decision �
 
 ## 数据和记录
 
+[SLAKE 英文数据卡](datasets/slake/README.zh-CN.md) 说明固定来源、英文问题导入、OPEN/CLOSED
+简单评分和 100 题基线；使用 `bash scripts/run_slake.sh --help` 查看运行与复现入口。
+
 以ROCOv2为例。每张图像是一例、一轮；也只能多轮对话数据。
 
 ```bash

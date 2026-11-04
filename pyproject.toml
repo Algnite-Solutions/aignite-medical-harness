@@ -15,6 +15,7 @@ remote-tools = ["jsonschema>=4.23", "Pillow>=10"]
 vqa-rad = ["pyarrow>=17", "Pillow>=10"]
 mimic-cxr = ["Pillow>=10"]
 pathvqa = ["pyarrow>=17", "Pillow>=10"]
+slake = ["Pillow>=10"]
 
 [project.scripts]
 ama = "ama.cli:main"
@@ -25,7 +26,7 @@ include = ["ama*"]
 
 [tool.setuptools.package-data]
 "ama._vendor.automedbench_report" = ["LICENSE", "SOURCE.json"]
-"ama.importers" = ["pathvqa-source.lock.json"]
+"ama.importers" = ["pathvqa-source.lock.json", "slake-source.lock.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

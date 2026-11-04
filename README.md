@@ -101,6 +101,10 @@ snapshot, image-question import, simple binary/open-answer scoring, and fixed
 100-case AMA baseline. Images, answers, converted datasets and per-case runs stay
 on controlled storage.
 
+The [SLAKE English data card](datasets/slake/README.md) covers the pinned importer,
+OPEN/CLOSED lexical scoring and frozen 100-question baseline. Use
+`bash scripts/run_slake.sh --help` for import, verification, generation and evaluation.
+
 ### Credentialed MIMIC-CDM import
 
 The MIMIC-IV-Ext Clinical Decision Making v1.1 importer is run separately so the core CLI and

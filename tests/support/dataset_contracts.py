@@ -125,6 +125,26 @@ def pathvqa(root, monkeypatch):
     return source, lock, {}
 
 
+def slake(root, monkeypatch):
+    from PIL import Image
+    from ama.importers.slake import REPOSITORY, REVISION, import_slake
+    raw = root / 'raw'; raw.mkdir()
+    buffer = io.BytesIO(); Image.new('RGB', (4, 4), 'red').save(buffer, format='PNG')
+    with zipfile.ZipFile(raw / 'imgs.zip', 'w') as archive:
+        archive.writestr('imgs/example.jpg', buffer.getvalue())
+    for index, split in enumerate(('train', 'validation', 'test')):
+        write(raw / f'{split}.json', [{'qid': index * 1000 + i, 'q_lang': 'en',
+            'question': f'Synthetic question {i}?', 'img_name': 'example.jpg',
+            'answer': 'yes', 'answer_type': 'CLOSED'} for i in range(100)])
+    files = [{'path': name, 'size': (raw / name).stat().st_size, 'sha256': digest(raw / name)}
+             for name in ('imgs.zip', 'train.json', 'validation.json', 'test.json')]
+    source_lock = root / 'source.lock.json'
+    write(source_lock, {'repository': REPOSITORY, 'revision': REVISION, 'files': files})
+    source = root / 'imported'
+    import_slake(raw, source, source_lock=source_lock)
+    return source, generic_lock(root, 'slake', source, load_dataset(source).info.splits['test']), {}
+
+
 def medagentbench(root, monkeypatch):
     from tests.support.medagentbench import write_snapshot
     from ama.importers.medagentbench import import_medagentbench, SMOKE_IDS, _EVAL_TIME
@@ -159,5 +179,5 @@ def vqa_rad(root, monkeypatch):
     return source, generic_lock(root, 'vqa-rad', source, ids), {}
 
 
-BUILDERS = {'vqa-rad': vqa_rad, 'mimic-cdm': mimic_cdm, 'mimic-cxr': mimic_cxr, 'pathvqa': pathvqa,
+BUILDERS = {'vqa-rad': vqa_rad, 'mimic-cdm': mimic_cdm, 'mimic-cxr': mimic_cxr, 'pathvqa': pathvqa, 'slake': slake,
             'rocov2': rocov2, 'symptom2disease': symptom2disease, 'medagentbench': medagentbench}

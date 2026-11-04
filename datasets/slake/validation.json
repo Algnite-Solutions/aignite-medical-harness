@@ -1,0 +1,73 @@
+{
+  "schema": "slake-onboarding-validation-v1",
+  "date": "2026-10-23",
+  "base_commit": "98e3fff3fe088e3230654585a572779589f9bacf",
+  "source_revision": "a9083ce6c34ac3ffb17671a605962924d8a8f9e9",
+  "source_verification": "Git blob IDs for JSON annotations; published LFS SHA256 for imgs.zip",
+  "source_lock_sha256": "5cd16f4373c48535ed590aa5da5609feb0210b105f59f90e9a7c218771c53524",
+  "dataset": {
+    "episodes": 7033,
+    "targets": 7033,
+    "images": 642,
+    "split_counts": {
+      "train": 4919,
+      "validation": 1053,
+      "test": 1061
+    },
+    "missing_reference_ids": [
+      "slake-train-001622"
+    ]
+  },
+  "publication": {
+    "status": "published",
+    "source": "/mnt/nas/data/incoming/Automedbench/SLAKE/staging/slake-task",
+    "destination": "/mnt/nas/data/processed/SLAKE/slake-task",
+    "files": 651,
+    "images": 642,
+    "episodes": 7033,
+    "targets": 7033,
+    "checksums_equal": true,
+    "readonly": true,
+    "excluded": "@eaDir",
+    "inventory_sha256": "ed34da63d30bc87a5c06e5e1facd70b846bc5242d520b677559b4f67be719bdf",
+    "live_checked_on": "2026-11-04",
+    "experiment_task_files_equal": true,
+    "experiment_task_files_sha256": "dbf8550d01e297f13be668d3bbc05a2a487400da8f3323a1e2cd77e962b6825b"
+  },
+  "reimport": {
+    "independent_reimports_equal": true,
+    "task_file_count": 649,
+    "task_content_sha256": "d1395fe22985df6bfcd3f4829e06a3cbcd5847a7f6bda29ba84055b9c3b37562",
+    "platforms": [
+      "Windows",
+      "Ubuntu ARM64"
+    ]
+  },
+  "tests": {
+    "slake_tests_passed_after_main_alignment": 26,
+    "catalog_registration_passed": true,
+    "full_linux_ci": "GitHub Actions pending; local DGX full suite passed",
+    "windows_regression_preparation": "read-only temporary-file deletion failed; not a SLAKE score result",
+    "linux_full_pytest": {
+      "environment": "DGX Spark Ubuntu 24.04 ARM64, Python 3.12",
+      "passed": 835,
+      "skipped": 1,
+      "failed": 0,
+      "duration_seconds": 25.02,
+      "source_base": "main 2d6245d plus SLAKE branch"
+    }
+  },
+  "controlled_evidence_root": "/mnt/nas/data/incoming/Automedbench/SLAKE",
+  "optimized_cohort": {
+    "lock": "datasets/slake/optimized100.lock.json",
+    "questions": 100,
+    "open": 63,
+    "closed": 37,
+    "unique_images": 67,
+    "vqa": 89,
+    "kvqa": 11,
+    "ct": 38,
+    "x_ray": 38,
+    "mri": 24
+  }
+}
