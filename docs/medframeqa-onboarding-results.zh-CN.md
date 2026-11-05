@@ -107,7 +107,7 @@ ama eval /your/private/score-only-run
 ```
 
 不把targets复制到推理挂载；原始runtime在推理后也保持无targets/eval。所有真实数据、
-逐题预测、原始日志、密钥与私人配置均不进入Git。必要离线检查结果为821 passed、2 skipped；
+逐题预测、原始日志、密钥与私人配置均不进入Git。合并main@40dedea（含SLAKE）后的完整离线检查为848 passed、2 skipped；
 最终复核只读取保存结果，不重新请求模型。
 
 ## 是否满足老师要求
@@ -136,4 +136,7 @@ GPT-4o45.67%、MedGemma-27b-it45.47%。这是论文全量报告值；当前DGX�
 
 若下一步要验证AMA是否造成性能损失，应固定同一模型与这批题，比较上游原始评测协议和AMA协议，
 保留逐题配对结果，分别分析格式失败与合法选项下的医学错误；这属于后续受控实验，本次未额外启动。
-共享NAS标准suite和真实模型CI范围未扩展；没有自动commit、push或创建PR。
+共享NAS标准suite和真实模型CI范围未扩展。本PR仅提交接入代码、文档和合成测试；真实数据、原始输出与私人配置保持私有。
+
+合并最新main后再次核对全部4×200条保存结果：实际输入/图片身份检查通过，当前注册scorer
+与原生最终metrics一致，未追加模型调用。私有复核依据为`pr-main-compatibility-snapshot.json`。

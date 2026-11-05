@@ -26,7 +26,7 @@ class Benchmark:
 # Registration does not enable execution. Counts and exceptions are reviewed
 # here, rather than inferred from directory names or a CLI limit.
 REGISTRY = {
-    'medframeqa': Benchmark('medframeqa_v1', 'medframeqa', vision=True, unavailable='sample/full: unprepared; real snapshot and reviewed cohort pending'),
+    'medframeqa': Benchmark('medframeqa_v1', 'medframeqa', vision=True, unavailable='sample/full: shared standard suites not prepared'),
     'mimic-cdm': Benchmark('mimic_cdm_open', 'mimic_cdm', tools=True,
         sample_version='open100-interactive-v1', sample_count=100,
         tool_names=('physical_examination', 'laboratory_results', 'microbiology', 'list_imaging', 'imaging'),

@@ -178,9 +178,9 @@ and that output was retained as invalid, with no prompt change or repeat call.
 
 The newly added offline test covers pilot reuse, zero repeated requests on resume,
 reference isolation during inference, standard merged eval, and source-drift rejection.
-Full offline verification: 818 passed, 2 skipped (loopback tests require permission to
+Full offline verification after merging main@40dedea: 848 passed, 2 skipped (loopback tests require permission to
 bind local sockets). Four-model coverage and score-only verification finished on 2026-11-05.
-GLM/Qwen/DeepSeek/DGX accuracies are60.0/59.5/56.5/15.0 percent; Qwen retains one exhausted API failure in the200-question denominator. See the final results report for retry counts and limitations. Per-case outputs and
+GLM/Qwen/DeepSeek/DGX accuracies are 60.0/59.5/56.5/15.0 percent; Qwen retains one exhausted API failure in the 200-question denominator. See the final results report for retry counts and limitations. Per-case outputs and
 protocol/run records stay under ignored local_data/medframeqa, never in Git.
 
 
