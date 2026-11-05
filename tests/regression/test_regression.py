@@ -73,7 +73,7 @@ def rewrite_lock(out, config, mutate):
 
 def test_registration_and_explicit_enablement(monkeypatch):
     report = list_benchmarks(default_site())
-    assert {row['benchmark'] for row in report['benchmarks']} == set(REGISTRY)
+    assert {r['benchmark'] for r in report['benchmarks']} == set(REGISTRY)
     assert {r['benchmark'] for r in report['benchmarks'] if r['enabled']} == {'mimic-cdm', 'mimic-cxr'}
     cdm = next(row for row in report['benchmarks'] if row['benchmark'] == 'mimic-cdm')
     assert cdm['requires_tools'] and 'laboratory_results' in cdm['tool_names']
