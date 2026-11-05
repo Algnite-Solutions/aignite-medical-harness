@@ -169,3 +169,5 @@ AntAngelMed2 endpoints without a server tool parser can opt into
 is retained. It adds no prompts or model calls and does not alter final answers. This is an explicit
 endpoint compatibility mode, not a general fallback for providers that honor `none` by disabling tools.
 
+
+MedFrameQA: `ama import medframeqa --source SNAPSHOT --out NEW_DATASET`; [dataset card and reproduction](docs/medframeqa.md), [中文说明](docs/medframeqa.zh-CN.md). Real sample/full pending; default disabled.

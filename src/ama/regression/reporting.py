@@ -11,7 +11,7 @@ from pathlib import Path
 from .inputs import canonical, digest, read_json
 
 POLICY = 'ama-check-performance-v1'
-SCORES = {'diagnosis_accuracy_auto', 'case_mean_score', 'mean_observation_f1', 'mean_rouge_l_f1',
+SCORES = {'answer_accuracy', 'diagnosis_accuracy_auto', 'case_mean_score', 'mean_observation_f1', 'mean_rouge_l_f1',
           'binary_accuracy', 'open_exact_match', 'open_token_f1'}
 COMPARISON_KEYS = ('suite', 'benchmark', 'regression_config_version', 'input_lock_sha256', 'scoring_lock_sha256', 'scorer',
     'scorer_implementation_sha256', 'model_config_sha256', 'inference_sha256', 'output_contract_version',

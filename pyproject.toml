@@ -13,6 +13,7 @@ dependencies = ["pydantic>=2.7"]
 dev = ["pytest>=8", "Pillow>=10", "pyarrow>=17", "jsonschema>=4.23"]
 remote-tools = ["jsonschema>=4.23", "Pillow>=10"]
 mimic-cxr = ["Pillow>=10"]
+medframeqa = ["pyarrow>=17", "Pillow>=10"]
 pathvqa = ["pyarrow>=17", "Pillow>=10"]
 
 [project.scripts]
