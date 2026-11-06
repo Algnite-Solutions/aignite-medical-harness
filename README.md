@@ -19,7 +19,7 @@ Replay the terminal recording with `asciinema play assets/ama-demo.cast`.
 ## Get started
 
 ```bash
-python3 -m pip install -e ".[dev]"
+python3 -m pip install -e ".[dev,research]"
 python3 -m pytest -q
 # Put your API key in local .env (see .env.example).
 ama run datasets/rocov2_demo --model qwen36
@@ -28,7 +28,8 @@ ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36
 ```
 
 GitHub Actions runs the deterministic tests and an installed-CLI check on Python 3.11 for PRs to `main`
-and updates to `main`. CI requires no model API keys.
+and updates to `main`. The full test suite requires the `dev` and `research` extras;
+CI requires no model API keys or Docker daemon. Real Docker contracts remain opt-in.
 
 The [regression guide (Chinese)](docs/regression/README.zh-CN.md) covers NAS input preparation,
 two-image deployment, remote tools, DGX Qwen regression CI, and shared promotion.
