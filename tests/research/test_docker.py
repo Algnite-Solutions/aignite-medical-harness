@@ -235,3 +235,32 @@ def test_native_synthetic_chat_progress_demo(tmp_path,monkeypatch,capsys,report)
     report['checks']['chat_progress']=True
     if os.environ.get('AMA_RESEARCH_CHAT_DEMO')=='1':
         print('\n--- SYNTHETIC CHAT DISPLAY DEMO (no model/API/patient data) ---\n'+output)
+
+
+def test_native_model_disconnect_preserves_execution_and_seals(tmp_path, monkeypatch, report):
+    from http.client import RemoteDisconnected
+    from ama.runner import execute
+    from tests.research.test_research import dataset, Parent, child_model
+    from tests.research.test_model_retry import transport_script
+    from tests.research.test_responses import model as responses_model
+    import ama.research.session as module
+    replies = list(child_model().replies)
+    requests = transport_script(monkeypatch, [*replies[:2], RemoteDisconnected(), replies[2]])
+    child = responses_model(monkeypatch)
+    monkeypatch.setattr(module.Model, 'from_config', lambda *a, **kw: child)
+    cfg = ResearchConfig(image=IMAGE, model='unused', model_config_path=Path('unused'), data_class='synthetic')
+    run = execute(dataset(tmp_path.resolve()/'data'), Parent(), research_config=cfg,
+                  runs_root=tmp_path.resolve()/'runs')
+    row = json.loads((run/'decisions.jsonl').read_text().splitlines()[0])
+    assert row['decision']['answer'] == {'mean': 4}
+    assert row['output_validation']['citations'] == 'valid'
+    job = next((run/'research').iterdir())
+    events = [json.loads(line) for line in (job/'events.jsonl').read_text().splitlines()]
+    assert sum(e['kind'] == 'sandbox_exec' for e in events) == 1
+    assert sum(e['kind'] == 'research_model_error' for e in events) == 1
+    assert (job/'sealed/submission.json').exists() and len(requests) == 4
+    assert not (job/'work/MUST_NOT_EXECUTE').exists()
+    manifest = json.loads((run/'manifest.json').read_text())
+    assert manifest['research']['accounting']['child']['calls'] == 4
+    assert manifest['research']['accounting']['child']['usage_complete'] is False
+    report['checks']['model_retry'] = True

@@ -15,7 +15,7 @@ class CallLimitExceeded(RuntimeError):
 
 class Agent:
     def __init__(self, model, system: str = "", tools: list[Tool] | None = None, max_calls: int = 8,
-                 on_event=None, stop_after_tool=None, on_response=None):
+                 on_event=None, stop_after_tool=None, on_response=None, on_model_error=None):
         if max_calls < 1:
             raise ValueError("max_calls must be positive")
         self.model, self.max_calls = model, max_calls
@@ -27,6 +27,9 @@ class Agent:
         self.failed = False
         self.on_event = on_event
         self.on_response = on_response
+        # Opt-in request recovery, after the failed attempt is accounted for.
+        # The callback receives (error, consecutive_failures, calls_remaining).
+        self.on_model_error = on_model_error
         self.stop_after_tool = stop_after_tool
         self.terminated = False
         self.evidence_ids: set[str] = set()
@@ -43,11 +46,13 @@ class Agent:
             raise RuntimeError("session has stopped; create a new Agent")
         self.history.append({"role": "user", "content": content(message)})
         definitions = [tool.definition() for tool in self.tools.values()]
+        consecutive_failures = 0
         try:
-            for _ in range(self.max_calls):
+            for attempt in range(self.max_calls):
                 # 1. 原样发出历史；记录每次调用，包括失败和中断。
                 started = time.monotonic()
                 call = {"message_index": len(self.history), "usage": None, "error": None}
+                request_error = None
                 try:
                     self._emit("model_start")
                     reply = self.model.complete(self.history, tools=definitions or None)
@@ -62,7 +67,12 @@ class Agent:
                         call["http_status"] = exc.http_status
                         if exc.rate_limit_headers:
                             call["rate_limit_headers"] = exc.rate_limit_headers
-                    raise
+                    if not isinstance(exc, ModelError):
+                        raise
+                    call['retryable'] = exc.retryable
+                    if exc.transport_error:
+                        call['transport_error'] = exc.transport_error
+                    request_error = exc
                 finally:
                     call["duration_ms"] = int((time.monotonic() - started) * 1000)
                     call["usage"] = getattr(self.model, "last_usage", None)
@@ -70,6 +80,16 @@ class Agent:
                     if metadata is not None:
                         call['response_metadata'] = metadata
                     self.calls.append(call)
+
+                if request_error is not None:
+                    consecutive_failures += 1
+                    remaining = self.max_calls - attempt - 1
+                    if self.on_model_error is not None:
+                        retry = self.on_model_error(request_error, consecutive_failures, remaining)
+                        if retry and remaining > 0:
+                            continue
+                    raise request_error
+                consecutive_failures = 0
 
                 # 2. 没有工具调用，就是本次 chat 的最终回答。
                 if reply["role"] != "assistant":

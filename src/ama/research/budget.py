@@ -1,9 +1,29 @@
-"""Monotonic deadlines, including blocking model requests without automatic retry."""
+"""Monotonic deadlines and request backoff within the active research budget."""
+from email.utils import parsedate_to_datetime
+import math
 import queue
 import threading
 import time
 
 from ..model import ModelError
+
+
+def retry_delay(error, consecutive_failures):
+    """Exponential backoff; a valid Retry-After is a minimum, never shortened."""
+    delay = float(2 ** (consecutive_failures - 1))
+    value = error.rate_limit_headers.get('retry-after')
+    if value is not None:
+        try:
+            seconds = float(value)
+        except (ValueError, TypeError):
+            try:
+                parsed = parsedate_to_datetime(value)
+                seconds = parsed.timestamp() - time.time() if parsed.tzinfo else 0
+            except (ValueError, TypeError, OverflowError):
+                seconds = 0
+        if math.isfinite(seconds) and seconds >= 0:
+            delay = max(delay, seconds)
+    return delay
 
 
 class Deadline:
@@ -20,10 +40,12 @@ class Deadline:
 
 
 class DeadlineModel:
-    """One in-flight request; a timeout is ambiguous and never automatically replayed.
+    """One in-flight request; an outer deadline permanently stops this wrapper.
 
     The daemon thread cannot execute tools. HTTP timeout is also reduced, but the
     outer deadline protects against slow streaming and custom model transports.
+    Completed transport failures may be retried by the child Agent; a still-running
+    request after an outer deadline must never overlap a replacement request.
     """
     def __init__(self, model, deadline):
         self.wrapped, self.deadline = model, deadline

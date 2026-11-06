@@ -6,13 +6,14 @@ conversation storage. Tool schemas retain the existing non-strict AMA behavior.
 from __future__ import annotations
 
 import copy
+import http.client
 import json
 import math
 import os
 import urllib.error
 import urllib.request
 
-from .model import Model, ModelError, wire_messages
+from .model import Model, ModelError, connection_model_error, http_model_error, wire_messages
 
 
 def response_input(history):
@@ -89,9 +90,10 @@ class ResponsesModel(Model):
                 data = json.loads(response.read().decode())
         except urllib.error.HTTPError as exc:
             self._on_http_error(exc.code)
-            raise ModelError(f'Responses endpoint returned HTTP {exc.code}', http_status=exc.code) from None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise ModelError('Responses connection failed: ' + type(exc).__name__) from None
+            raise http_model_error(f'Responses endpoint returned HTTP {exc.code}', exc) from None
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
+            self.last_response_metadata = {'transport_error': type(exc).__name__, 'usage_unknown': True}
+            raise connection_model_error('Responses connection failed: ', exc) from None
         except (ValueError, UnicodeError):
             raise ModelError('Responses endpoint returned invalid JSON') from None
         try:

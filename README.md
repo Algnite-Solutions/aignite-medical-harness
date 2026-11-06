@@ -49,7 +49,9 @@ Chat answers may be natural language; **chat records cannot be scored**.
 
 Both commands automatically check visible data and read the dataset's `instructions.txt`.
 Use `--instruction-file path` to replace it. `--max-calls 8` limits API calls per input;
-`--timeout 60` sets the per-request timeout. There are no automatic retries or context trimming.
+`--timeout 60` sets the per-request timeout. Ordinary agent requests have no automatic
+retries or context trimming. The optional [research child](docs/research/README.md)
+has a separate bounded model-request retry policy within its existing budget.
 
 ## Optional tools
 

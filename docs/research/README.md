@@ -16,9 +16,19 @@ The diagnostic agent has no research shell tool. Recursive delegation is absent.
 
 ## Configuration
 
+By default the research child inherits the current parent's model alias and exact
+configuration (including endpoint, credential environment-variable name, sampling
+options and service tier). Changing `ama chat --model` therefore changes both agents.
+AMA freezes that configuration in the run's `research-model.json`; it does not copy
+the credential value. Legacy `model`/`model_config_path` fields do not override this
+default. To deliberately use a different child, set `inherit_parent_model: false`
+and provide both fields. Parent and child keep independent conversation histories
+and model instances. The effective child alias/path are recorded in the manifest.
+
 ```json
 {
   "version": 1,
+  "inherit_parent_model": true,
   "image": "ama-scientific-research:swerex-1.4.0",
   "model": "research-model",
   "model_config_path": "models.json",
@@ -39,11 +49,31 @@ files in bounded chunks. Large matrices stay in `/input` or `/work`, not the mod
 conversation. Only released observation/diagnostic material enters `context.json`.
 Chat follow-ups retain the current turn; `/next` releases the next observation.
 
-Defaults: 4 GiB memory, 2 CPUs, 20 child model calls, 24 commands, 120 seconds per
+Defaults: 4 GiB memory, 2 CPUs, 40 child model calls (maximum 40), 24 commands, 120 seconds per
 command, 900 seconds per run case including a 30-second cleanup reserve. In chat,
 the 900-second deadline starts at the research invocation; human idle outside the
-active research job is excluded. No automatic request or command replay occurs.
-A timed-out request has unknown usage if the provider did not return usage.
+active research job is excluded. The child retries transient model request failures
+up to twice per request by default (`model_retries`, integer 0–3; 0 disables retries).
+Connection failures, transport timeouts, HTTP 408/409/429 and 5xx can be retried;
+authentication/configuration errors, known quota/spend-limit errors, certificate
+verification failures and malformed/incomplete model responses are not retried.
+Backoff starts at 1 second and doubles; a valid numeric or HTTP-date `Retry-After`
+is a minimum. Retries stop if the delay cannot fit the active time budget with
+at least one second left for a request. Each failed attempt consumes one of the
+existing child model calls, and waiting consumes the existing case time budget.
+They do not restart research, rerun accepted tools, recreate the workspace, change
+the model/service tier, or add another submission attempt. The latest controller
+budget feedback is appended for the retry; earlier messages, tool outputs and
+call IDs remain unchanged so every attempted request can be reconstructed.
+
+An outer case deadline with a model request still in flight remains terminal:
+late responses are discarded and never trigger tools or another request. Sandbox
+commands and diagnostic tools are never automatically replayed. A disconnected or
+timed-out API request may have run at the provider; missing usage stays unknown,
+and a model retry can incur additional provider charges. Every attempt is retained
+in `trajectory.json`; `research_model_error` records the retry decision and delay.
+These child-specific retries do not enable retries for the diagnostic parent or
+ordinary `Agent` callers. See the official [error guidance](https://developers.openai.com/api/docs/guides/error-codes).
 With research enabled, diagnostic tool invocations also have an outer deadline:
 run mode uses the remaining case budget; chat bounds an active diagnostic
 invocation without charging human idle time. An ambiguous diagnostic timeout
@@ -58,7 +88,7 @@ The child receives its actual budget in the initial message and in a bounded
 structured wrapper around every tool result, including failed/unknown tool calls.
 Feedback reports model calls and executions used/remaining, active and total time
 remaining, the cleanup reserve, and the per-command limit. Model-call counts are
-updated once per model response, so multiple tools in one response share that
+updated once per model attempt (including failures), so multiple tools in one response share that
 count; execution counts follow actual execution attempts. Tool errors, nonzero
 exit codes and audit accounting remain visible.
 
@@ -67,9 +97,8 @@ model call, reserve a call for `research_submit`, and stop expanding optional
 analysis as the budget runs low. This is guidance, not automatic submission or a
 forced finding. A completed file without successful submission still yields no
 evidence when the budget is exhausted. Deterministic tests cover final-call
-submission, failures and batch accounting. Improved real-model completion from
-this budget feedback is **unproven**: no new real-model/private attempt was run
-after adding it, and the original private attempt remains frozen.
+submission, failures and batch accounting. Budget feedback does not guarantee
+completion or establish scientific validity; frozen experiments remain unchanged.
 
 The child receives `sandbox_exec`, `sandbox_read_file`, `sandbox_write_file`, and
 `research_submit`. A persistent official ReX bash session and host-backed files
@@ -161,7 +190,9 @@ A generic Responses model is selected by `"api":"responses"` in `models.json`.
 It accepts the explicitly configured model, `reasoning_effort`, `service_tier`
 (including Flex), and `max_output_tokens`. It uses `store=false`, replays full
 output items including encrypted reasoning and correct function `call_id`s, and
-has no automatic model/tier fallback or retry. See official
+has no automatic model/tier fallback or transport-internal retry. The research
+child owns the bounded retry policy above, so attempts remain individually audited.
+See official
 [function calling](https://developers.openai.com/api/docs/guides/function-calling)
 and [Flex processing](https://developers.openai.com/api/docs/guides/flex-processing).
 
@@ -191,6 +222,9 @@ outcome, cancellation, archive, cleanup and audit failures are distinguished usi
 exception types and structured runtime state, never error-message guesses. Skipped tools after submission are not reported as executed.
 Only successfully archived logs receive a complete-log path. Terminal success
 requires sealed evidence and completed cleanup/audit.
+Model recovery also appears in basic mode: the error category/HTTP status,
+retry number, wait and remaining calls are visible without printing credentials,
+raw provider error bodies, or model reasoning.
 
 Verbose mode prints a sensitivity warning once. Code previews are capped at
 16 KiB, public text/output at 4 KiB, paths at 1 KiB, and rendered events at 24 KiB

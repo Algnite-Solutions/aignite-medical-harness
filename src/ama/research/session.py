@@ -14,7 +14,7 @@ from ..agent import Agent, CallLimitExceeded
 from ..model import Model
 from ..recorder import write_json
 from ..tools import Tool, ToolResult
-from .budget import Deadline, DeadlineModel
+from .budget import Deadline, DeadlineModel, retry_delay
 from .context import ResearchContextProvider
 from .display import ProgressReporter
 from .files import SOURCE_LIMIT, SUBMISSION_LIMIT, RESPONSE_LIMIT, bounded_text, digest, json_bytes, read_bytes, relative_name
@@ -186,6 +186,54 @@ class ResearchSession:
         except Exception:
             self.progress.callback = None
 
+    def _wait_for_retry(self, seconds):
+        end = time.monotonic() + seconds
+        while True:
+            self.deadline.remaining()
+            remaining = end - time.monotonic()
+            if remaining <= 0:
+                return
+            time.sleep(min(remaining, .25))
+
+    def _retry_model_error(self, error, consecutive_failures, calls_remaining):
+        """Recover only a failed model request, never a tool or an entire job."""
+        delay = retry_delay(error, consecutive_failures)
+        active = max(0, self.deadline.end - self.deadline.reserve - time.monotonic())
+        if self.terminal or self.runtime.closed or getattr(self.runtime, 'abort_reason', None):
+            status = 'runtime_stopped'
+        elif not error.retryable or getattr(self.child.model, 'failed', False):
+            status = 'non_retryable'
+        elif not calls_remaining:
+            status = 'call_limit'
+        elif consecutive_failures > self.config.model_retries:
+            status = 'retry_exhausted'
+        elif delay + 1 >= active:
+            status = 'insufficient_time'
+        else:
+            status = 'scheduled'
+        payload = {'call': len(self.child.calls), 'category': type(error).__name__,
+                   'transport_error': error.transport_error, 'http_status': error.http_status,
+                   'retryable': error.retryable, 'status': status,
+                   'retry': consecutive_failures, 'retry_limit': self.config.model_retries,
+                   'delay_seconds': delay if status == 'scheduled' else 0,
+                   'calls_remaining': calls_remaining,
+                   'usage_unknown': self.child.calls[-1].get('usage') is None}
+        self.event('research_model_error', **payload)
+        self.snapshot()
+        self._progress('model_retry' if status == 'scheduled' else 'model_error', payload)
+        if status != 'scheduled':
+            return False
+        self._wait_for_retry(delay)
+        # Append rather than rewriting prior tool messages: their old budgets
+        # were part of earlier requests and must remain reconstructible in audit.
+        budget = self.budget_snapshot()
+        self.child.history.append({'role': 'user', 'content':
+            'Controller budget after a failed model request. No tools were replayed; '
+            'continue from existing work using this current budget: ' + json.dumps(budget)})
+        self.event('research_budget', phase='model_retry', budget=budget)
+        self.snapshot()
+        return True
+
     def budget_snapshot(self):
         # Agent records each completed model call before invoking its tools, so
         # every result in a multi-tool response sees the same model-call count.
@@ -325,6 +373,7 @@ class ResearchSession:
             ]
             self.child = Agent(DeadlineModel(model, self.deadline), system=CHILD_SYSTEM, tools=tools,
                                max_calls=self.config.child_calls, on_event=self._child_event, on_response=self._child_response,
+                               on_model_error=self._retry_model_error,
                                stop_after_tool=lambda: self.terminal or self.runtime.closed or bool(getattr(self.runtime, 'abort_reason', None)))
             budget = self.budget_snapshot()
             self.event('research_budget', phase='initial', budget=budget)

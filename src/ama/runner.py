@@ -219,6 +219,13 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
     not_executed_reason = 'interrupted'
     research_episodes, parent_agents = [], []
     if research_options:
+        if research_options.inherit_parent_model:
+            # Freeze the effective parent configuration, not a second registry
+            # lookup that could select a stale alias or a different service tier.
+            child_registry = recorder.run_dir / 'research-model.json'
+            write_json(child_registry, {'models': {model.name: dict(model.config)}})
+            research_options = research_options.model_copy(update={
+                'model': model.name, 'model_config_path': child_registry.resolve()})
         package = Path(__file__).parent
         source_paths = [*sorted((package / 'research').glob('*.py')),
                         *(package / name for name in ('runner.py', 'agent.py', 'model.py', 'responses_model.py', 'tools.py', 'recorder.py'))]

@@ -128,6 +128,6 @@ def test_feedback_remains_bounded_without_hiding_budget_or_error(tmp_path):
     value = json.loads(content)
     assert len(content.encode()) <= RESPONSE_LIMIT
     assert value['result_truncated'] and 'TypeError' in value['result']
-    assert value['budget']['model_calls']['remaining'] == 19
+    assert value['budget']['model_calls']['remaining'] == 39
     assert session.child.tool_events[0]['error'] == 'TypeError'
     assert len(session.child.calls) == 1

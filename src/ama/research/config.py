@@ -19,15 +19,17 @@ class ResearchConfig(BaseModel):
     model_config = ConfigDict(extra='forbid')
     version: Literal[1] = 1
     image: str = Field(min_length=1)
-    model: str = Field(min_length=1)
-    model_config_path: Path
+    inherit_parent_model: bool = True
+    model: str | None = Field(default=None, min_length=1)
+    model_config_path: Path | None = None
     inputs: list[InputFile] = Field(default_factory=list, max_length=64)
     data_class: Literal['synthetic', 'private'] = 'private'
     isolation_receipt: Path | None = None
     memory_mib: int = Field(default=4096, ge=256, le=4096)
     cpus: float = Field(default=2, gt=0, le=2, allow_inf_nan=False)
     workspace_mib: int = Field(default=512, ge=1, le=512)
-    child_calls: int = Field(default=20, ge=1, le=20)
+    child_calls: int = Field(default=40, ge=1, le=40)
+    model_retries: int = Field(default=2, ge=0, le=3, strict=True)
     exec_calls: int = Field(default=24, ge=1, le=24)
     command_seconds: float = Field(default=120, gt=0, le=120, allow_inf_nan=False)
     case_seconds: float = Field(default=900, gt=30, le=900, allow_inf_nan=False)
@@ -35,6 +37,8 @@ class ResearchConfig(BaseModel):
 
     @model_validator(mode='after')
     def validate_limits(self):
+        if not self.inherit_parent_model and (not self.model or self.model_config_path is None):
+            raise ValueError('explicit research model requires model and model_config_path')
         if self.cleanup_seconds >= self.case_seconds:
             raise ValueError('cleanup reserve must be shorter than case budget')
         if len({x.name for x in self.inputs}) != len(self.inputs):
@@ -52,7 +56,8 @@ class ResearchConfig(BaseModel):
             return value
         path = Path(value).resolve(strict=True)
         obj = cls.model_validate(json.loads(path.read_text()))
-        obj.model_config_path = (path.parent / obj.model_config_path).resolve()
+        if obj.model_config_path is not None:
+            obj.model_config_path = (path.parent / obj.model_config_path).resolve()
         if obj.isolation_receipt:
             obj.isolation_receipt = (path.parent / obj.isolation_receipt).resolve()
         for item in obj.inputs:

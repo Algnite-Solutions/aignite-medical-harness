@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import mimetypes
 import math
 import os
+import ssl
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -15,10 +17,45 @@ IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 class ModelError(RuntimeError):
     def __init__(self, message: str, *, http_status: int | None = None,
-                 rate_limit_headers: dict[str, str] | None = None):
+                 rate_limit_headers: dict[str, str] | None = None,
+                 retryable: bool = False, transport_error: str | None = None):
         super().__init__(message)
         self.http_status = http_status
         self.rate_limit_headers = rate_limit_headers or {}
+        self.retryable = retryable
+        self.transport_error = transport_error
+
+
+def http_model_error(message, exc):
+    """Classify a single failed request; transports never retry themselves."""
+    allowed = {"retry-after", "ratelimit-limit", "ratelimit-remaining", "ratelimit-reset",
+               "x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset",
+               "x-ratelimit-limit-requests", "x-ratelimit-remaining-requests",
+               "x-ratelimit-reset-requests", "x-ratelimit-limit-tokens",
+               "x-ratelimit-remaining-tokens", "x-ratelimit-reset-tokens"}
+    headers = {name.lower(): value[:256] for name, value in exc.headers.items()
+               if name.lower() in allowed and isinstance(value, str)} if exc.headers else {}
+    retryable = exc.code in {408, 409, 429} or 500 <= exc.code < 600
+    if exc.code == 429:
+        # Inspect only a bounded error object, never log its body (may contain secrets).
+        permanent = {'insufficient_quota', 'billing_hard_limit_reached',
+                     'organization_spend_limit_exceeded', 'project_spend_limit_exceeded',
+                     'organization_usage_limit_exceeded'}
+        try:
+            error = json.loads(exc.read(8192)).get('error', {})
+            if isinstance(error, dict) and any(error.get(k) in permanent for k in ('code', 'type')
+                                                if isinstance(error.get(k), str)):
+                retryable = False
+        except (ValueError, TypeError, AttributeError, OSError, http.client.HTTPException):
+            pass
+    return ModelError(message, http_status=exc.code, rate_limit_headers=headers, retryable=retryable)
+
+
+def connection_model_error(prefix, exc):
+    reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+    return ModelError(prefix + type(exc).__name__,
+                      retryable=not isinstance(reason, ssl.SSLCertVerificationError),
+                      transport_error=type(exc).__name__)
 
 
 def image(path: str | Path) -> dict:
@@ -152,17 +189,10 @@ class Model:
                         isinstance(part, dict) and part.get("type") == "image"
                         for part in m["content"]) for m in history):
                 hint = "; request contains tools and images; check service support (history was not rewritten)"
-            allowed = {"retry-after", "ratelimit-limit", "ratelimit-remaining", "ratelimit-reset",
-                       "x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset",
-                       "x-ratelimit-limit-requests", "x-ratelimit-remaining-requests",
-                       "x-ratelimit-reset-requests", "x-ratelimit-limit-tokens",
-                       "x-ratelimit-remaining-tokens", "x-ratelimit-reset-tokens"}
-            rate_headers = {name.lower(): value[:256] for name, value in exc.headers.items()
-                            if name.lower() in allowed and isinstance(value, str)} if exc.headers else {}
-            raise ModelError(f"model endpoint returned HTTP {exc.code}{hint}",
-                             http_status=exc.code, rate_limit_headers=rate_headers) from None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise ModelError(f"model connection failed: {type(exc).__name__}") from None
+            raise http_model_error(f"model endpoint returned HTTP {exc.code}{hint}", exc) from None
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
+            self.last_response_metadata = {'transport_error': type(exc).__name__, 'usage_unknown': True}
+            raise connection_model_error('model connection failed: ', exc) from None
         except (ValueError, UnicodeError):
             raise ModelError("model endpoint returned invalid JSON") from None
         try:
