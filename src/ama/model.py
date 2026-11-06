@@ -111,6 +111,9 @@ class Model:
         models = json.loads(Path(config_path).read_text(encoding="utf-8"))["models"]
         if name not in models:
             raise ValueError(f"unknown model alias: {name}")
+        if models[name].get('api') == 'responses':
+            from .responses_model import ResponsesModel
+            return ResponsesModel(name, models[name], timeout)
         return cls(name, models[name], timeout)
 
     def _before_request(self):

@@ -15,7 +15,7 @@ class CallLimitExceeded(RuntimeError):
 
 class Agent:
     def __init__(self, model, system: str = "", tools: list[Tool] | None = None, max_calls: int = 8,
-                 on_event=None):
+                 on_event=None, stop_after_tool=None):
         if max_calls < 1:
             raise ValueError("max_calls must be positive")
         self.model, self.max_calls = model, max_calls
@@ -26,6 +26,8 @@ class Agent:
         self.calls: list[dict] = []
         self.failed = False
         self.on_event = on_event
+        self.stop_after_tool = stop_after_tool
+        self.terminated = False
         self.evidence_ids: set[str] = set()
         self.evidence_releases: list[dict] = []
         self.tool_events: list[dict] = []
@@ -36,7 +38,7 @@ class Agent:
             self.on_event(kind, value)
 
     def chat(self, message: str | list) -> str:
-        if self.failed:
+        if self.failed or self.terminated:
             raise RuntimeError("session has stopped; create a new Agent")
         self.history.append({"role": "user", "content": content(message)})
         definitions = [tool.definition() for tool in self.tools.values()]
@@ -121,6 +123,17 @@ class Agent:
                     self._emit("tool_result", text)
                     if pending is not None:
                         raise pending
+                    if self.stop_after_tool is not None and self.stop_after_tool():
+                        # Terminal tools finish without another model request. Preserve
+                        # call/result pairing while refusing later actions in this batch.
+                        self.terminated = True
+                        for skipped in requests[requests.index(request) + 1:]:
+                            self.history.append({"role": "tool", "tool_call_id": skipped["id"],
+                                                 "content": '{"status":"error","error":"session_terminated"}'})
+                            self.tool_events.append({"tool_call_id": skipped["id"],
+                                "name": (skipped.get("function") or {}).get("name"),
+                                "status": "error", "error": "session_terminated"})
+                        return text
                 if attachments:
                     self.history.append({"role": "user", "content": content(attachments)})
             raise CallLimitExceeded(f"maximum model calls per chat reached: {self.max_calls}")

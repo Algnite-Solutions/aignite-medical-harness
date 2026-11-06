@@ -95,6 +95,7 @@ def main(argv=None):
             command.add_argument('--resume-run', type=Path, action='append', default=[], help='read-only prior matching recovery run; completed episodes only')
         command.add_argument("--runs-root", type=Path, default=Path("runs"))
         command.add_argument("--instruction-file", type=Path)
+        command.add_argument("--research-config", type=Path, help="optional isolated delegated research config (serial v3 only)")
         command.add_argument("--remote-tools", type=Path, help="explicit versioned remote tools client config")
         command.add_argument("--tools", type=Path, help="trusted Python file exporting TOOLS")
         command.add_argument("--max-calls", type=int, default=8, help="model calls per input")
@@ -119,7 +120,7 @@ def main(argv=None):
                            remote_tools=args.remote_tools, concurrency=getattr(args, 'concurrency', 1),
                            max_run_seconds=getattr(args, 'max_run_seconds', None),
                            recovery=json.loads(args.recovery_config.read_text()) if getattr(args, 'recovery_config', None) else None,
-                           resume_runs=getattr(args, 'resume_run', ()))
+                           resume_runs=getattr(args, 'resume_run', ()), research_config=args.research_config)
             manifest = json.loads((path / "manifest.json").read_text())
             print(f"{args.command}: {manifest['termination']} — {path}")
             if args.command == "run":

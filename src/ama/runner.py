@@ -5,13 +5,13 @@ import json
 import hashlib
 import mimetypes
 from pathlib import Path
-from contextlib import nullcontext
+from contextlib import nullcontext, ExitStack
 
 from .agent import Agent, CallLimitExceeded
 from .data import Decision, load_dataset, resolve_dataset_dir, validate_visible_files
 from .decisions import CURRENT_OUTPUT_CONTRACT_VERSION, normalize_decision
 from .model import IMAGE_TYPES, ModelError, image
-from .recorder import Recorder
+from .recorder import Recorder, write_json
 from .tools import load_tools
 
 LEGACY_DECISION_PROMPT = '''After reviewing the evidence and using tools as needed, return one JSON object:
@@ -133,7 +133,18 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
             instruction_file=None, tools_path=None, max_calls=8, input_fn=None, remote_tools=None,
             concurrency=1, max_run_seconds=None, recovery=None, resume_runs=(), _dataset=None,
             output_contract_version=CURRENT_OUTPUT_CONTRACT_VERSION,
-            decision_prompt: str | None = None) -> Path:
+            decision_prompt: str | None = None, research_config=None) -> Path:
+    research_options = None
+    if research_config is not None:
+        from .research.config import ResearchConfig, validate_mode
+        validate_mode(mode=mode, concurrency=concurrency, recovery=recovery, resume_runs=resume_runs,
+                      max_run_seconds=max_run_seconds, output_contract_version=output_contract_version,
+                      decision_prompt=decision_prompt)
+        research_options = ResearchConfig.load(research_config)
+        from .research.session import EpisodeResearch
+        from .research.budget import DeadlineModel
+        from .research.runtime import preflight
+        preflight(research_options)
     if decision_prompt is not None and (output_contract_version != 2 or concurrency != 1 or recovery is not None):
         raise ValueError("custom decision prompt requires serial legacy output contract v2")
     request_interval_seconds = 0
@@ -197,31 +208,52 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
     print(f"records: {recorder.run_dir}", flush=True)
     termination = "completed"
     interrupted = False
+    not_executed_reason = 'interrupted'
+    research_episodes, parent_agents = [], []
+    if research_options:
+        package = Path(__file__).parent
+        source_paths = [*sorted((package / 'research').glob('*.py')),
+                        *(package / name for name in ('runner.py', 'agent.py', 'model.py', 'responses_model.py', 'tools.py', 'recorder.py'))]
+        recorder.manifest['research'] = {'config': research_options.model_dump(mode='json'),
+            'source_sha256': {str(p.relative_to(package)): hashlib.sha256(p.read_bytes()).hexdigest()
+                              for p in source_paths}, 'version': 1}
+        write_json(recorder.run_dir / 'manifest.json', recorder.manifest)
+
     try:
         for episode in episodes:
             if interrupted:
                 for turn in episode.turns:
                     recorder.append("decisions.jsonl", {
                         "episode_id": episode.id, "turn_id": turn.id,
-                        "decision": None, "termination": "not_executed", "error": "interrupted",
+                        "decision": None, "termination": "not_executed", "error": not_executed_reason,
                         "model_calls": 0, "duration_ms": 0, "usage": None})
                 continue
             context = (remote_client.session(episode.id, recorder.run_dir / "remote-images")
                        if remote_client else nullcontext(None))
-            with context as remote_session:
+            with context as remote_session, ExitStack() as episode_cleanup:
                 if remote_session:
                     recorder.manifest["remote_tools"] = remote_session.info.model_dump()
-                agent = Agent(model, system=system,
-                              tools=(remote_session.tools if remote_session else
-                                     load_tools(tools_path, dataset_dir=dataset.folder, episode_id=episode.id)),
-                              max_calls=max_calls)
+                diagnostic_tools = (remote_session.tools if remote_session else
+                                    load_tools(tools_path, dataset_dir=dataset.folder, episode_id=episode.id))
+                research = None
+                episode_model = model
+                if research_options:
+                    research = EpisodeResearch(research_options, dataset.folder, episode.id, recorder, mode)
+                    research_episodes.append(research)
+                    episode_cleanup.callback(research.close)
+                    diagnostic_tools = research.compose(diagnostic_tools)
+                    if research.deadline is not None:
+                        episode_model = DeadlineModel(model, research.deadline)
+                agent = Agent(episode_model, system=system, tools=diagnostic_tools, max_calls=max_calls,
+                              stop_after_tool=research.should_stop if research else None)
+                parent_agents.append(agent)
                 if remote_client:
                     remote_agent_events.append(agent.tool_events)
                 recorder.event("episode_start", episode_id=episode.id,
                                tools=[tool.definition() for tool in agent.tools.values()])
                 recorder.history(agent, episode_id=episode.id)
                 if mode == "chat":
-                    termination = explore(dataset, episode, agent, recorder, input_fn or input, remote_session)
+                    termination = explore(dataset, episode, agent, recorder, input_fn or input, remote_session, research)
                     break
                 visible = set()
                 stopped = None
@@ -232,6 +264,8 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                                "model_calls": 0, "duration_ms": 0, "usage": None}
                     else:
                         visible.update(e.id for e in turn.evidence)
+                        if research:
+                            research.provider.release(turn)
                         if remote_session:
                             remote_session.release(turn, dataset.folder)
                         message = render(turn, dataset.folder)
@@ -242,6 +276,9 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                                        source="observation", evidence_ids=[e.id for e in turn.evidence])
                         row = exchange(agent, recorder, message,
                                        episode_id=episode.id, turn_id=turn.id)
+                        if research and research.annotate_stop(row):
+                            interrupted = True
+                            not_executed_reason = research.stop_reason
                         if row["termination"] == "completed":
                             try:
                                 allowed = visible | agent.evidence_ids
@@ -251,12 +288,22 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                                 row.update(termination="invalid_decision", error=str(exc))
                         else:
                             stopped = row["termination"]
+                            if research and getattr(episode_model, 'failed', False):
+                                # An ambiguous timed-out parent request may still be
+                                # finishing in its daemon thread; never reuse it.
+                                interrupted = True
+                                not_executed_reason = 'ambiguous_parent_request_timeout'
                         if row["termination"] != "completed":
                             termination = "completed_with_errors"
                     row["tool_status"] = ("not_run" if row["termination"] == "not_executed"
                                           else "error" if row.get("tool_failures") else "ok")
                     if remote_client and row.get("tool_failures"):
                         termination = "completed_with_errors"
+                    if research and research.session and research.session.sealed:
+                        rid = research.session.sealed['evidence_id']
+                        recorder.event('research_citation', episode_id=episode.id, turn_id=turn.id,
+                                       evidence_id=rid, cited=rid in (row.get('decision') or {}).get('citations', []),
+                                       adoption='not_inferred')
                     recorder.append("decisions.jsonl", {k: v for k, v in row.items() if k != "reply"})
                 if stopped == "interrupted":
                     termination = "interrupted"
@@ -277,11 +324,28 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
             recorder.manifest["tool_status"] = "error" if failed else "ok"
             if failed and termination in {"completed", "quit", "eof"}:
                 termination = "completed_with_errors"
+        if research_options:
+            def totals(agents):
+                calls = [c for agent in agents for c in agent.calls]
+                usage = [c['usage'] for c in calls if isinstance(c.get('usage'), dict)]
+                return {'calls': len(calls), 'model_duration_ms': sum(c['duration_ms'] for c in calls),
+                        'usage': {k: sum(u.get(k, 0) or 0 for u in usage)
+                                  for k in ('prompt_tokens', 'completion_tokens', 'total_tokens')},
+                        'usage_complete': all(c.get('usage') is not None for c in calls)}
+            children = [r.session.child for r in research_episodes if r.session and r.session.child]
+            recorder.manifest['research']['accounting'] = {
+                'parent': totals(parent_agents), 'child': totals(children),
+                'combined': totals([*parent_agents, *children]),
+                'attempted': sum(r.attempted for r in research_episodes),
+                'sealed': sum(bool(r.session and r.session.sealed) for r in research_episodes),
+                'ambiguous_diagnostic_calls': sum(r.stop_reason == 'ambiguous_tool_timeout' for r in research_episodes),
+                'diagnostic_usage_status': 'unknown' if any(r.stop_reason == 'ambiguous_tool_timeout'
+                                                          for r in research_episodes) else 'not_reported'}
         recorder.finish(termination)
     return recorder.run_dir
 
 
-def explore(dataset, episode, agent, recorder, input_fn, remote_session=None):
+def explore(dataset, episode, agent, recorder, input_fn, remote_session=None, research=None):
     def show_activity(kind, value):
         if kind == "model_start":
             print("\n[model] waiting for response...", flush=True)
@@ -297,6 +361,8 @@ def explore(dataset, episode, agent, recorder, input_fn, remote_session=None):
     while True:
         turn = episode.turns[index]
         if source == "dataset":
+            if research:
+                research.provider.release(turn)
             if remote_session:
                 remote_session.release(turn, dataset.folder)
             recorder.event("evidence_release", episode_id=episode.id, turn_id=turn.id,
@@ -305,6 +371,8 @@ def explore(dataset, episode, agent, recorder, input_fn, remote_session=None):
             for part in message:
                 print(part if isinstance(part, str) else f"[image] {part['path']}")
         row = exchange(agent, recorder, message, episode_id=episode.id, turn_id=turn.id)
+        if research:
+            research.annotate_stop(row)
         if row["termination"] != "completed":
             print(f"Stopped: {row['termination']}: {row['error']}")
             return row["termination"]

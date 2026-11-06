@@ -1,0 +1,156 @@
+# Delegated scientific research
+
+AMA's diagnostic agent can optionally call `research_run(question)` once per episode.
+An independent child writes and executes its own analysis in a restricted SWE-ReX
+workspace. Validated, sealed findings return as citable evidence. The parent then
+submits the existing output-v3 Decision, or continues/abstains if research fails.
+The answer remains dataset-defined. Passing these engineering contracts does not
+establish scientific validity, accuracy, adoption, or benefit.
+
+Enable with `ama run DATASET --research-config research.json` or the same option on
+`ama chat DATASET --episode ID`. With no option, research configuration, optional
+dependencies, child models and Docker are not loaded. V1 supports serial output-v3
+run/chat only; recovery, resume, concurrency and `--max-run-seconds` are rejected.
+Existing local or remote diagnostic tools still compose with the research tool.
+The diagnostic agent has no research shell tool. Recursive delegation is absent.
+
+## Configuration
+
+```json
+{
+  "version": 1,
+  "image": "ama-scientific-research:swerex-1.4.0",
+  "model": "research-model",
+  "model_config_path": "models.json",
+  "data_class": "private",
+  "isolation_receipt": "runs/research-isolation.json",
+  "inputs": [
+    {"name": "cohort.jsonl", "path": "/approved/projected/cohort.jsonl", "sha256": "REPLACE_WITH_64_HEX_DIGEST"}
+  ]
+}
+```
+
+Configuration paths are relative to the configuration file. The caller explicitly
+approves input files and their hashes; the model can choose neither host paths nor
+cohort membership. Project out evaluator-only fields before configuring a cohort.
+Never configure targets, future observations, previous predictions, or scoring
+outputs as inputs. Staging copies and hashes up to 512 MiB of configured input
+files in bounded chunks. Large matrices stay in `/input` or `/work`, not the model
+conversation. Only released observation/diagnostic material enters `context.json`.
+Chat follow-ups retain the current turn; `/next` releases the next observation.
+
+Defaults: 4 GiB memory, 2 CPUs, 20 child model calls, 24 commands, 120 seconds per
+command, 900 seconds per run case including a 30-second cleanup reserve. In chat,
+the 900-second deadline starts at the research invocation; human idle outside the
+active research job is excluded. No automatic request or command replay occurs.
+A timed-out request has unknown usage if the provider did not return usage.
+With research enabled, diagnostic tool invocations also have an outer deadline:
+run mode uses the remaining case budget; chat bounds an active diagnostic
+invocation without charging human idle time. An ambiguous diagnostic timeout
+stops the current tool batch, all further parent/research/model work, and later
+episodes. Its outcome and tool usage remain unknown. The original call ID is
+preserved, and late results never enter released context or citable evidence.
+Trusted diagnostic code may keep running in a daemon thread and may have
+noninterruptible side effects; the controller does not claim to cancel those
+side effects, does not retry, and does not reuse the stopped episode.
+
+The child receives `sandbox_exec`, `sandbox_read_file`, `sandbox_write_file`, and
+`research_submit`. A persistent official ReX bash session and host-backed files
+survive across commands. Each command runs a separate detached bash process:
+shell variables, process-local Python/R state and `cd` do **not** persist. Store
+state in files and explicitly load it in later scripts. Python/R programs can
+process entire datasets and return short summaries.
+
+## Build and validate without patient data
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[dev,research]'
+docker build -t ama-scientific-research:swerex-1.4.0 deploy/research
+.venv/bin/python -m pytest -q
+RUN_RESEARCH_DOCKER=1 .venv/bin/python -m pytest -q tests/research/test_docker.py
+```
+
+The image uses a digest-pinned official Python base, pinned Python runtime
+requirements, R and base survival support. The installed Python and Debian
+package inventories are in `/opt/ama/`. Runtime audit records the exact image ID,
+engine identity, dependency versions, resource measurements and controller source
+hashes. No task-specific programs or datasets are in the image.
+
+Docker contracts are explicit opt-in. They run real synthetic commands, never a
+model/API request. The network test requires reachable positive controls for NAS
+`10.214.105.104:445`, DGX `10.214.105.106:8000`, external TCP, another case, and a
+controlled local listener reached from a normal bridge container. NAS/DGX probes
+are TCP handshakes only. Override hosts with `AMA_RESEARCH_NAS_HOST` and
+`AMA_RESEARCH_DGX_HOST` for another deployment. A failed/unavailable positive
+control cannot yield a passing private-data receipt.
+
+The resulting `runs/research-isolation.json` binds the engine, image and controller
+policy hashes and expires after 24 hours. Private configuration fails closed on
+missing/stale/mismatched/incomplete receipts, before a model request. Synthetic
+configuration is for explicitly synthetic fixtures only. Re-run contracts after
+changing runtime/policy sources or the image; do not hand-edit passing receipts.
+
+## Isolation, limits and sealing
+
+Each case has a private Docker `--internal` network and no published ports. On the
+tested OrbStack platform, `gateway_mode=isolated` also prevented host control, so
+a separate setup-only helper installs IPv4/IPv6 OUTPUT DROP rules in the case
+network namespace, permitting only ESTABLISHED/RELATED replies. The helper has
+NET_ADMIN only, no input/work/socket/key mounts, and is removed before child work.
+The workload remains nonroot, read-only root filesystem, all capabilities dropped,
+no-new-privileges, no model credentials, no Docker socket, and no NAS mount.
+Host control connects directly to the container IP. SWE-ReX 1.4.0 uses a fresh
+`aiohttp` session per request with its default `trust_env=False`; global proxy
+variables are not changed. Proxy-environment coverage is part of native tests.
+
+`/input` is read-only; `/work` is a dedicated host bind mount retained after crash
+or OOM. A 512 MiB workspace admission/monitoring limit is **not a hard filesystem
+quota**. `/tmp` is a 128 MiB noexec tmpfs. Reads open path components by descriptor,
+refuse symlinks and nonregular files, cap source files at 5 MiB and returned JSON
+at 64 KiB. Commands redirect output to workspace logs before RPC; host audit
+copies are independent of bounded model responses. Resource audit captures cgroup
+memory peak/events and CPU counters when available, and final Docker OOM state.
+Timeouts attempt ReX interruption, independently record process groups, and remove
+the whole container rather than assuming SIGINT cleaned up descendants.
+
+Submission requires at least one successful command and a bounded, finite JSON
+object with `findings`, `method`, `limitations`, and artifact paths. Writers are
+paused before safe file reads. Exact accepted bytes and hashes are copied into
+host-only sealed storage. Invalid submission resumes the workspace for repair.
+Successful submission removes all writers before evidence release and stops the
+child, including later tool calls in the same batch, without a final model request.
+Artifact validation limits are 16 files, 5 MiB each, and 32 MiB total. Parent-facing
+findings and identities must fit within 64 KiB. Workspace outputs need not all fit
+that submission bound. Failed research releases no evidence or default answer.
+
+## Audit and interpretation
+
+`research/JOB/` contains `input/`, retained `work/`, host-only `audit/`,
+`events.jsonl`, `trajectory.json`, and successful `sealed/` findings. The parent
+transcript remains in ordinary `messages.json`. The run manifest records separate
+parent, child, and combined actual model-call token totals and durations; nested
+wall times are not summed. Missing provider usage remains explicit. Dollar cost
+requires applicable provider prices and is not inferred from token counts alone.
+Attempted research, sealed output and final citation are separate events. Citation
+does not imply adoption or benefit. Existing v3 invalid-citation diagnostics and
+recoverable-answer semantics are unchanged, as is independent evaluation.
+
+Four failure classes are recreated synthetically: oversized output/file reads,
+invalid/nonfinite submission and repair, timeout with orphan descendants, and OOM
+with retained workspace. No historical research scripts are replayed.
+
+A generic Responses model is selected by `"api":"responses"` in `models.json`.
+It accepts the explicitly configured model, `reasoning_effort`, `service_tier`
+(including Flex), and `max_output_tokens`. It uses `store=false`, replays full
+output items including encrypted reasoning and correct function `call_id`s, and
+has no automatic model/tier fallback or retry. See official
+[function calling](https://developers.openai.com/api/docs/guides/function-calling)
+and [Flex processing](https://developers.openai.com/api/docs/guides/flex-processing).
+
+After synthetic/Docker gates and independent review, the separately authorized
+private smoke is exactly one frozen case, with its outcome absent and an approved
+projected cohort. Configure only data paths/hashes and generic model aliases; use
+ordinary `ama run ... --episode ... --research-config ...`. Retain failures, do not
+select/rerun a nicer case, and do not run `ama eval` for this smoke. No author code,
+papers, previous results or task-specific executor are part of this capability.
