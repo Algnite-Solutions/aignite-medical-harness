@@ -1,0 +1,13 @@
+{
+  "source": "Author-created synthetic schematics and fictional text; no MIMIC-CXR records used.",
+  "episodes": 3,
+  "images": 4,
+  "report_mode": "findings-only",
+  "purpose": "Offline software smoke test, not a clinical benchmark",
+  "images_sha256": {
+    "synthetic-001-frontal.jpg": "5c38a7d538ec6efa208c5f27b689953aea3d6834ec5562f2ede8bccac361071f",
+    "synthetic-002-frontal.jpg": "421b47ed04f5e871a16b90145a92dea3ceaebbad536c6eac2f3c6c0934353412",
+    "synthetic-002-lateral.jpg": "6f8a2db39d433f8168d99a48d92cc15e756308b574bbac21376732561a41c7d7",
+    "synthetic-003-frontal.jpg": "e64f7e95ed43d763386486581af717c93fd8f2c155bee89e8c72ff959b185d57"
+  }
+}

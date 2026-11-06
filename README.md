@@ -93,6 +93,8 @@ The later-added Symptom2Disease importer and text demo are documented in the
 [Symptom2Disease demo data card](datasets/symptom2disease_demo/DATASET_CARD.md),
 including import, validation, and run instructions.
 
+The [three-study synthetic MIMIC-CXR task demo](datasets/mimic_cxr_demo/README.md)
+includes images and supports chat/run/eval without a NAS dataset download.
 The [MIMIC-CXR data card](datasets/mimic_cxr/DATASET_CARD.md) describes credentialed
 local import, AutoMedBench findings-only task adaptation, configured API models,
 and lightweight report scoring. Use `bash scripts/run_mimic_cxr.sh --help` for

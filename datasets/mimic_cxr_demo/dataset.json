@@ -1,0 +1,11 @@
+{
+  "schema": "ama-dataset",
+  "name": "mimic_cxr_synthetic_demo",
+  "splits": {
+    "test": [
+      "synthetic-001",
+      "synthetic-002",
+      "synthetic-003"
+    ]
+  }
+}
