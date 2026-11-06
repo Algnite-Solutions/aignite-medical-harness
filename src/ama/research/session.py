@@ -10,12 +10,13 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
-from ..agent import Agent
+from ..agent import Agent, CallLimitExceeded
 from ..model import Model
 from ..recorder import write_json
 from ..tools import Tool, ToolResult
 from .budget import Deadline, DeadlineModel
 from .context import ResearchContextProvider
+from .display import ProgressReporter
 from .files import SOURCE_LIMIT, SUBMISSION_LIMIT, RESPONSE_LIMIT, bounded_text, digest, json_bytes, read_bytes, relative_name
 from .runtime import DockerRuntime
 
@@ -98,7 +99,8 @@ def validate_submission(raw):
 
 
 class ResearchSession:
-    def __init__(self, config, provider, recorder, deadline):
+    def __init__(self, config, provider, recorder, deadline, on_progress=None):
+        self.progress = on_progress if isinstance(on_progress, ProgressReporter) else ProgressReporter(on_progress)
         self.config, self.provider, self.recorder, self.deadline = config, provider, recorder, deadline
         self.id = uuid4().hex
         self.root = recorder.run_dir / 'research' / self.id
@@ -117,6 +119,72 @@ class ResearchSession:
                'turn_id': self.provider.turn_id, 'elapsed_seconds': time.monotonic() - self.started, **fields}
         with self.events.open('a') as stream:
             stream.write(json.dumps(row, ensure_ascii=False, allow_nan=False) + '\n')
+
+    def _progress(self, kind, payload=None):
+        if self.progress.callback is None:
+            return
+        try:
+            for secret in getattr(self.runtime, 'display_secrets', ()):
+                self.progress.add_secret(secret)
+            trajectory = self.root / 'trajectory.json'
+            audit = trajectory if trajectory.exists() else self.events
+            limits = {'execution_limit': self.config.exec_calls} if kind.startswith('command_') else {}
+            self.progress.emit(kind, {'audit': str(audit), **limits, **(payload or {})})
+        except Exception:
+            self.progress.callback = None
+
+    def _child_response(self, text):
+        if text:
+            self._progress('model_response', {'text': text})
+
+    def _child_event(self, kind, value=None):
+        # Keep the original budget wrapping and audit callback exactly once.
+        self.snapshot(kind, value)
+        if self.progress.callback is None:
+            return
+        try:
+            if kind == 'model_start':
+                budget = self.budget_snapshot()
+                self._progress('model_request', {'call': len(self.child.calls) + 1, 'model_calls_limit': self.config.child_calls,
+                    'calls_remaining': budget['model_calls']['remaining'],
+                    'executions_remaining': budget['executions']['remaining'],
+                    'seconds_remaining': budget['active_seconds_remaining']})
+            elif kind == 'tool_call':
+                args = value.get('arguments', '{}')
+                try:
+                    decoded = json.loads(args)
+                except (ValueError, TypeError):
+                    decoded = None
+                payload = {'tool': value.get('name')}
+                if isinstance(decoded, dict):
+                    payload['path'] = decoded.get('path')
+                    payload['code'] = decoded.get('command', decoded.get('text'))
+                    payload['arguments'] = json.dumps({k: v for k, v in decoded.items()
+                                                       if k not in {'command', 'text'}}, ensure_ascii=False)
+                else:
+                    payload['arguments'] = str(args)
+                self._progress('tool_request', payload)
+            elif kind == 'tool_result':
+                event = self.child.tool_events[-1]
+                payload = {'tool': event['name'], 'status': event['status']}
+                if event.get('error'):
+                    payload['category'] = event['error'].split(':', 1)[0]
+                    payload['text'] = value
+                else:
+                    try:
+                        result = json.loads(value)
+                    except (ValueError, TypeError):
+                        result = {}
+                    if isinstance(result, dict):
+                        payload['path'] = result.get('path')
+                        if event['name'] == 'sandbox_read_file':
+                            payload['text'] = result.get('text')
+                # Command execution/output is reported only by the runtime's
+                # accepted-command events, never inferred from a tool request.
+                if event['name'] != 'sandbox_exec' or event['status'] != 'ok':
+                    self._progress('tool_result', payload)
+        except Exception:
+            self.progress.callback = None
 
     def budget_snapshot(self):
         # Agent records each completed model call before invoking its tools, so
@@ -173,6 +241,7 @@ class ResearchSession:
             raise ValueError('execute analysis successfully before submission')
         name = path.removeprefix('/work/')
         relative_name(name)
+        self._progress('stage', {'stage': 'validating_submission', 'path': '/work/' + name})
         self.runtime.pause()
         staging = self.root / 'seal-pending'
         try:
@@ -211,6 +280,8 @@ class ResearchSession:
             except BaseException:
                 self.terminal = True
                 raise
+            self._progress('submission_rejected', {'category': type(exc).__name__, 'status': 'repairable',
+                                                    'path': '/work/' + name})
             raise ValueError(str(exc)) from exc
         # Success only after every writer has stopped. Cleanup failure is fatal.
         self.terminal = True
@@ -225,14 +296,21 @@ class ResearchSession:
         return {'status': 'sealed', 'evidence_id': evidence_id}
 
     def run(self, question):
-        self.event('research_attempt', question=question, config=self.config.model_dump(mode='json'))
+        outcome, category = 'failed', None
+        cleanup_complete = audit_complete = False
         try:
+            self.event('research_attempt', question=question, config=self.config.model_dump(mode='json'))
+            self._progress('stage', {'stage': 'staging_inputs', 'path': str(self.root / 'input')})
             bundle = self.provider.materialize(self.root / 'input', check_deadline=self.deadline.remaining)
             self.event('research_bundle', identity=bundle)
+            self._progress('stage', {'stage': 'starting_runtime', 'path': str(self.root / 'work')})
             self.runtime = DockerRuntime(self.config, self.root, self.deadline, self.event)
+            self.runtime.on_progress = self._progress
             self.runtime.start()
+            self._progress('stage', {'stage': 'runtime_ready', 'path': str(self.root / 'work')})
             model = Model.from_config(self.config.model, self.config.model_config_path,
                                       timeout=min(120, self.deadline.remaining()))
+            self.progress.add_secret(getattr(model, '_key', None))
             self.event('child_model_identity', model=model.name, config=model.config, timeout=model.timeout,
                        controller_sources=self.recorder.manifest.get('research', {}).get('source_sha256', {}))
             text = {'type': 'string'}
@@ -246,7 +324,7 @@ class ResearchSession:
                 tool('research_submit', 'Validate and irreversibly seal findings; success ends this job.', {'path': text}, self.submit),
             ]
             self.child = Agent(DeadlineModel(model, self.deadline), system=CHILD_SYSTEM, tools=tools,
-                               max_calls=self.config.child_calls, on_event=self.snapshot,
+                               max_calls=self.config.child_calls, on_event=self._child_event, on_response=self._child_response,
                                stop_after_tool=lambda: self.terminal or self.runtime.closed or bool(getattr(self.runtime, 'abort_reason', None)))
             budget = self.budget_snapshot()
             self.event('research_budget', phase='initial', budget=budget)
@@ -255,8 +333,22 @@ class ResearchSession:
             if self.sealed is None:
                 raise RuntimeError('research ended without a sealed submission')
             result = self.sealed
+            outcome = 'success'
             return ToolResult(json.dumps(result, ensure_ascii=False), evidence_ids=[result['evidence_id']])
+        except KeyboardInterrupt:
+            outcome, category = 'cancelled', 'KeyboardInterrupt'
+            raise
         except Exception as exc:
+            category = type(exc).__name__
+            metadata = getattr(self.child.model, 'last_response_metadata', None) if self.child else None
+            if isinstance(exc, CallLimitExceeded):
+                outcome = 'call_limit'
+            elif isinstance(metadata, dict) and metadata.get('ambiguous_timeout'):
+                outcome = 'deadline'
+            elif getattr(self.runtime, 'abort_kind', None):
+                outcome = self.runtime.abort_kind
+            elif isinstance(exc, TimeoutError):
+                outcome = 'deadline' if time.monotonic() >= self.deadline.end - self.deadline.reserve else 'timeout'
             self.event('research_failed', category=type(exc).__name__, error=str(exc)[:2000])
             return ToolResult('Research produced no validated evidence. The parent may continue or abstain.',
                               status='error', error=type(exc).__name__)
@@ -264,15 +356,29 @@ class ResearchSession:
             try:
                 if self.runtime:
                     self.runtime.close()
+                cleanup_complete = True
+            except BaseException as exc:
+                outcome = 'cancelled' if isinstance(exc, KeyboardInterrupt) else 'cleanup_failed'
+                category = type(exc).__name__
+                raise
             finally:
-                self.snapshot()
                 calls = self.child.calls if self.child else []
-                usage = [c['usage'] for c in calls if isinstance(c.get('usage'), dict)]
-                self.event('research_finished', sealed=self.sealed is not None,
-                           model_calls=len(calls), model_duration_ms=sum(c['duration_ms'] for c in calls),
-                           usage={k: sum(u.get(k, 0) or 0 for u in usage)
-                                  for k in ('prompt_tokens', 'completion_tokens', 'total_tokens')},
-                           usage_complete=all(c.get('usage') is not None for c in calls))
+                try:
+                    self.snapshot()
+                    usage = [c['usage'] for c in calls if isinstance(c.get('usage'), dict)]
+                    self.event('research_finished', sealed=self.sealed is not None,
+                               model_calls=len(calls), model_duration_ms=sum(c['duration_ms'] for c in calls),
+                               usage={k: sum(u.get(k, 0) or 0 for u in usage)
+                                      for k in ('prompt_tokens', 'completion_tokens', 'total_tokens')},
+                               usage_complete=all(c.get('usage') is not None for c in calls))
+                    audit_complete = True
+                finally:
+                    success = outcome == 'success' and cleanup_complete and audit_complete and self.sealed is not None
+                    self._progress('terminal', {'status': outcome if audit_complete else 'audit_failed',
+                        'category': category, 'sealed_evidence': success, 'cleanup_complete': cleanup_complete,
+                        'audit_complete': audit_complete, 'model_calls': len(calls),
+                        'executions': getattr(self.runtime, 'commands', 0),
+                        'path': str(self.root / 'sealed') if success else str(self.root)})
 
 
 class ObservedTool(Tool):
@@ -290,7 +396,8 @@ class ObservedTool(Tool):
 
 
 class EpisodeResearch:
-    def __init__(self, config, dataset_folder, episode_id, recorder, mode):
+    def __init__(self, config, dataset_folder, episode_id, recorder, mode, on_progress=None):
+        self.progress = on_progress if isinstance(on_progress, ProgressReporter) else ProgressReporter(on_progress)
         self.config, self.recorder = config, recorder
         self.provider = ResearchContextProvider(episode_id, dataset_folder, config.inputs)
         self.deadline = Deadline(config.case_seconds, config.cleanup_seconds) if mode == 'run' else None
@@ -364,7 +471,7 @@ class EpisodeResearch:
             raise ValueError('research question must contain 1..16000 characters')
         self.attempted = True
         deadline = self.deadline or Deadline(self.config.case_seconds, self.config.cleanup_seconds)
-        self.session = ResearchSession(self.config, self.provider, self.recorder, deadline)
+        self.session = ResearchSession(self.config, self.provider, self.recorder, deadline, on_progress=self.progress)
         self.recorder.event('research_attempt', episode_id=self.provider.episode_id,
                             turn_id=self.provider.turn_id, job_id=self.session.id)
         result = self.session.run(question)

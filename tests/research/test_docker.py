@@ -207,3 +207,31 @@ def test_workspace_monitor_stops_over_limit(factory,report):
     assert runtime.closed
     assert (runtime.work/'large.bin').exists()
     report['checks']['workspace_monitor']=True
+
+
+def test_native_synthetic_chat_progress_demo(tmp_path,monkeypatch,capsys,report):
+    from ama.runner import execute
+    from tests.research.test_research import dataset,Parent,child_model
+    import ama.research.session as module
+    from tests.support.fakes import FakeModel
+    replies=list(child_model(repair=True).replies)
+    replies[0]['content']='Synthetic child: I will calculate and check the three-value mean.'
+    child=FakeModel(*replies)
+    monkeypatch.setattr(module.Model,'from_config',lambda *a,**kw:child)
+    cfg=ResearchConfig(image=IMAGE,model='unused',model_config_path=Path('unused'),data_class='synthetic')
+    run=execute(dataset(tmp_path.resolve()/'data'),Parent(),mode='chat',episode_ids=['case'],
+                input_fn=lambda _: '/quit',research_config=cfg,research_display='verbose',
+                runs_root=tmp_path.resolve()/'runs')
+    output=capsys.readouterr().out
+    assert output.count('Synthetic child:')==1
+    assert '已接受，开始执行' in output and '成功结束（退出码 0）' in output
+    assert 'combined stdout/stderr:' in output
+    assert '[research] 提交校验未通过' in output
+    assert output.count('[research] 研究结束：')==1 and '"sealed_evidence": true' in output
+    assert 'MUST_NOT_EXECUTE' not in output
+    assert 'findings' in output and 'limitations' in output  # full parent return
+    job=next((run/'research').iterdir())
+    assert (job/'sealed/submission.json').exists() and len(child.requests)==5
+    report['checks']['chat_progress']=True
+    if os.environ.get('AMA_RESEARCH_CHAT_DEMO')=='1':
+        print('\n--- SYNTHETIC CHAT DISPLAY DEMO (no model/API/patient data) ---\n'+output)

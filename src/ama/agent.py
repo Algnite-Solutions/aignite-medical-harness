@@ -15,7 +15,7 @@ class CallLimitExceeded(RuntimeError):
 
 class Agent:
     def __init__(self, model, system: str = "", tools: list[Tool] | None = None, max_calls: int = 8,
-                 on_event=None, stop_after_tool=None):
+                 on_event=None, stop_after_tool=None, on_response=None):
         if max_calls < 1:
             raise ValueError("max_calls must be positive")
         self.model, self.max_calls = model, max_calls
@@ -26,6 +26,7 @@ class Agent:
         self.calls: list[dict] = []
         self.failed = False
         self.on_event = on_event
+        self.on_response = on_response
         self.stop_after_tool = stop_after_tool
         self.terminated = False
         self.evidence_ids: set[str] = set()
@@ -73,6 +74,13 @@ class Agent:
                 # 2. 没有工具调用，就是本次 chat 的最终回答。
                 if reply["role"] != "assistant":
                     raise ModelError("expected assistant role")
+                if self.on_response is not None and isinstance(reply.get("content"), str):
+                    try:
+                        # Public assistant content only; never forward reasoning
+                        # fields or the raw provider response to this observer.
+                        self.on_response(reply['content'])
+                    except Exception:
+                        self.on_response = None
                 requests = reply.get("tool_calls") or []
                 if not requests:
                     if not isinstance(reply.get("content"), str):

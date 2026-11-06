@@ -133,8 +133,12 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
             instruction_file=None, tools_path=None, max_calls=8, input_fn=None, remote_tools=None,
             concurrency=1, max_run_seconds=None, recovery=None, resume_runs=(), _dataset=None,
             output_contract_version=CURRENT_OUTPUT_CONTRACT_VERSION,
-            decision_prompt: str | None = None, research_config=None) -> Path:
+            decision_prompt: str | None = None, research_config=None, research_display=None) -> Path:
+    if research_display is not None and (mode != 'chat' or research_config is None or
+                                         research_display not in {'basic', 'verbose', 'off'}):
+        raise ValueError('research_display requires chat with research_config and basic, verbose, or off')
     research_options = None
+    research_progress = None
     if research_config is not None:
         from .research.config import ResearchConfig, validate_mode
         validate_mode(mode=mode, concurrency=concurrency, recovery=recovery, resume_runs=resume_runs,
@@ -145,6 +149,10 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
         from .research.budget import DeadlineModel
         from .research.runtime import preflight
         preflight(research_options)
+        if mode == 'chat':
+            from .research.display import ProgressReporter, ResearchDisplay
+            research_progress = ProgressReporter(ResearchDisplay(research_display or 'basic'),
+                                                  secrets=[getattr(model, '_key', None)])
     if decision_prompt is not None and (output_contract_version != 2 or concurrency != 1 or recovery is not None):
         raise ValueError("custom decision prompt requires serial legacy output contract v2")
     request_interval_seconds = 0
@@ -238,7 +246,8 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                 research = None
                 episode_model = model
                 if research_options:
-                    research = EpisodeResearch(research_options, dataset.folder, episode.id, recorder, mode)
+                    research = EpisodeResearch(research_options, dataset.folder, episode.id, recorder, mode,
+                                               on_progress=research_progress)
                     research_episodes.append(research)
                     episode_cleanup.callback(research.close)
                     diagnostic_tools = research.compose(diagnostic_tools)

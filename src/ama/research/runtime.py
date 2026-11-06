@@ -107,9 +107,19 @@ class DockerRuntime:
         self.paused = False
         self.commands = 0
         self.abort_reason = None
+        self.abort_kind = None
         self.stop_monitor = threading.Event()
         self.monitor = None
         self.peak_workspace_bytes = 0
+        self.on_progress = None
+        self.display_secrets = []
+
+    def _progress(self, kind, payload):
+        if self.on_progress is not None:
+            try:
+                self.on_progress(kind, payload)
+            except Exception:
+                self.on_progress = None
 
     def _time(self, max_seconds=20, cleanup=False):
         return min(max_seconds, self.deadline.remaining(cleanup=cleanup))
@@ -135,6 +145,7 @@ class DockerRuntime:
                    swe_rex='1.4.0', aiohttp=importlib.metadata.version('aiohttp'),
                    workspace_limit_kind='monitored_admission_not_hard_quota')
         token = uuid4().hex + uuid4().hex
+        self.display_secrets.append(token)
         try:
             self.network_created = True
             docker('network', 'create', '--internal', self.network, timeout=self._time())
@@ -209,6 +220,7 @@ class DockerRuntime:
                 self._workspace_size()
             except Exception as exc:
                 self.abort_reason = str(exc)
+                self.abort_kind = 'deadline' if isinstance(exc, TimeoutError) else 'resource_limit' if isinstance(exc, ValueError) else 'unknown'
                 docker('kill', self.name, timeout=5, check=False)
                 return
 
@@ -262,8 +274,12 @@ class DockerRuntime:
         wrapped = (f'setsid --wait bash --noprofile --norc {shlex.quote("/work/" + script)} '
                    f'</dev/null >{shlex.quote("/work/" + log)} 2>&1')
         started = time.monotonic()
+        archived_log = None
+        phase = 'execution'
         try:
             seconds = self._time(self.config.command_seconds)
+            self._progress('command_start', {'number': self.commands, 'execution_limit': self.config.exec_calls, 'code': command,
+                           'path': '/work/' + script, 'audit': str(self.audit / ('command-' + number + '.sh'))})
             observation = self.bridge.call(self.remote.run_in_session(BashAction(
                 session='case', command=wrapped, timeout=seconds, check='silent')), self._time(seconds + 2, cleanup=True))
             if observation.exit_code is None:
@@ -272,11 +288,17 @@ class DockerRuntime:
             self.resources()
             data, size = read_bytes(self.work, log, source_limit=self.config.workspace_mib * 1024 * 1024,
                                     limit=RESPONSE_LIMIT)
+            phase = 'archive'
             self._archive_log(log, number)
+            phase = 'complete'
+            archived_log = str(self.audit / ('log-' + number + '.txt'))
             result = {'exit_code': observation.exit_code, 'output': bounded_text(data),
                       'output_bytes': size, 'truncated': size > len(data) or bounded_text(data) != data.decode('utf-8', errors='replace'), 'log': 'audit/log-' + number + '.txt'}
             self.event('sandbox_exec', command_number=self.commands, exit_code=observation.exit_code,
                        duration_ms=int((time.monotonic() - started) * 1000), output_bytes=size)
+            self._progress('command_result', {'number': self.commands, 'execution_limit': self.config.exec_calls, 'exit_code': observation.exit_code,
+                           'output': result['output'], 'output_bytes': size, 'output_truncated': result['truncated'],
+                           'log': archived_log, 'audit': str(self.audit / ('command-' + number + '.sh'))})
             return result
         except BaseException as exc:
             self.event('sandbox_exec_error', command_number=self.commands, category=type(exc).__name__)
@@ -290,10 +312,22 @@ class DockerRuntime:
                 audit = docker('top', self.name, '-eo', 'pid,ppid,pgid,sid,stat,comm', timeout=3, check=False)
                 write_bytes(self.audit, 'processes-on-error.txt', audit.stdout.encode()[:RESPONSE_LIMIT])
                 self._archive_log(log, number)
+                archived_log = str(self.audit / ('log-' + number + '.txt'))
             except Exception:
                 pass
+            if isinstance(exc, KeyboardInterrupt):
+                self.abort_kind = 'cancelled'
+            elif self.abort_kind is None:
+                self.abort_kind = ('deadline' if time.monotonic() >= self.deadline.end - self.deadline.reserve else
+                                   'timeout' if isinstance(exc, TimeoutError) else
+                                   'archive_failed' if phase == 'archive' else 'unknown')
+            self._progress('command_error', {'number': self.commands, 'execution_limit': self.config.exec_calls, 'category': type(exc).__name__,
+                           'outcome': self.abort_kind,
+                           'log': archived_log, 'audit': str(self.audit / ('command-' + number + '.sh'))})
             self.abort_reason = 'command failed or ambiguous: ' + type(exc).__name__
             self.close()
+            if isinstance(exc, KeyboardInterrupt):
+                raise
             raise RuntimeError(self.abort_reason) from exc
 
     def _archive_log(self, name, number):
@@ -381,6 +415,7 @@ class DockerRuntime:
                 self.bridge.close()
                 self.bridge = None
         if errors:
+            self.abort_kind = 'cleanup_failed'
             self.abort_reason = '; '.join(errors)
             self.event('cleanup_failed', errors=errors)
             raise RuntimeError(self.abort_reason + '; no evidence may be released')

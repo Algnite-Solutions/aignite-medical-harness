@@ -171,3 +171,39 @@ projected cohort. Configure only data paths/hashes and generic model aliases; us
 ordinary `ama run ... --episode ... --research-config ...`. Retain failures, do not
 select/rerun a nicer case, and do not run `ama eval` for this smoke. No author code,
 papers, previous results or task-specific executor are part of this capability.
+
+## Chat progress display
+
+`ama chat ... --research-config research.json` shows basic child progress by default.
+Use `--research-display verbose` for code/tool-argument previews, public child reply
+text, and combined stdout/stderr previews, or `--research-display off` to suppress
+child progress. The explicit flag requires `--research-config` and is rejected by
+`ama run`. Python callers may pass `research_display="basic"`, `"verbose"`, or
+`"off"` to `execute(..., mode="chat", research_config=...)`.
+
+Basic mode shows stages, file paths, model-call/remaining-budget metadata, accepted
+command counts (`n/max`), exit codes, confirmed archived log paths, and one terminal status
+after cleanup and audit. A requested tool is distinct from an accepted command;
+a nonzero exit can be repaired, and timeouts/uncertain outcomes never appear as
+successful execution. Chinese phase labels use the `[research]` prefix; exit zero is
+labelled 成功结束 and a nonzero exit 失败退出. Terminal deadline, timeout, unknown
+outcome, cancellation, archive, cleanup and audit failures are distinguished using
+exception types and structured runtime state, never error-message guesses. Skipped tools after submission are not reported as executed.
+Only successfully archived logs receive a complete-log path. Terminal success
+requires sealed evidence and completed cleanup/audit.
+
+Verbose mode prints a sensitivity warning once. Code previews are capped at
+16 KiB, public text/output at 4 KiB, paths at 1 KiB, and rendered events at 24 KiB
+(UTF-8), with explicit truncation and references to existing audit files. Known
+parent/child model keys and the runtime authentication token are masked in memory
+before truncation; ANSI/OSC and other terminal control characters are escaped.
+Untrusted preview lines are indented so code/output cannot impersonate progress events.
+Provider reasoning fields, encrypted reasoning and raw response objects are never
+forwarded to the display callback. No new raw display log is created.
+
+These controls apply only to the research progress display. **The parent's full
+tool return and final chat response remain visible, including potentially sensitive
+findings, in basic, verbose and off modes.** Verbose output can still contain
+sensitive clinical data, code and values other than known credentials. Display
+failures disable display without changing research results, model inputs, budgets,
+or audit content; KeyboardInterrupt continues to cancel rather than being swallowed.
