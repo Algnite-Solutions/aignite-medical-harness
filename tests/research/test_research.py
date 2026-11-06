@@ -43,6 +43,7 @@ class SyntheticRuntime:
         self.root, self.deadline, self.event = root, deadline, event
         self.closed = self.paused = False
         self.executions = []
+        self.commands = 0
         self.instances.append(self)
 
     def start(self):
@@ -51,6 +52,7 @@ class SyntheticRuntime:
     def execute(self, command):
         assert not self.closed and not self.paused
         self.executions.append(command)
+        self.commands += 1
         # Only deterministic test model commands reach this test-only runtime.
         r = subprocess.run(['bash', '-c', command], cwd=self.work, capture_output=True, text=True, timeout=3)
         return {'exit_code': r.returncode, 'output': r.stdout + r.stderr}

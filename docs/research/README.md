@@ -54,6 +54,23 @@ Trusted diagnostic code may keep running in a daemon thread and may have
 noninterruptible side effects; the controller does not claim to cancel those
 side effects, does not retry, and does not reuse the stopped episode.
 
+The child receives its actual budget in the initial message and in a bounded
+structured wrapper around every tool result, including failed/unknown tool calls.
+Feedback reports model calls and executions used/remaining, active and total time
+remaining, the cleanup reserve, and the per-command limit. Model-call counts are
+updated once per model response, so multiple tools in one response share that
+count; execution counts follow actual execution attempts. Tool errors, nonzero
+exit codes and audit accounting remain visible.
+
+Generic instructions tell the child to prepare its submission before the last
+model call, reserve a call for `research_submit`, and stop expanding optional
+analysis as the budget runs low. This is guidance, not automatic submission or a
+forced finding. A completed file without successful submission still yields no
+evidence when the budget is exhausted. Deterministic tests cover final-call
+submission, failures and batch accounting. Improved real-model completion from
+this budget feedback is **unproven**: no new real-model/private attempt was run
+after adding it, and the original private attempt remains frozen.
+
 The child receives `sandbox_exec`, `sandbox_read_file`, `sandbox_write_file`, and
 `research_submit`. A persistent official ReX bash session and host-backed files
 survive across commands. Each command runs a separate detached bash process:

@@ -16,7 +16,7 @@ from ..recorder import write_json
 from ..tools import Tool, ToolResult
 from .budget import Deadline, DeadlineModel
 from .context import ResearchContextProvider
-from .files import SOURCE_LIMIT, SUBMISSION_LIMIT, digest, json_bytes, read_bytes, relative_name
+from .files import SOURCE_LIMIT, SUBMISSION_LIMIT, RESPONSE_LIMIT, bounded_text, digest, json_bytes, read_bytes, relative_name
 from .runtime import DockerRuntime
 
 CHILD_SYSTEM = '''You are an independent scientific research agent. Answer the delegated question
@@ -35,6 +35,15 @@ All numbers must be finite. Reference at most 16 regular artifacts, each at most
 with at most 32 MiB total. Do not include full matrices in findings; leave them in /work.
 Call research_submit(path) to validate and seal. Invalid submissions may be repaired within
 your budget. Success ends research immediately; do not request any subsequent action.
+The initial message and every tool result report the actual remaining model calls,
+executions and active time. Remaining model calls count future requests, not tool calls;
+all tools in one response share that model call. Cleanup time is reserved and unavailable
+for analysis. Plan a bounded analysis, prepare its submission file before the last model
+call, and reserve at least one model call for research_submit. As the budget runs low,
+finish and submit completed work with its limitations instead of expanding optional
+analysis or validation. With one model call left and a ready submission, call
+research_submit. Do not invent findings or auto-submit an unfinished analysis merely to
+meet a budget: exhaustion without a successful submission yields no research evidence.
 Engineering validation does not establish scientific validity or clinical utility.'''
 
 
@@ -109,8 +118,45 @@ class ResearchSession:
         with self.events.open('a') as stream:
             stream.write(json.dumps(row, ensure_ascii=False, allow_nan=False) + '\n')
 
-    def snapshot(self, *_):
+    def budget_snapshot(self):
+        # Agent records each completed model call before invoking its tools, so
+        # every result in a multi-tool response sees the same model-call count.
+        used_calls = len(self.child.calls) if self.child else 0
+        used_exec = self.runtime.commands if self.runtime else 0
+        now = time.monotonic()
+        return {'schema': 'ama-research-budget-v1',
+                'model_calls': {'limit': self.config.child_calls, 'used': used_calls,
+                                'remaining': max(0, self.config.child_calls - used_calls)},
+                'executions': {'limit': self.config.exec_calls, 'used': used_exec,
+                               'remaining': max(0, self.config.exec_calls - used_exec)},
+                'active_seconds_remaining': round(max(0, self.deadline.end - self.deadline.reserve - now), 3),
+                'total_seconds_remaining': round(max(0, self.deadline.end - now), 3),
+                'cleanup_reserve_seconds': self.deadline.reserve,
+                'command_seconds_limit': self.config.command_seconds,
+                'submission_model_calls_to_reserve': 1}
+
+    def snapshot(self, kind=None, _value=None):
         if self.child:
+            if kind == 'tool_result':
+                # The existing Agent event is after its tool message and status
+                # are recorded, including argument errors and unknown tools.
+                # Change only child-visible content, never calls/status/evidence.
+                message = self.child.history[-1]
+                original = message['content']
+                try:
+                    result = json.loads(original)
+                except (ValueError, TypeError):
+                    result = original
+                budget = self.budget_snapshot()
+                wrapped = {'result': result, 'budget': budget}
+                if len(json_bytes(wrapped)) > RESPONSE_LIMIT:
+                    budget_size = len(json_bytes(budget))
+                    wrapped = {'result': bounded_text(original.encode(), RESPONSE_LIMIT - budget_size - 256),
+                               'result_truncated': True, 'budget': budget}
+                message['content'] = json_bytes(wrapped).decode().rstrip('\n')
+                event = self.child.tool_events[-1]
+                self.event('research_budget', after_tool_call_id=event['tool_call_id'],
+                           tool=event['name'], budget=budget)
             write_json(self.root / 'trajectory.json', {'messages': self.child.history, 'model_calls': self.child.calls,
                        'tool_events': self.child.tool_events})
 
@@ -202,7 +248,10 @@ class ResearchSession:
             self.child = Agent(DeadlineModel(model, self.deadline), system=CHILD_SYSTEM, tools=tools,
                                max_calls=self.config.child_calls, on_event=self.snapshot,
                                stop_after_tool=lambda: self.terminal or self.runtime.closed or bool(getattr(self.runtime, 'abort_reason', None)))
-            self.child.chat('Delegated question: ' + question + '\nInput manifest: /input/bundle.json. Context: /input/context.json.')
+            budget = self.budget_snapshot()
+            self.event('research_budget', phase='initial', budget=budget)
+            self.child.chat('Delegated question: ' + question + '\nInput manifest: /input/bundle.json. Context: /input/context.json.'
+                            + '\nInitial runtime budget: ' + json.dumps(budget, ensure_ascii=False))
             if self.sealed is None:
                 raise RuntimeError('research ended without a sealed submission')
             result = self.sealed
