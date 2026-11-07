@@ -8,7 +8,7 @@ The importer preserves the English train/validation/test splits: 4,919 / 1,053 /
 
 `slake_v1` reports normalized exact match for every expected question, OPEN/CLOSED exact match, and token F1 for OPEN. CLOSED is not necessarily yes/no. Missing, failed, invalid, or non-string final answers score zero in the full denominator. This lexical metric is not clinical accuracy.
 
-The complete read-only dataset is at `/mnt/nas/data/processed/SLAKE/slake-task`; raw data, evaluation references and detailed run records remain under `/mnt/nas/data/incoming/Automedbench/SLAKE/`. Git excludes real questions, images, targets, credentials and per-question replies. NAS and experiment dataset files were compared byte-for-byte by an aggregate digest of all 649 task files; the NAS copy also contains two data cards.
+The complete read-only dataset is at `/mnt/nas/data/processed/SLAKE/slake-task`; raw data, evaluation references and detailed run records remain under `/mnt/nas/data/incoming/Automedbench/SLAKE/`. Git contains only the four licensed train examples in [`slake_demo`](../slake_demo/DATASET_CARD.md), not the full dataset, credentials or per-question run records. NAS and experiment dataset files were compared byte-for-byte by an aggregate digest of all 649 task files; the NAS copy also contains two data cards.
 
 ## Optimized AMA comparison
 

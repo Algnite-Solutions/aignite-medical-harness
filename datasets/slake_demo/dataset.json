@@ -1,0 +1,12 @@
+{
+  "schema": "ama-dataset",
+  "name": "slake_demo",
+  "splits": {
+    "smoke": [
+      "slake-train-000029",
+      "slake-train-000153",
+      "slake-train-001806",
+      "slake-train-003002"
+    ]
+  }
+}

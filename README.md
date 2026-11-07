@@ -27,6 +27,8 @@ ama eval runs/<run-directory>
 ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36
 ```
 
+For a four-question medical VQA image chat check, use the [SLAKE demo](datasets/slake_demo/DATASET_CARD.md).
+
 GitHub Actions runs the deterministic tests and an installed-CLI check on Python 3.11 for PRs to `main`
 and updates to `main`. The full test suite requires the `dev` and `research` extras;
 CI requires no model API keys or Docker daemon. Real Docker contracts remain opt-in.
