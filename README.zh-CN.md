@@ -85,6 +85,8 @@ ama run datasets/rocov2 --model qwen36 --split test
 新增的文本数据集见 [Symptom2Disease demo 数据卡](datasets/symptom2disease_demo/DATASET_CARD.zh-CN.md)，
 其中包含导入、校验和运行方法。
 
+[MIMIC-CXR 三例合成任务示例](datasets/mimic_cxr_demo/README.zh-CN.md) 包含完整图片和数据文件，
+无需下载 NAS 数据即可启动 chat/run/eval。
 新增的 [MIMIC-CXR 数据卡](datasets/mimic_cxr/DATASET_CARD.zh-CN.md) 说明授权数据的本地导入、
 AutoMedBench findings-only 任务适配、已配置的 API 模型和轻量报告评分。
 通过 `bash scripts/run_mimic_cxr.sh --help` 查看 import/run/eval 脚本用法。

@@ -1,0 +1,3 @@
+{"id": "synthetic-001", "turns": [{"id": "t1", "evidence": [{"id": "image-frontal", "type": "image", "file": "artifacts/synthetic-001-frontal.jpg"}]}]}
+{"id": "synthetic-002", "turns": [{"id": "t1", "evidence": [{"id": "image-frontal", "type": "image", "file": "artifacts/synthetic-002-frontal.jpg"}, {"id": "image-lateral", "type": "image", "file": "artifacts/synthetic-002-lateral.jpg"}]}]}
+{"id": "synthetic-003", "turns": [{"id": "t1", "evidence": [{"id": "image-frontal", "type": "image", "file": "artifacts/synthetic-003-frontal.jpg"}]}]}
