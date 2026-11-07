@@ -53,14 +53,14 @@
       "temperature": 0,
       "max_tokens": 2048
     },
-    "dgx-qwen36": {
+    "dgx-qwen38": {
       "base_url": "http://10.214.105.106:8000/v1",
-      "model": "qwen3.6",
+      "model": "qwen3.8-flash-next",
       "api_key_env": "DGX_API_KEY",
       "temperature": 0,
-      "max_tokens": 2048,
+      "max_tokens": 8192,
       "chat_template_kwargs": {
-        "enable_thinking": false
+        "enable_thinking": true
       }
     },
     "sol": {
