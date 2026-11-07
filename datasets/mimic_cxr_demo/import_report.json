@@ -1,13 +1,36 @@
 {
-  "source": "Author-created synthetic schematics and fictional text; no MIMIC-CXR records used.",
+  "source": "MIMIC-CXR-JPG 2.1.0; prepared AutoMedBench pilot10",
+  "source_package": "automedbench-pilot10-a4e64e5",
+  "source_transfer_manifest_sha256": "98da3f7566e599a04322320ed68e25751e6d4c8f1a8d013063e6f260e69f8982",
+  "source_file_sha256": {
+    "dataset.json": "a24232e9f66775af517265fb045b059be8a54d83ecba3826340d9b76cdda5155",
+    "episodes.jsonl": "9ab0965a2cfed100cdfa9cf2e8d7a716b887cbca953cecaaa57ae5a2f4257f36",
+    "targets.jsonl": "8d552205cef41752171746ea5da47b840d96ffda9c556176aeb2e1ac775c09a2",
+    "instructions.txt": "6454a011e6a1e6f540b34b1c9f03c8be9b62b5f7dbd54a43ef2c0827499a0daf",
+    "eval.json": "b07adbfdf9e0133bcee6b46bee70b91d541d6cc5b2f519e2598c3ca246f255ea"
+  },
+  "selection": "first three IDs in the frozen source dataset.json test split, in source order",
+  "selected_test_indices": [
+    0,
+    1,
+    2
+  ],
   "episodes": 3,
-  "images": 4,
-  "report_mode": "findings-only",
-  "purpose": "Offline software smoke test, not a clinical benchmark",
+  "images": 7,
+  "record_transform": "Demo episode/evidence IDs and image filenames replaced; image bytes and reference findings unchanged.",
   "images_sha256": {
-    "synthetic-001-frontal.jpg": "5c38a7d538ec6efa208c5f27b689953aea3d6834ec5562f2ede8bccac361071f",
-    "synthetic-002-frontal.jpg": "421b47ed04f5e871a16b90145a92dea3ceaebbad536c6eac2f3c6c0934353412",
-    "synthetic-002-lateral.jpg": "6f8a2db39d433f8168d99a48d92cc15e756308b574bbac21376732561a41c7d7",
-    "synthetic-003-frontal.jpg": "e64f7e95ed43d763386486581af717c93fd8f2c155bee89e8c72ff959b185d57"
+    "artifacts/demo-cxr-001-view-01.jpg": "5266b54ed953cdc2d07f14cab629ea7bb9e7b186efb2e9818406a9d85795a99e",
+    "artifacts/demo-cxr-001-view-02.jpg": "12a4c199ff69518f7915db2425bd88d31201588c460ef1b767aca89393f64d50",
+    "artifacts/demo-cxr-002-view-01.jpg": "755d2c8c232a6d3a662b2bfd28011dabcda73347e46566e75f88ee1b1d1d7c9c",
+    "artifacts/demo-cxr-002-view-02.jpg": "02484b6a676d67c0fb08643c092d960bcf4d0d3eb1896a476c840f8b14d27aef",
+    "artifacts/demo-cxr-002-view-03.jpg": "3adbbd645f84f7bc444d5f1fdf9badccda4ad167a90f4cfa32ff5fbd3021423a",
+    "artifacts/demo-cxr-003-view-01.jpg": "31e4b78c1bb60c448dcdd965de615af1940912ef1cd1418df76259859352bad6",
+    "artifacts/demo-cxr-003-view-02.jpg": "670be2a540cc8bcc32c9b7d370a4ec2d3ab9ecce92465ed51e3de7d3c4b0ddcc"
+  },
+  "source_content_verification": {
+    "reference_findings_sha256": "c5378a29e8784214e30961876ffc4dd35c89d12dd1f8acd029c7da63c1c3045d",
+    "ordered_image_sha256": "deefcdc772fbf8febb53423ccb58f323344528ce13a5bbe87051bc5c54f1293e",
+    "instructions_sha256": "6454a011e6a1e6f540b34b1c9f03c8be9b62b5f7dbd54a43ef2c0827499a0daf",
+    "eval_sha256": "b07adbfdf9e0133bcee6b46bee70b91d541d6cc5b2f519e2598c3ca246f255ea"
   }
 }

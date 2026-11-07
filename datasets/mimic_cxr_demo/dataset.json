@@ -1,11 +1,11 @@
 {
   "schema": "ama-dataset",
-  "name": "mimic_cxr_synthetic_demo",
+  "name": "mimic_cxr_demo",
   "splits": {
     "test": [
-      "synthetic-001",
-      "synthetic-002",
-      "synthetic-003"
+      "demo-cxr-001",
+      "demo-cxr-002",
+      "demo-cxr-003"
     ]
   }
 }

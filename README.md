@@ -93,13 +93,13 @@ The later-added Symptom2Disease importer and text demo are documented in the
 [Symptom2Disease demo data card](datasets/symptom2disease_demo/DATASET_CARD.md),
 including import, validation, and run instructions.
 
-The [three-study synthetic MIMIC-CXR task demo](datasets/mimic_cxr_demo/README.md)
-includes images and supports chat/run/eval without a NAS dataset download.
+The [three-study MIMIC-CXR task demo](datasets/mimic_cxr_demo/README.md)
+includes seven real chest images and supports chat/run/eval without a NAS dataset download.
 The [MIMIC-CXR data card](datasets/mimic_cxr/DATASET_CARD.md) describes credentialed
 local import, AutoMedBench findings-only task adaptation, configured API models,
 and lightweight report scoring. Use `bash scripts/run_mimic_cxr.sh --help` for
-the import/run/eval wrapper. Real images, reports, generated dataset files and
-run records stay in ignored `local_data/`; no MIMIC-CXR cases are distributed here.
+the import/run/eval wrapper. The small demo is shared in this private repository under source access terms;
+full datasets and run records stay in restricted NAS or ignored `local_data/`.
 
 The [PathVQA data card](datasets/pathvqa/README.md) documents the pinned Parquet
 snapshot, image-question import, simple binary/open-answer scoring, and fixed
