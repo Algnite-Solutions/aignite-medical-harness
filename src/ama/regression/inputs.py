@@ -96,6 +96,14 @@ def inspect_inputs(root: Path, artifact_root: Path | None = None):
     present = set()
     for path in root.iterdir():
         no_symlinks(path)
+        # macOS SMB writes AppleDouble metadata beside ordinary files. These
+        # are never projected into model workspaces. Only recognize metadata
+        # beside an expected, existing input; arbitrary hidden files still fail.
+        if (path.name.startswith('._') and path.name[2:] in BASE_FILES | {'input-lock.json'}
+                and (root / path.name[2:]).is_file() and path.is_file()):
+            with path.open('rb') as stream:
+                if stream.read(8) == bytes.fromhex('0005160700020000'):
+                    continue
         if path.name == 'input-lock.json' and path.is_file():
             continue
         # A real, explicit container mount is allowed, never a symlink fallback.

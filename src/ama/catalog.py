@@ -26,6 +26,10 @@ class Benchmark:
 # Registration does not enable execution. Counts and exceptions are reviewed
 # here, rather than inferred from directory names or a CLI limit.
 REGISTRY = {
+    'hcc-prognosis': Benchmark('hcc_recurrence_cif730_holdout_audit_v2', 'hcc_prognosis',
+        sample_version='hcc-fixed85-research369-v2-sample', full_version='hcc-fixed85-research369-v2-full',
+        sample_count=17, full_count=85,
+        sample_exception='Historical 17-patient subset of frozen MRI-complete validation85; new fixed research cohort'),
     'mimic-cdm': Benchmark('mimic_cdm_open', 'mimic_cdm', tools=True,
         sample_version='open100-interactive-v1', sample_count=100,
         tool_names=('physical_examination', 'laboratory_results', 'microbiology', 'list_imaging', 'imaging'),

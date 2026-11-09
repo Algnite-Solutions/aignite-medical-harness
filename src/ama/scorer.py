@@ -147,7 +147,9 @@ from .cxr_report import SCORER as CXR_REPORT_SCORER, score_mimic_cxr_report
 from .pathvqa_score import score_pathvqa
 from .slake_score import score_slake
 
-REGISTRY = {"rocov2": score_rocov2, "unscored": score_unscored,
+from .hcc_score import SCORER as HCC_SCORER, score_hcc
+
+REGISTRY = {HCC_SCORER: score_hcc, "rocov2": score_rocov2, "unscored": score_unscored,
             "mimic_cdm": score_mimic_cdm, "mimic_cdm_open": score_mimic_cdm_open,
             SYMPTOM2DISEASE_SCORER: score_symptom2disease,
             CXR_REPORT_SCORER: score_mimic_cxr_report,

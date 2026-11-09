@@ -16,10 +16,11 @@ class ImportCommand(NamedTuple):
 
 def register_importers(subparsers: Any) -> None:
     """Register each importer's arguments and handler in one explicit catalog."""
-    from . import mimic_cxr_cli, pathvqa, rocov2_cli, slake, symptom2disease, mimic_cdm, medagentbench
+    from . import hcc_prognosis, mimic_cxr_cli, pathvqa, rocov2_cli, slake, symptom2disease, mimic_cdm, medagentbench
     from ..catalog import REGISTRY
 
     commands = (
+        ImportCommand("hcc-prognosis", hcc_prognosis.configure_cli, hcc_prognosis.import_from_cli),
         ImportCommand("mimic-cxr", mimic_cxr_cli.configure_cli,
                       mimic_cxr_cli.import_from_cli),
         ImportCommand("pathvqa", pathvqa.configure_cli, pathvqa.import_from_cli),

@@ -81,6 +81,10 @@ The [Chinese code walkthrough](docs/minimal-agent.zh-CN.md) includes runnable re
 
 ## Data and results
 
+The [HCC prognosis guide](docs/hcc-prognosis.md) covers the current NAS importer,
+frozen 85-patient validation / 369-patient research split, native AMA research,
+and a standalone Codex CLI system prompt.
+
 ```bash
 ama import rocov2 --source /path/to/ROCOv2 --out datasets/rocov2 --split test --limit 100
 ```

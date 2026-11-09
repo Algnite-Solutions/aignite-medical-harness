@@ -170,5 +170,12 @@ def medagentbench(root, monkeypatch):
     return source, generic_lock(root, 'medagentbench', source, list(SMOKE_IDS)), {}
 
 
-BUILDERS = {'mimic-cdm': mimic_cdm, 'mimic-cxr': mimic_cxr, 'pathvqa': pathvqa, 'slake': slake,
+
+def hcc_prognosis(root, monkeypatch):
+    from tests.support.hcc import imported
+    source, _ = imported(root)
+    return source, source / 'sample-cohort.lock.json', {}
+
+
+BUILDERS = {'hcc-prognosis': hcc_prognosis, 'mimic-cdm': mimic_cdm, 'mimic-cxr': mimic_cxr, 'pathvqa': pathvqa, 'slake': slake,
             'rocov2': rocov2, 'symptom2disease': symptom2disease, 'medagentbench': medagentbench}

@@ -100,6 +100,8 @@ def test_import_prepare_check_fake_run_standard_eval(name, tmp_path, monkeypatch
                     replies.append(calls(*(call(tool, json.dumps(arguments), id=f'call-{index}')
                                            for index, (tool, arguments) in enumerate(actions[task]))))
                 answer = answers[task]
+            elif name == 'hcc-prognosis':
+                answer = {'risk_730d': .35}
             else:
                 answer = original.targets[episode.id].turns[turn.id]['answer']
                 if name == 'mimic-cdm':
@@ -218,3 +220,23 @@ def test_importer_without_catalog_registration_is_rejected(monkeypatch):
     monkeypatch.setitem(REGISTRY, 'unregistered', replace(REGISTRY['rocov2']))
     with pytest.raises(ValueError, match='Every importer'):
         register_importers(argparse.ArgumentParser().add_subparsers())
+
+
+def test_nas_appledouble_metadata_is_not_an_input(tmp_path, monkeypatch):
+    from ama.regression.inputs import inspect_inputs
+    source, _, _ = BUILDERS['rocov2'](tmp_path, monkeypatch)
+    inputs = tmp_path / 'inputs'; inputs.mkdir()
+    for name in BASE_FILES:
+        shutil.copyfile(source / name, inputs / name)
+    magic = bytes.fromhex('0005160700020000')
+    sidecar = inputs / '._dataset.json'
+    sidecar.write_bytes(magic + b'macOS metadata')
+    ds, _, _ = inspect_inputs(inputs, source / 'artifacts')
+    assert ds.episodes
+    sidecar.write_text('not AppleDouble; do not allow arbitrary hidden inputs')
+    with pytest.raises(RegressionError, match='forbidden_input_resource'):
+        inspect_inputs(inputs, source / 'artifacts')
+    sidecar.unlink()
+    (inputs / '._targets.jsonl').write_bytes(magic)
+    with pytest.raises(RegressionError, match='forbidden_input_resource'):
+        inspect_inputs(inputs, source / 'artifacts')

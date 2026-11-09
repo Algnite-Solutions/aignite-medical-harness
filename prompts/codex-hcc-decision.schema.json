@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["turn_id", "answer", "citations", "reasoning_summary"],
+  "properties": {
+    "turn_id": {"type": "string"},
+    "answer": {"anyOf": [
+      {"type": "null"},
+      {"type": "object", "additionalProperties": false, "required": ["risk_730d"],
+       "properties": {"risk_730d": {"type": "number", "minimum": 0, "maximum": 1}}}
+    ]},
+    "citations": {"type": "array", "items": {"type": "string"}},
+    "reasoning_summary": {"type": "string"}
+  }
+}

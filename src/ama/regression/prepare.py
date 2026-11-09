@@ -84,6 +84,16 @@ def frozen_selection(source, benchmark, suite, source_lock, manifest=None, trust
         # The full patient search universe is independent of the selected tasks.
         from ..importers.medagentbench import make_tools
         make_tools(source, ids[0])
+    elif benchmark == 'hcc-prognosis':
+        require(frozen.get('schema') == 'ama-regression-cohort-v1'
+                and frozen.get('benchmark') == benchmark and frozen.get('suite') == suite
+                and frozen.get('scorer') == spec.scorer)
+        ids = frozen['episode_ids']
+        expected = ds.info.splits.get('historical17' if suite == 'sample' else 'validation')
+        require(ids == expected and len(ids) == getattr(spec, suite + '_count'))
+        require(set(ds.targets) == set(ds.info.splits.get('validation', [])), 'targets_incomplete')
+        require(ds.eval_config.rules.get('validation_ids') == ds.info.splits['validation'])
+        require(set(ds.info.splits['historical17']) <= set(ds.info.splits['validation']))
     elif benchmark == 'mimic-cdm':
         require(suite == 'sample', 'full_scope_unregistered')
         require(trusted_source_sha256 is not None, 'original_cohort_identity_required')
@@ -133,6 +143,12 @@ def write_json(path, value):
 
 def write_rows(path, values):
     path.write_text(''.join(json.dumps(x, ensure_ascii=False) + '\n' for x in values), encoding='utf-8')
+
+
+def _ignore_removed_sidecar(function, path, exc_info):
+    # SMB can remove ._name automatically when its companion is unlinked.
+    if not (Path(path).name.startswith('._') and isinstance(exc_info[1], FileNotFoundError)):
+        raise exc_info[1]
 
 
 def prepare_bundle(*, source: Path, out: Path | None = None, nas_root: Path | None = None, benchmark: str, suite: str,
@@ -262,7 +278,7 @@ def prepare_bundle(*, source: Path, out: Path | None = None, nas_root: Path | No
             if p.is_file():
                 p.chmod(0o444)
     except BaseException:
-        shutil.rmtree(out)
+        shutil.rmtree(out, onerror=_ignore_removed_sidecar)
         raise
     return {'schema': 'ama-regression-prepare-report-v1', 'stage': 'offline_preparation',
             'acceptance': 'not_run', 'benchmark': benchmark, 'suite': suite,
