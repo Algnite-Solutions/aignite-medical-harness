@@ -19,7 +19,7 @@ def sha(p):
 def fmt(value):
     return '—' if value is None else f'{value:.4f}'
 
-def failure_kind(status, stderr):
+def failure_kind(status, stderr, *, abstention=None):
     if status['status'] == 'completed':
         return None
     if 'system tunnel is unavailable' in stderr:
@@ -28,8 +28,10 @@ def failure_kind(status, stderr):
         return 'case_deadline'
     if status['status'] == 'interrupted':
         return 'interrupted'
+    if abstention is not None:
+        return 'model_abstention'
     failure = status.get('failure', '')
-    if any(t in failure for t in ('artifact', 'prediction', 'Decision', 'literature', 'fitting population')):
+    if any(t in failure for t in ('artifact', 'prediction', 'Decision', 'final risk', 'literature', 'fitting population')):
         return 'output_contract'
     return 'platform_or_model_failure'
 
@@ -49,10 +51,19 @@ def finalize(root):
         status = read(attempt / 'status.json')
         stderr_path = attempt / 'stderr.txt'
         stderr = stderr_path.read_text(errors='replace') if stderr_path.exists() else ''
+        abstention = None
+        if status['status'] != 'completed' and item['platform'] == 'ama':
+            for path in sorted(attempt.glob('native/*/decisions.jsonl')):
+                for line in path.read_text().splitlines():
+                    decision = json.loads(line).get('decision')
+                    if isinstance(decision, dict) and 'answer' in decision and decision['answer'] is None:
+                        abstention = {'reasoning_summary': decision.get('reasoning_summary'),
+                                      'source': str(path.relative_to(root)), 'sha256': sha(path)}
         row = {k: status.get(k) for k in ('episode_id','platform','condition','status','failure','elapsed_seconds',
                     'timed_out','returncode','executions','successful_executions','model_calls','model_calls_status',
                     'search_event_count','search_count','native_command_requests','usage_complete')}
-        row['failure_category'] = failure_kind(status, stderr)
+        row['failure_category'] = failure_kind(status, stderr, abstention=abstention)
+        row['abstention'] = abstention
         row['status_sha256'] = sha(attempt / 'status.json')
         row['stderr_sha256'] = sha(stderr_path) if stderr_path.exists() else None
         row['over_command_budget'] = (status.get('executions') or 0) > 24
@@ -106,6 +117,8 @@ def finalize(root):
         lines.append(f'| {platform}/{condition} | {kind} | {n} |')
     if any(r['failure_category']=='managed_tunnel_unavailable' for r in rows):
         lines+=['','managed_tunnel_unavailable 表示受管入口在该次启动时不可用，未能进入模型实验；入口随后恢复。该失败保留，没有重试。']
+    if any(r['failure_category']=='model_abstention' for r in rows):
+        lines+=['','model_abstention 表示模型明确返回空答案，未提交数值预测；这与提交格式错误不同。原始弃权理由、来源和哈希见 operations.json，不将已执行计算视为有效预测。']
     lines+=['','output_contract 表示已运行但输出未通过预先冻结的一致性或记录要求；case_deadline 表示达到单例时限。详细原始原因与日志哈希见 operations.json。',
         '',f"命令超限标记：{sum(r['over_command_budget'] for r in rows)}；总耗时超过900秒标记：{sum(r['over_case_budget'] for r in rows)}。",'',
         'Codex完整原生网页调用与展示层搜索摘要另存 search-provenance.json。展示层事件可能缩写查询；完整查询以原生轨迹为准。公开文献搜索与AMA无搜索、369人研究集与历史队列、运行预算变化均须纳入解释。','',
