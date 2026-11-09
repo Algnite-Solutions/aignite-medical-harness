@@ -1,6 +1,6 @@
 # MedGemma MRI AMA 工具
 
-与 `image_search_tools.py` 保持相同边界：AMA 只通过 HTTP 调用独立服务，
+AMA 通过 HTTP 调用独立 MRI 服务，使用通用 Tool 和 ToolResult 接口，
 不启动模型，不管理容器。服务部署、鉴权文件、病例清单和缓存由独立服务端
 项目管理，不纳入 AMA 仓库。可审阅的计算示例位于 `examples/medgemma_backend/`。
 
@@ -49,7 +49,7 @@ HTTP 服务应实现鉴权、请求上限、并发限制及超时。其部署实
 
 ## 当前验证与限制
 
-基线为 PR #21 的 d8dd081，未修改 AMA 公共接口。
+已迁移至 main 的 163e961，独立于影像检索分支，沿用 AMA 公共工具接口。
 合成测试覆盖参数、病例/序列绑定、越界和符号链接、摘要、输入限制、切片追溯，
 以及通过 load_tools / Tool.invoke 调用适配器。假后端结果不是临床证据。
 

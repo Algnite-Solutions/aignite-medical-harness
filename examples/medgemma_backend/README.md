@@ -1,6 +1,6 @@
 # MedGemma MRI 计算示例
 
-仿照 `examples/medheb_backend/`，这里只保留可复用、可测试的计算代码，
+这里提供独立、可测试的 MedGemma 计算示例，
 不提供 HTTP 服务或 Docker 部署。AMA 适配器不导入这些模块，核心安装无需
 PyTorch、Transformers、nibabel 或 NumPy。
 
