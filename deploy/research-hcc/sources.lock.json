@@ -1,0 +1,33 @@
+{
+  "schema": "ama-hcc-r-sources-v1",
+  "sources": [
+    {
+      "package": "prettyGraphs",
+      "version": "2.2.0",
+      "file": "prettyGraphs_2.2.0.tar.gz",
+      "url": "https://cloud.r-project.org/src/contrib/prettyGraphs_2.2.0.tar.gz",
+      "sha256": "26a80afa54c1dc62800b9ba7a3c3fa05f7b0b1aa7fb652e9ef0ed9f5304e466d"
+    },
+    {
+      "package": "ExPosition",
+      "version": "2.11.0",
+      "file": "ExPosition_2.11.0.tar.gz",
+      "url": "https://cloud.r-project.org/src/contrib/ExPosition_2.11.0.tar.gz",
+      "sha256": "f9c9f49ab94b0b5700e9db5a456ef279544c75e1d92ba55cebd4f8ff17de0bd3"
+    },
+    {
+      "package": "alluvial",
+      "version": "0.1.2",
+      "file": "alluvial_0.1-2.tar.gz",
+      "url": "https://cloud.r-project.org/src/contrib/alluvial_0.1-2.tar.gz",
+      "sha256": "77b6dc4651b33b03aaaf1e09a35f9c3536e5fddac2eda34f5a34e0ae33cf2e0d"
+    },
+    {
+      "package": "SNFtool",
+      "version": "2.3.1",
+      "file": "SNFtool_2.3.1.tar.gz",
+      "url": "https://cloud.r-project.org/src/contrib/SNFtool_2.3.1.tar.gz",
+      "sha256": "982fe7c57f52c0c272b8cb5863dc5d50623b368e24ff6e27fc8b17acc0101f16"
+    }
+  ]
+}

@@ -1,0 +1,264 @@
+"""Isolation, prediction provenance, metric and interrupted-batch contracts."""
+import io
+import json
+import os
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from ama.hcc_codex import configuration, toml_value
+from ama.hcc_dataset import prepare_case
+from ama.hcc_experiment import collect_artifacts, order_cases, write_json
+from ama.hcc_metrics import concordance, uno_censoring_steps
+from ama.hcc_sandbox import serve
+from ama.importers.hcc_source import _sha
+from tests.support.hcc import imported
+
+
+@pytest.fixture
+def exported(tmp_path):
+    source, fixture = imported(tmp_path)
+    eid = fixture['ids'][0]
+    refs = tmp_path / 'references'; refs.mkdir()
+    (refs / 'paper.txt').write_text('Synthetic method reference, no patient data.')
+    hashes = {'paper.txt': _sha(refs / 'paper.txt')}
+    return source, fixture, eid, refs, hashes
+
+
+def test_condition_projections_and_reference_hashes(exported, tmp_path):
+    source, fixture, eid, refs, hashes = exported
+    target = prepare_case(source, eid, tmp_path / 'target', condition='target_only')
+    paper = prepare_case(source, eid, tmp_path / 'paper', condition='paper_code', references=refs, reference_hashes=hashes)
+    t, p = Path(target['case_directory']), Path(paper['case_directory'])
+    assert (t / 'inputs/target.json').read_bytes() == (p / 'inputs/target.json').read_bytes()
+    assert target['shared_cohort'] is None and not (tmp_path / 'target/shared').exists()
+    assert 'research_cohort' not in (t / 'inputs/episodes.jsonl').read_text()
+    cfg = json.loads((t / 'research.json').read_text())
+    assert {f['name'] for f in cfg['inputs']} == {'target.json', 'analysis-instructions.txt'}
+    cfg = json.loads((p / 'research.json').read_text())
+    assert {f['name'] for f in cfg['inputs']} == {'target.json', 'cohort.jsonl', 'analysis-instructions.txt', 'reference-paper.txt'}
+    for root in (t, p):
+        assert not any(q.name in {'targets.jsonl', 'eval.json', 'identity.bin'} for q in root.rglob('*'))
+    (refs / 'paper.txt').write_text('Drift')
+    with pytest.raises(ValueError, match='drift'):
+        prepare_case(source, eid, tmp_path / 'bad', condition='paper_code', references=refs, reference_hashes=hashes)
+
+
+def test_target_only_rejects_case_directory_symlink(exported, tmp_path):
+    source, fixture, eid, refs, hashes = exported
+    out = tmp_path / 'export'; out.mkdir()
+    (out / 'cases').symlink_to(tmp_path / 'outside')
+    with pytest.raises(ValueError, match='symlink'):
+        prepare_case(source, eid, out, condition='target_only')
+
+
+def endpoint(t, event='recurrence'):
+    return {'time_days': t, 'event': event}
+
+
+def test_harrell_ties_death_and_horizon():
+    y = [endpoint(100), endpoint(100, 'competing_death'), endpoint(200), endpoint(900, 'censored')]
+    c = concordance(y, [.8, .8, .3, .1])
+    assert c['comparable_pairs'] == 4 and c['tied_time'] == 1
+    assert c['value'] == .875
+    assert concordance([endpoint(730), endpoint(900, 'censored')], [.8, .1], horizon=730)['value'] is None
+    assert concordance([endpoint(100), endpoint(100)], [.8, .1])['reason'] == 'no_comparable_pairs'
+    assert concordance(y, [.8, None, .3, .1])['value'] is None
+
+
+def test_uno_reverse_km_ties_and_tau():
+    train = [endpoint(100), endpoint(100, 'competing_death'), endpoint(200, 'censored'), endpoint(1000)]
+    assert uno_censoring_steps(train)[0][1] == pytest.approx(2 / 3)
+    # Event100 has weight(3/2)^2 with two comparable pairs, event300
+    # has weight3^2 and one discordant pair: (2*2.25)/(2*2.25+9)=1/3.
+    y = [endpoint(100), endpoint(300), endpoint(900, 'censored')]
+    c = concordance(y, [.9, .1, .5], ipcw_reference=train)
+    assert c['value'] == pytest.approx(1 / 3)
+    assert c['weighted_denominator'] == pytest.approx(13.5)
+    assert concordance(y, [.9, .1, .5], ipcw_reference=[endpoint(50, 'censored')])['reason'] == 'unsupported_censoring_weight'
+
+
+def test_codex_permission_profile_keeps_base_and_live_search(tmp_path):
+    cfg = configuration(tmp_path, tmp_path / 'case', 'additional only', 1234, tmp_path / 'src')
+    parsed = tomllib.loads('\n'.join(k + '=' + toml_value(v) for k, v in cfg.items()))
+    assert parsed['web_search'] == 'live'
+    assert parsed['model_reasoning_effort'] == 'high'
+    assert 'model_instructions_file' not in cfg and 'sandbox_mode' not in cfg
+    fs = parsed['permissions']['hcc-case']['filesystem']
+    assert fs[':root'] == 'deny' and fs[':minimal'] == 'read'
+    assert fs[str(tmp_path / 'sandbox/input')] == 'read'
+    assert parsed['permissions']['hcc-case']['network']['enabled'] is False
+    assert parsed['shell_environment_policy']['inherit'] == 'none'
+
+
+def test_mcp_protocol_and_error_preservation():
+    class FakeAdapter:
+        def invoke(self, name, arguments):
+            if name != 'sandbox_budget':
+                raise ValueError('denied')
+            return {'executions_remaining': 24}
+        def budget(self):
+            return {'executions_remaining': 24}
+    messages = [{'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-03-26'}},
+                {'method': 'notifications/initialized'}, {'id': 2, 'method': 'tools/list'},
+                {'id': 3, 'method': 'tools/call', 'params': {'name': 'sandbox_budget'}},
+                {'id': 4, 'method': 'tools/call', 'params': {'name': 'read_arbitrary_host'}}]
+    out = io.StringIO()
+    serve(FakeAdapter(), io.StringIO('\n'.join(json.dumps(x) for x in messages)), out)
+    rows = [json.loads(l) for l in out.getvalue().splitlines()]
+    assert len(rows) == 4 and rows[0]['result']['capabilities'] == {'tools': {}}
+    assert len(rows[1]['result']['tools']) == 4
+    assert not rows[2]['result']['isError'] and rows[3]['result']['isError']
+
+
+def fake_codex_artifacts(case, attempt, eid, risk=.2, method='synthetic executed arithmetic'):
+    work = attempt / 'sandbox/work'; work.mkdir(parents=True)
+    write_json(work / 'prediction.json', {'episode_id': eid, 'condition': 'target_only', 'risk_730d': risk,
+        'method': method, 'target_features': ['Age'], 'validation': {}, 'limitations': ['synthetic']})
+    write_json(work / 'analysis_manifest.json', {'analysis_kind': 'exploration', 'fit_patient_ids': []})
+    write_json(work / 'literature.json', [])
+    write_json(attempt / 'decision.json', {'turn_id': 't1', 'answer': {'risk_730d': risk},
+                                         'citations': ['preoperative_history'], 'reasoning_summary': 'synthetic'})
+    (attempt / 'sandbox/events.jsonl').write_text(json.dumps({'kind': 'sandbox_exec', 'exit_code': 0,
+        'command_number': 1, 'output_sha256': {p.name: _sha(p) for p in work.glob('*.json')}}) + '\n')
+    return work
+
+
+def test_prediction_is_bound_to_executed_bytes_and_patient(exported, tmp_path):
+    source, fixture, eid, refs, hashes = exported
+    case = Path(prepare_case(source, eid, tmp_path / 'out', condition='target_only')['case_directory'])
+    good = tmp_path / 'good'; fake_codex_artifacts(case, good, eid)
+    assert collect_artifacts(case, good, 'codex')['risk_730d'] == .2
+    structured = tmp_path / 'structured'
+    fake_codex_artifacts(case, structured, eid, method={'formula': 'synthetic arithmetic', 'parameters': {'x': .2}})
+    assert collect_artifacts(case, structured, 'codex')['risk_730d'] == .2
+    bad = tmp_path / 'bad'; work = fake_codex_artifacts(case, bad, eid)
+    value = json.loads((work / 'prediction.json').read_text()); value['risk_730d'] = .3
+    write_json(work / 'prediction.json', value)
+    with pytest.raises(ValueError, match='not bound'):
+        collect_artifacts(case, bad, 'codex')
+    wrong = tmp_path / 'wrong'; fake_codex_artifacts(case, wrong, fixture['ids'][1])
+    with pytest.raises(ValueError, match='mismatch'):
+        collect_artifacts(case, wrong, 'codex')
+
+
+def test_resume_never_retries_started_combinations(tmp_path, monkeypatch):
+    import ama.hcc_experiment as module
+    ids = ['synthetic-a', 'synthetic-b']
+    schedule = order_cases(ids)
+    assert len({r['key'] for r in schedule}) == 8
+    assert [r['episode_id'] for r in schedule] == [ids[0]] * 4 + [ids[1]] * 4
+    assert schedule[4]['platform'] == 'codex' and schedule[4]['condition'] == 'target_only'
+    manifest = {'order': schedule, 'codex': {'cli': '/fake', 'version': 'v', 'cli_sha256': 'x'}, 'synthetic_smoke': False}
+    monkeypatch.setattr(module, 'load_frozen', lambda *a, **kw: manifest)
+    monkeypatch.setattr(module, '_sha', lambda p: 'x')
+    monkeypatch.setattr(module.subprocess, 'run', lambda *a, **kw: type('P', (), {'stdout': 'v'})())
+    monkeypatch.setattr(module, 'preflight', lambda c: None)
+    monkeypatch.setattr(module.ResearchConfig, 'load', lambda *a: None)
+    started = tmp_path / 'attempts' / schedule[0]['key']; started.mkdir(parents=True)
+    write_json(started / 'started.json', schedule[0])
+    calls = []
+    def launch(case, attempt, **kwargs):
+        calls.append(attempt.name)
+        return {'returncode': 1, 'timed_out': False}
+    import ama.hcc_codex as codex
+    monkeypatch.setattr(codex, 'run_codex', launch)
+    monkeypatch.setattr(module, 'run_ama', lambda case, attempt, root: launch(case, attempt))
+    p = tmp_path / 'executed-source/prompts/codex-ama.md'; p.parent.mkdir(parents=True); p.write_text('synthetic')
+    result = module.run(tmp_path, max_new=1)
+    assert result['terminal_attempts'] == 2 and calls == [schedule[1]['key']]
+    assert json.loads((started / 'status.json').read_text())['status'] == 'interrupted'
+    module.run(tmp_path, max_new=1)
+    assert calls == [schedule[1]['key'], schedule[2]['key']]
+
+
+@pytest.mark.research_docker
+@pytest.mark.skipif(os.environ.get('RUN_RESEARCH_DOCKER') != '1', reason='explicit Docker opt-in required')
+def test_hcc_snf_survival_and_execution_hashes(tmp_path):
+    from ama.research.budget import Deadline
+    from ama.research.config import ResearchConfig
+    from ama.research.runtime import DockerRuntime
+    (tmp_path / 'input').mkdir()
+    cfg = ResearchConfig(image=os.environ.get('AMA_RESEARCH_IMAGE', 'ama-hcc-scientific:20261109'), data_class='synthetic')
+    events = []
+    runtime = DockerRuntime(cfg, tmp_path, Deadline(300, 30), lambda kind, **kw: events.append({'kind': kind, **kw}))
+    try:
+        runtime.start()
+        result = runtime.execute('''Rscript --vanilla - <<'R'
+library(SNFtool); library(survival); library(jsonlite)
+set.seed(11)
+x <- matrix(rnorm(90),30,3); y <- matrix(rnorm(120),30,4)
+a <- affinityMatrix(sqrt(dist2(x,x)),5,0.5)
+b <- affinityMatrix(sqrt(dist2(y,y)),5,0.5)
+w <- SNF(list(a,b),5,5); groups <- spectralClustering(w,3)
+stopifnot(length(groups)==30, length(unique(groups))==3)
+fit <- survfit(Surv(c(100,200,900),c(1,0,0))~1)
+risk <- 1-summary(fit,times=730,extend=TRUE)$surv
+stopifnot(abs(risk-1/3)<1e-12)
+write(toJSON(list(risk_730d=unname(risk)),auto_unbox=TRUE,digits=NA),'prediction.json')
+saveRDS(groups,'groups.rds')
+R
+python - <<'P'
+import numpy,pandas,scipy,sklearn,lifelines,json
+assert abs(json.load(open('prediction.json'))['risk_730d']-1/3)<1e-12
+P''')
+        assert result['exit_code'] == 0, result
+        assert runtime.execute("Rscript --vanilla -e 'stopifnot(length(readRDS(\"groups.rds\"))==30)' ")['exit_code'] == 0
+        successful = [e for e in events if e['kind'] == 'sandbox_exec']
+        assert successful[-1]['output_sha256']['prediction.json'] == _sha(tmp_path / 'work/prediction.json')
+    finally:
+        runtime.close()
+
+
+def test_evaluation_freeze_missing_predictions_pairs_and_history(tmp_path):
+    from ama.hcc_evaluation import evaluate
+    from ama.hcc_experiment import SCHEMA
+    source, fixture = imported(tmp_path / 'data')
+    ids = sorted(fixture['ids'][:17])
+    root = tmp_path / 'experiment'; root.mkdir()
+    manifest = {'schema': SCHEMA, 'source': str(source), 'episode_ids': ids, 'research_count': 5,
+        'files': {}, 'source_files': {n: _sha(source / n) for n in ('data-lock.json', 'split-lock.json', 'targets.jsonl', 'eval.json')}}
+    write_json(root / 'experiment.json', manifest)
+    (root / 'experiment.sha256').write_text(_sha(root / 'experiment.json') + '\n')
+    for platform in ('ama', 'codex'):
+        for condition in ('target_only', 'paper_code'):
+            for i, eid in enumerate(ids):
+                attempt = root / 'attempts' / (platform + '--' + condition + '--' + eid)
+                missing = platform == 'codex' and condition == 'target_only' and i == 0
+                write_json(attempt / 'status.json', {'episode_id': eid, 'platform': platform,
+                    'status': 'failed' if missing else 'completed', 'failure': 'synthetic timeout' if missing else None,
+                    'elapsed_seconds': 1, 'executions': 1, 'usage': {'total_tokens': 10}, 'usage_complete': True})
+                if missing:
+                    continue
+                accepted = attempt / 'accepted'
+                risk = .2 + i / 100
+                write_json(accepted / 'prediction.json', {'episode_id': eid, 'condition': condition, 'risk_730d': risk})
+                write_json(accepted / 'decision.json', {'answer': {'risk_730d': risk}})
+                write_json(accepted / 'analysis_manifest.json', {'fit_patient_ids': []})
+                write_json(accepted / 'literature.json', [])
+                write_json(accepted / 'binding.json', {'files': {p.name: _sha(p) for p in accepted.iterdir()}})
+    historical = {}
+    for condition in ('target_only', 'paper_code'):
+        historical[condition] = {'full_population_brier': .123, 'total_seconds': 17, 'executions': 17,
+                                'cost': {'reported_tokens': 100, 'model_calls_with_missing_token_usage': 0}}
+        for eid in ids:
+            write_json(root / 'history' / condition / eid / 'decision.json', {'answer': {'risk_730d': .3}})
+    write_json(root / 'history/original-results-summary.json', {'conditions': historical})
+    write_json(root / 'predictions-frozen.json', {'experiment_sha256': _sha(root / 'experiment.json'),
+        'files': {str(p.relative_to(root)): _sha(p) for p in (root / 'attempts').rglob('*.json')}})
+    result = evaluate(root)
+    assert result['groups'] == 6
+    scored = json.loads((root / 'evaluation/results.json').read_text())
+    incomplete = scored['summaries']['codex/target_only']
+    assert incomplete['completed'] == 16 and incomplete['ipcw_brier_730'] is None
+    assert incomplete['harrell_full']['value'] is None and incomplete['uno_730']['value'] is None
+    assert len(scored['common_all_ids']) == 16
+    assert incomplete['excluded'][ids[0]] == 'synthetic timeout'
+    assert scored['summaries']['historical/paper_code']['original_reported_metrics']['full_population_brier'] == .123
+    assert scored['summaries']['ama/paper_code']['ipcw_brier_730'] is not None
+    assert len(scored['paired']) == 15
+    tamper = next((root / 'attempts').glob('*/accepted/prediction.json'))
+    tamper.write_text('{}')
+    with pytest.raises(ValueError, match='changed after freezing'):
+        evaluate(root)

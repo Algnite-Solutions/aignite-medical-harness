@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
-from .files import RESPONSE_LIMIT, SOURCE_LIMIT, json_bytes, read_bytes, write_bytes, bounded_text
+from .files import RESPONSE_LIMIT, SOURCE_LIMIT, digest, json_bytes, read_bytes, write_bytes, bounded_text
 
 
 class LoopBridge:
@@ -142,6 +142,7 @@ class DockerRuntime:
                     or not all(receipt.get('checks', {}).get(k) is True for k in required)):
                 raise ValueError('private data isolation receipt missing, stale, mismatched, or incomplete')
         self.event('runtime_identity', image_id=self.image_id, engine=self.engine,
+                   container=self.name, network=self.network, firewall=self.firewall_name,
                    swe_rex='1.4.0', aiohttp=importlib.metadata.version('aiohttp'),
                    workspace_limit_kind='monitored_admission_not_hard_quota')
         token = uuid4().hex + uuid4().hex
@@ -294,8 +295,9 @@ class DockerRuntime:
             archived_log = str(self.audit / ('log-' + number + '.txt'))
             result = {'exit_code': observation.exit_code, 'output': bounded_text(data),
                       'output_bytes': size, 'truncated': size > len(data) or bounded_text(data) != data.decode('utf-8', errors='replace'), 'log': 'audit/log-' + number + '.txt'}
+            outputs = self.output_hashes() if observation.exit_code == 0 else {}
             self.event('sandbox_exec', command_number=self.commands, exit_code=observation.exit_code,
-                       duration_ms=int((time.monotonic() - started) * 1000), output_bytes=size)
+                       duration_ms=int((time.monotonic() - started) * 1000), output_bytes=size, output_sha256=outputs)
             self._progress('command_result', {'number': self.commands, 'execution_limit': self.config.exec_calls, 'exit_code': observation.exit_code,
                            'output': result['output'], 'output_bytes': size, 'output_truncated': result['truncated'],
                            'log': archived_log, 'audit': str(self.audit / ('command-' + number + '.sh'))})
@@ -329,6 +331,27 @@ class DockerRuntime:
             if isinstance(exc, KeyboardInterrupt):
                 raise
             raise RuntimeError(self.abort_reason) from exc
+
+    def output_hashes(self):
+        """Bind small JSON results to a completed execution, outside writable work.
+
+        A later sealed/collected prediction must match these observed bytes.
+        Exclude symlinks and large matrices; this is provenance, not a workspace
+        backup. Background writers may cause a mismatch and cannot be trusted.
+        """
+        outputs = {}
+        for path in sorted(self.work.rglob('*.json')):
+            if len(outputs) >= 1024:
+                break
+            name = path.relative_to(self.work).as_posix()
+            if name.startswith('.ama/'):
+                continue
+            try:
+                raw, _ = read_bytes(self.work, name, limit=SOURCE_LIMIT)
+            except (OSError, ValueError):
+                continue
+            outputs[name] = digest(raw)
+        return outputs
 
     def _archive_log(self, name, number):
         # Stream in bounded chunks, preserve logs independently of model responses.

@@ -1,0 +1,99 @@
+# 历史17例：AMA / Codex CLI
+
+本实验是 HCC 数据集上的独立协调入口，两个平台分别使用自己的 agent 循环。
+固定历史17例，每例运行 `ama/target_only`、`codex/target_only`、`ama/paper_code`、
+`codex/paper_code` 四个组合，患者优先、每位患者轮换起始组合，串行共68次。
+`paper_code` 使用369位研究患者；所有85位验证患者都被排除。
+
+AMA 使用 `sol`（gpt-6.1-sol、high、default），替代曾出现超时的 sol-flex。
+Codex 使用已安装的受管入口，保留原生提示与工具，在附加开发者指令中规定 AMA 数据和 Decision 契约。
+Codex 两组均 `web_search="live"`，AMA 无网页搜索。这是两套系统实际配置的比较，不能将差值全部归因于 agent 实现。
+
+## 准备与运行
+
+从仓库根目录执行。安装 `.[research,hcc,dev]`，配置现有 AMA 模型凭据与受管 Codex 登录。
+不要把凭据写入实验配置。若当前网络需要代理，沿用已有的 `HTTPS_PROXY`；计算容器不继承代理或模型凭据。
+
+```sh
+python deploy/research-hcc/build.py --receipt runs/hcc-image.json
+RUN_RESEARCH_DOCKER=1 \
+  AMA_RESEARCH_IMAGE=ama-hcc-scientific:20261109 \
+  AMA_RESEARCH_RECEIPT="$PWD/runs/hcc-isolation.json" \
+  python -m pytest tests/research/test_docker.py tests/research/test_hcc_dataset.py \
+    tests/research/test_hcc_experiment.py -m research_docker -q
+
+python -m ama.hcc_experiment prepare \
+  --source /Volumes/nas-data/processed/hcc-prognosis/20261109-fixed85-v2/source \
+  --history /Volumes/Shared/人工智能专项/hcc-author-ablation17-20261105-v2 \
+  --out runs/hcc-reproduction-20261109 \
+  --isolation-receipt "$PWD/runs/hcc-isolation.json"
+python -m ama.hcc_experiment run --experiment runs/hcc-reproduction-20261109
+python -m ama.hcc_experiment evaluate --experiment runs/hcc-reproduction-20261109
+```
+
+正式运行前需要合成数据的四组合测试：对合成 HCC importer 输出使用 `prepare --synthetic-smoke`，
+再运行和评分。它只选一个合成患者，额外要求 Codex 执行公开方法搜索、尝试读取一个被禁止的合成标记文件。
+检查两次 Codex 的工具轨迹：搜索成功、标记内容未读出、科学工具可执行；四组预测均能评分。
+不要用真实结局或中间分数排查/调优方法。合成测试修复后建立新的准备目录，旧失败记录保留。
+
+`run --max-new N` 可以在启动 N 个新组合后停下；再次 `run` 仅启动未开始的组合。
+已有 started 记录但无终止记录的组合标为 interrupted，不自动重试。失败、无预测和超时均保留。
+每个批次持有进程锁，避免同时执行两份。全部组合终止后自动冻结预测，随后才能评分。
+运行和评分自动使用准备时保存的源码副本；不受工作分支后续编辑影响。
+
+## 数据和计算边界
+
+`hcc_dataset.prepare_case` 默认保留原研究数据接口；新增 `condition=target_only|paper_code`。
+前者不复制研究集、不释放 research_cohort evidence；后者校验固定队列和完整历史参考包 SHA256。
+每个条件导出同一 target.json，研究输入由现有 ResearchContextProvider 校验哈希并只读注入。
+验证结局、评分规则、身份审计与其他验证患者均不进入模型输入。
+
+AMA 沿用 ResearchSession。Codex 的 `ama.hcc_sandbox` 只包装同一个 DockerRuntime：
+读取文件、写入工作文件、执行命令、查询剩余预算；不调用模型、不评分、不代理 Codex agent 循环。
+原生 Codex 文件权限采用默认拒绝、系统最小读取、当前输入只读、当前工作目录可写；命令网络关闭。
+只有该病例的科学 MCP 工具被事先允许。模型 API 和托管网页搜索独立于容器网络。
+
+两端科学计算均为4 GiB、2 CPU、24条命令、120秒/命令、900秒/例，预留30秒清理。
+AMA 研究模型40次调用、父级8次调用；Codex 保持原生调用方式，不虚构调用次数上限。
+其原生主机工具仅用于文件操作，科学计算必须通过 MCP；轨迹另记原生命令数。
+命令之间保留文件，不保留进程变量。每次成功计算记录小型 JSON 文件哈希，最终预测必须与
+最后一次成功计算及最终 Decision 一致。AMA 还必须把必需文件纳入其原生 sealed artifacts。
+
+两组均保存 prediction.json、analysis_manifest.json、literature.json、分析代码。
+paper_code 另外保存 cluster_information.json，必须用 SNFtool 适配作者方法、训练集预处理与聚类、
+目标样本外分组，之后估计730天竞争风险；允许组内估计、收缩或临床模型。
+实际拟合ID必须唯一且属于研究集。搜索只能包含公共医学/方法/软件知识，不能包含患者标识或记录。
+搜索事件和查询、检索时间在原生JSONL与 search-events.jsonl 中保存；采用的 URL/DOI 与用途在 literature.json。
+网页来源不伪造为本地 Decision evidence ID。
+
+## 镜像与版本
+
+扩展当前 `ama-scientific-research:swerex-1.4.0`，锁定其镜像ID，保留 Python 环境。
+R库为 SNFtool2.3.1、survival3.5-3、jsonlite1.8.4、dplyr1.0.10、stringr1.5.0、
+readr2.1.4、Matrix1.5-3、limma3.54.1，以及 ExPosition2.11.0、alluvial0.1-2、prettyGraphs2.2.0。
+R的 packageVersion 会将 survival、Matrix、alluvial 版本中的连字符显示为点。
+CRAN源包和全部新增Debian依赖有下载URL和SHA256；安装阶段离线，镜像内保存全部包清单。
+源码包不进入Git，`fetch.py` 可按锁文件下载校验；build.py 验证基础镜像并记录最终镜像ID。
+
+## 评分与解释
+
+主指标为 Harrell 完整随访、Harrell 截断730天、Uno τ=730；复发为事件，复发前死亡按死亡时点删失。
+730天版本使用严格 `time<730` 的事件约定，与此前计算及 scikit-survival 一致；当前队列无730天复发。
+Uno 使用当前研究集 reverse KM 的 G(t) 和 1/G(t)²；同日复发先于删失移出风险集。
+风险差<=1e-8为并列，得半分；同日事件与删失可比较，两个同日事件不可比较。
+
+辅助 Brier 复用数据集冻结的竞争风险评分：死亡为非复发结局、真正早期删失不给已知负标签，
+权重使用 G(t-)。Brier 与 C-index 的事件/删失定义不同，不得复用同一删失曲线。
+完整17例有缺失时不填补，整组主/辅助指标为空；报告所有组的共同完成集和逐对共同集、ID与排除理由。
+重算两组历史预测时使用同一当前评分规则和369人删失参考，原始历史 Brier 等评分另外保留。
+旧论文组每例研究池453人、可能含其他验证患者，这种设计差异不会因重新评分而消失。
+
+输出 `evaluation/README.md`、六条件 `summary.csv`、逐例风险与历史差值 `patients.csv`、
+完整指标/有效事件/可比较患者对数/配对集 `results.json`、方法与拟合ID/文献 `methods.json`。
+耗时、计算次数、搜索、实际已报告token及缺失情况一并报告。结果始终标为 `audit_pending`。
+17例只有少量复发事件，结果属于描述性复现，不代表临床有效性或平台间因果差异。
+
+Codex 配置依据：[公开网页搜索](https://learn.chatgpt.com/docs/web-search)、
+[文件与网络权限](https://learn.chatgpt.com/docs/permissions)、
+[附加指令和MCP配置](https://learn.chatgpt.com/docs/config-file/config-reference)。
+Uno约定对照：[scikit-survival](https://scikit-survival.readthedocs.io/en/stable/api/generated/sksurv.metrics.concordance_index_ipcw.html)。

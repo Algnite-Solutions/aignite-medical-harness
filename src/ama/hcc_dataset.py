@@ -11,7 +11,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from .data import Decision, load_dataset
+from .data import Decision, Evidence, load_dataset
+from .hcc_protocol import analysis_instructions, AMA_PARENT
 from .hcc_score import valid_risk
 from .importers.hcc_prognosis import PROTOCOL, freeze_split
 from .importers.hcc_source import INITIAL, LABS, SEQUENCES, _sha, _json, _jsonl, _remove_output_tree
@@ -59,8 +60,21 @@ def validate_record(row, *, labeled):
             raise ValueError('numerical features required')
 
 
-def prepare_case(source, episode_id, out, *, image='ama-scientific-research:swerex-1.4.0', isolation_receipt=None):
+def prepare_case(source, episode_id, out, *, image='ama-scientific-research:swerex-1.4.0', isolation_receipt=None,
+                 condition='research', references=None, reference_hashes=None):
     """One shared cohort copy per export root; one small configuration per case."""
+    if condition not in {'research', 'target_only', 'paper_code'}:
+        raise ValueError('unknown HCC condition')
+    reference_files = {}
+    if condition == 'paper_code':
+        if not references or not reference_hashes:
+            raise ValueError('paper_code requires a locked reference bundle')
+        for name, sha in reference_hashes.items():
+            if Path(name).name != name or not name or name.startswith('.'):
+                raise ValueError('invalid reference filename')
+            reference_files[name] = checked_file(Path(references).resolve(), name, reference_hashes)
+    elif references or reference_hashes:
+        raise ValueError('reference bundle is only permitted in paper_code')
     source, out = Path(source).resolve(), Path(out).absolute()
     lock = json.loads((source / 'data-lock.json').read_text())
     if lock.get('schema') != 'ama-hcc-inputs-v2' or lock.get('protocol') != PROTOCOL:
@@ -103,58 +117,84 @@ def prepare_case(source, episode_id, out, *, image='ama-scientific-research:swer
     case = out / 'cases' / episode_id
     if case.exists():
         raise ValueError('case output exists')
-    shared = out / 'shared'
-    if shared.is_symlink() or (out / 'cases').is_symlink():
+    if (out / 'cases').is_symlink():
         raise ValueError('export directories must not be symlinks')
-    shared.mkdir(parents=True, exist_ok=True)
-    shared_file = shared / (hashes['research/cohort.jsonl'] + '.jsonl')
-    if shared_file.is_symlink():
-        raise ValueError('shared cohort must not be a symlink')
-    if shared_file.exists():
-        if shared_file.is_symlink() or _sha(shared_file) != hashes['research/cohort.jsonl']:
-            raise ValueError('shared cohort content drift')
-    else:
-        with tempfile.NamedTemporaryFile(dir=shared, delete=False) as f:
-            temporary = Path(f.name)
-        try:
-            shutil.copyfile(cohort, temporary)
-            if _sha(temporary) != hashes['research/cohort.jsonl']:
-                raise ValueError('cohort changed during export')
-            temporary.chmod(0o444)
-            temporary.replace(shared_file)
-        finally:
-            temporary.unlink(missing_ok=True)
+    shared_file = None
+    if condition != 'target_only':
+        shared = out / 'shared'
+        if shared.is_symlink() or (out / 'cases').is_symlink():
+            raise ValueError('export directories must not be symlinks')
+        shared.mkdir(parents=True, exist_ok=True)
+        shared_file = shared / (hashes['research/cohort.jsonl'] + '.jsonl')
+        if shared_file.is_symlink():
+            raise ValueError('shared cohort must not be a symlink')
+        if shared_file.exists():
+            if shared_file.is_symlink() or _sha(shared_file) != hashes['research/cohort.jsonl']:
+                raise ValueError('shared cohort content drift')
+        else:
+            with tempfile.NamedTemporaryFile(dir=shared, delete=False) as f:
+                temporary = Path(f.name)
+            try:
+                shutil.copyfile(cohort, temporary)
+                if _sha(temporary) != hashes['research/cohort.jsonl']:
+                    raise ValueError('cohort changed during export')
+                temporary.chmod(0o444)
+                temporary.replace(shared_file)
+            finally:
+                temporary.unlink(missing_ok=True)
     inputs = case / 'inputs'
     inputs.mkdir(parents=True)
     try:
         _json(inputs / 'dataset.json', {'schema': 'ama-dataset', 'name': 'hcc-prognosis',
                                        'splits': {'case': [episode_id]}})
+        episode = episode.model_copy(deep=True)
+        if condition == 'target_only':
+            episode.turns[0].evidence = [e for e in episode.turns[0].evidence if e.id != 'research_cohort']
+        if condition == 'paper_code':
+            episode.turns[0].evidence.append(Evidence(id='paper_code_references',
+                text='The hash-verified historical paper, supplement, feature panel and author code are provided as reference-* files.'))
         _jsonl(inputs / 'episodes.jsonl', [episode.model_dump(mode='json', exclude_none=True)])
-        shutil.copyfile(source / 'instructions.txt', inputs / 'instructions.txt')
+        if condition == 'research':
+            shutil.copyfile(source / 'instructions.txt', inputs / 'instructions.txt')
+        else:
+            (inputs / 'instructions.txt').write_text(analysis_instructions(condition) + '\n' + AMA_PARENT)
+            (inputs / 'analysis-instructions.txt').write_text(analysis_instructions(condition))
         shutil.copyfile(target, inputs / 'target.json')
         if _sha(inputs / 'target.json') != hashes['research/targets/' + episode_id + '.json']:
             raise ValueError('target changed during export')
-        _json(inputs / 'input-files.json', {'episode_id': episode_id, 'turn_id': 't1',
-            'files': [{'path': 'target.json', 'sha256': _sha(inputs / 'target.json'),
-                       'evidence_id': 'mri_numerical_features'},
-                      {'path': '../../../shared/' + shared_file.name, 'sha256': _sha(shared_file),
-                       'evidence_id': 'research_cohort'}]})
+        cfg_inputs = [{'name': 'target.json', 'path': 'inputs/target.json', 'sha256': _sha(inputs / 'target.json')}]
+        file_list = [{'path': 'target.json', 'sha256': _sha(inputs / 'target.json'), 'evidence_id': 'mri_numerical_features'}]
+        if shared_file is not None:
+            cfg_inputs.append({'name': 'cohort.jsonl', 'path': str(shared_file.resolve()), 'sha256': _sha(shared_file)})
+            file_list.append({'path': '../../../shared/' + shared_file.name, 'sha256': _sha(shared_file), 'evidence_id': 'research_cohort'})
+        if condition != 'research':
+            cfg_inputs.append({'name': 'analysis-instructions.txt', 'path': 'inputs/analysis-instructions.txt',
+                               'sha256': _sha(inputs / 'analysis-instructions.txt')})
+        for name, path in reference_files.items():
+            dest = inputs / ('reference-' + name)
+            shutil.copyfile(path, dest)
+            if _sha(dest) != reference_hashes[name]:
+                raise ValueError('reference changed during export')
+            cfg_inputs.append({'name': dest.name, 'path': 'inputs/' + dest.name, 'sha256': _sha(dest)})
+            file_list.append({'path': dest.name, 'sha256': _sha(dest), 'evidence_id': 'paper_code_references'})
+        _json(inputs / 'input-files.json', {'episode_id': episode_id, 'turn_id': 't1', 'files': file_list})
         cfg = {'version': 1, 'inherit_parent_model': True, 'image': image,
-            'data_class': lock['data_class'], 'inputs': [
-                {'name': 'target.json', 'path': 'inputs/target.json', 'sha256': _sha(inputs / 'target.json')},
-                {'name': 'cohort.jsonl', 'path': str(shared_file.resolve()), 'sha256': _sha(shared_file)}]}
+               'data_class': lock['data_class'], 'inputs': cfg_inputs}
         if isolation_receipt is not None:
             cfg['isolation_receipt'] = str(Path(isolation_receipt).resolve())
         ResearchConfig.model_validate(cfg)
         _json(case / 'research.json', cfg)
         _json(case / 'case.json', {'protocol': PROTOCOL, 'episode_id': episode_id, 'turn_id': 't1',
             'source_data_lock_sha256': _sha(source / 'data-lock.json'),
-            'data_class': lock['data_class'], 'research_count': lock['research_count']})
+            'data_class': lock['data_class'], 'condition': condition,
+            'research_count': 0 if condition == 'target_only' else lock['research_count'],
+            'research_ids': [] if condition == 'target_only' else lock['research_ids'],
+            'validation_ids': lock['validation_ids'], 'reference_hashes': reference_hashes or {}})
     except Exception:
         _remove_output_tree(case)
         raise
     return {'case_directory': str(case), 'inputs_directory': str(inputs),
-            'research_config': str(case / 'research.json'), 'shared_cohort': str(shared_file)}
+            'research_config': str(case / 'research.json'), 'shared_cohort': str(shared_file) if shared_file else None}
 
 
 def validate_decision(case_directory, decision_file):
@@ -195,6 +235,9 @@ def main(argv=None):
     prepare.add_argument('--out', type=Path, required=True, help='shared export root for all prepared cases')
     prepare.add_argument('--image', default='ama-scientific-research:swerex-1.4.0')
     prepare.add_argument('--isolation-receipt', type=Path)
+    prepare.add_argument('--condition', choices=['research', 'target_only', 'paper_code'], default='research')
+    prepare.add_argument('--references', type=Path)
+    prepare.add_argument('--reference-lock', type=Path, help='JSON object with reference_hashes')
     validate = commands.add_parser('validate-decision', help='validate a standalone Codex Decision, without scoring')
     validate.add_argument('--case-dir', type=Path, required=True)
     validate.add_argument('--decision', type=Path, required=True)
@@ -214,7 +257,9 @@ def main(argv=None):
         result = {'split_lock': str(args.out), 'validation_count': len(result['validation_ids']),
                   'research_count': len(result['research_ids']), 'previous17_count': len(result['previous17_ids'])}
     elif args.command == 'prepare-case':
-        result = prepare_case(args.source, args.episode, args.out, image=args.image, isolation_receipt=args.isolation_receipt)
+        result = prepare_case(args.source, args.episode, args.out, image=args.image, isolation_receipt=args.isolation_receipt,
+            condition=args.condition, references=args.references,
+            reference_hashes=json.loads(args.reference_lock.read_text())['reference_hashes'] if args.reference_lock else None)
     else:
         result = validate_decision(args.case_dir, args.decision)
     print(json.dumps(result, ensure_ascii=False, indent=2))

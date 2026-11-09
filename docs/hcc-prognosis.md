@@ -159,28 +159,16 @@ Use [the system prompt](../prompts/codex-ama.md) and
 Codex's native tools and returns the stored AMA `Decision`, including `turn_id`.
 AMA's native output-v3 response remains unchanged and omits that field.
 
-```sh
-HCC_REPO="$PWD"
-codex exec --ignore-user-config --ephemeral --skip-git-repo-check \
-  --sandbox workspace-write --cd "$HCC_CASE/inputs" \
-  -m gpt-6.1-sol -c 'model_reasoning_effort="high"' -c 'web_search="disabled"' \
-  -c "model_instructions_file=\"$HCC_REPO/prompts/codex-ama.md\"" \
-  --output-schema "$HCC_REPO/prompts/codex-hcc-decision.schema.json" \
-  --output-last-message "$HCC_CASE/codex-decision.json" \
-  "Process episode $HCC_EPISODE at turn t1 using only the authorized AMA inputs."
-.venv/bin/python -m ama.hcc_dataset validate-decision \
-  --case-dir "$HCC_CASE" --decision "$HCC_CASE/codex-decision.json"
-```
+For private HCC comparisons, use the isolated experiment entry point documented
+in [the historical17 reproduction guide](hcc-experiment.md). It preserves native
+Codex instructions, appends the AMA contract, enables live public literature
+search, and provides the same scientific Docker runtime through a case-scoped
+MCP adapter. The managed CLI and its policies remain in effect. Do not run Codex
+with the source/evaluator directory as its workspace or replace its native
+instructions with the compatibility prompt.
 
-Use the installed managed `codex` wrapper and retain managed policy. The documented
-[`model_instructions_file`](https://learn.chatgpt.com/docs/config-file/config-reference)
-replaces Codex's built-in instructions for this invocation. The prompt is a behavior
-contract, not a filesystem isolation mechanism; private comparison runs need the
-approved data-access environment. Never use the source/evaluator directory as the
-Codex working directory. The first milestone exercises Codex on synthetic data only.
-A validated standalone Decision is not a fabricated AMA runtime transcript or a
-native `ama eval` run; a later comparison must bind its patient identity and retain
-Codex's own execution/accounting records.
+The earlier synthetic onboarding run used disabled web search; that archived
+configuration is not the current reproduction protocol.
 
 ## Verification and continued work
 
@@ -197,24 +185,11 @@ HCC analysis through current AMA delegation and real Docker. Recognized macOS
 AppleDouble metadata beside expected input files is ignored by NAS preflight;
 arbitrary hidden files and sidecars for evaluator files remain forbidden.
 
-For a local synthetic Codex case, use a fresh ignored directory:
-
-```sh
-.venv/bin/python - <<'PY'
-from pathlib import Path
-from tests.support.hcc import imported
-from ama.hcc_dataset import prepare_case
-source, fixture = imported(Path('runs/hcc-synthetic'))
-print(prepare_case(source, fixture['ids'][0], Path('runs/hcc-synthetic/visible')))
-PY
-```
-
-Set `HCC_CASE` to the printed case directory and `HCC_EPISODE` to its directory
-name, then use the standalone command above. Synthetic labels are artificial and
-have no performance interpretation. Rebase this branch onto main as work continues,
-preserve the private release locks, and rerun importer/regression/research contracts.
-Historical reproduction and scored 85-patient AMA/Codex comparisons are subsequent
-experiments, not results claimed by this onboarding milestone.
+For the current four-combination synthetic integration test and the private
+historical17 experiment, follow [the reproduction guide](hcc-experiment.md).
+Synthetic labels and toy predictions have no performance interpretation.
+Rebase this branch onto main as work continues, preserve private release locks,
+and rerun importer, regression and research contracts.
 
 ### Onboarding verification (2026-11-09)
 

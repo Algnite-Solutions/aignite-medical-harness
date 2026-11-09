@@ -1,0 +1,228 @@
+{
+  "schema": "ama-hcc-debian-sources-v1",
+  "base_image_id": "sha256:52eea5811de4388b3b416c2c97b10b1d9f231b7abd9ea9202c9f2a8f2e96610e",
+  "sources": [
+    {
+      "file": "r-cran-littler_0.3.17-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/l/littler/r-cran-littler_0.3.17-1_arm64.deb",
+      "bytes": 95556,
+      "sha256": "5d8f341792828e674e2d84ee7d28d16051f90ebe45e1b9d36ae652176a107148"
+    },
+    {
+      "file": "littler_0.3.17-1_all.deb",
+      "url": "https://deb.debian.org/debian/pool/main/l/littler/littler_0.3.17-1_all.deb",
+      "bytes": 14412,
+      "sha256": "87032e930ad22bec0bd431f19c0b51226d62a1c93edba0f426eea66cb37135db"
+    },
+    {
+      "file": "r-bioc-biocgenerics_0.44.0-2_all.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-bioc-biocgenerics/r-bioc-biocgenerics_0.44.0-2_all.deb",
+      "bytes": 599764,
+      "sha256": "9e2efea9c9df95fc4456f9e4cba34ea99e01a00c0e281e27fab28e8490f7caac"
+    },
+    {
+      "file": "r-bioc-limma_3.54.1+dfsg-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-bioc-limma/r-bioc-limma_3.54.1%2bdfsg-1_arm64.deb",
+      "bytes": 1768328,
+      "sha256": "a821dcab962deb92d8d0c304ede7ef0158f576195de62d7a9f660b3de72d0a38"
+    },
+    {
+      "file": "r-cran-bit_4.0.5-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-bit/r-cran-bit_4.0.5-1_arm64.deb",
+      "bytes": 1058412,
+      "sha256": "957ca1e276e48b23bfaaa31c147a475f90016a1a21ab51f267c871d4ae594800"
+    },
+    {
+      "file": "r-cran-bit64_4.0.5-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-bit64/r-cran-bit64_4.0.5-1_arm64.deb",
+      "bytes": 466852,
+      "sha256": "ffef178a3db703cf9e6458eda6eeac26c7aa5f7499ed1050b5a31f997ff58cba"
+    },
+    {
+      "file": "r-cran-cli_3.6.0-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-cli/r-cran-cli_3.6.0-1_arm64.deb",
+      "bytes": 1281680,
+      "sha256": "e2620058488924505d6dbefbbc42f1ac81428f64bb8319b5b05ac791c7a161d1"
+    },
+    {
+      "file": "r-cran-clipr_0.8.0-1_all.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-clipr/r-cran-clipr_0.8.0-1_all.deb",
+      "bytes": 52968,
+      "sha256": "5f2a3a91248aedfa352d3ad42dc7a91aa4b9126a00906c412fb48ac456457f01"
+    },
+    {
+      "file": "r-cran-cpp11_0.4.3-1_all.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-cpp11/r-cran-cpp11_0.4.3-1_all.deb",
+      "bytes": 222748,
+      "sha256": "d5fa413acea26ad18919ebe8a651e9c5203f5c4053c1fa0a05946645eb59276d"
+    },
+    {
+      "file": "r-cran-crayon_1.5.2-1_all.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-crayon/r-cran-crayon_1.5.2-1_all.deb",
+      "bytes": 165492,
+      "sha256": "7e1c5219426ff4161800c7caa3131038a0bee2a4dd36ab9ae4268f0def253285"
+    },
+    {
+      "file": "r-cran-generics_0.1.3-1_all.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-generics/r-cran-generics_0.1.3-1_all.deb",
+      "bytes": 81388,
+      "sha256": "2aafe9864c4df3992f38db0febe62eae72dbfa8edeaed61f2c05e71a0697d2eb"
+    },
+    {
+      "file": "r-cran-glue_1.6.2-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-glue/r-cran-glue_1.6.2-1_arm64.deb",
+      "bytes": 151500,
+      "sha256": "cc0144f9071623d943804f4b70a89f4131fdbf00c567653bfde107b6706e2cf1"
+    },
+    {
+      "file": "r-cran-rlang_1.0.6-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-rlang/r-cran-rlang_1.0.6-1_arm64.deb",
+      "bytes": 1614080,
+      "sha256": "1e8754de4ce33f6547fb9641915b8eec68f14377600029b825e2b112a25c6ebe"
+    },
+    {
+      "file": "r-cran-lifecycle_1.0.3+dfsg-1_all.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-lifecycle/r-cran-lifecycle_1.0.3%2bdfsg-1_all.deb",
+      "bytes": 109320,
+      "sha256": "d09e0f788bcd5d4bcc7aa1d48f29f6b63fc9eaff73043241804e81d94fbdbfb5"
+    },
+    {
+      "file": "r-cran-magrittr_2.0.3-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-magrittr/r-cran-magrittr_2.0.3-1_arm64.deb",
+      "bytes": 200496,
+      "sha256": "bdb0f8813370d9ab6bd53cdf0ae06f59387f10fe88370616d4aa3128cbeb27d8"
+    },
+    {
+      "file": "r-cran-r6_2.5.1-1_all.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-r6/r-cran-r6_2.5.1-1_all.deb",
+      "bytes": 104656,
+      "sha256": "34dc920e2c2733456af3bfa0f377d446c628d2c3495352b8e3191e8c8c661384"
+    },
+    {
+      "file": "r-cran-fansi_1.0.4-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-fansi/r-cran-fansi_1.0.4-1_arm64.deb",
+      "bytes": 614764,
+      "sha256": "5e47603affb0966ef0c99bcfc220bf58cbba93a0f5d03537dfe5ae889c96745b"
+    },
+    {
+      "file": "r-cran-utf8_1.2.3-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-utf8/r-cran-utf8_1.2.3-1_arm64.deb",
+      "bytes": 132104,
+      "sha256": "a67ac871938d3b7c9c4c51860bab3b861859b99ab091d3399f129b0ac60c7602"
+    },
+    {
+      "file": "r-cran-vctrs_0.5.2-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-vctrs/r-cran-vctrs_0.5.2-1_arm64.deb",
+      "bytes": 1349620,
+      "sha256": "f2ba2675e5273189ab74bd2958598e516283a6666bd043bee0e48195816a2dd5"
+    },
+    {
+      "file": "r-cran-pillar_1.8.1+dfsg-1_all.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-pillar/r-cran-pillar_1.8.1%2bdfsg-1_all.deb",
+      "bytes": 462908,
+      "sha256": "dc63a28c7265fd5f2ac74b2e1d8475fb2739d6f3ea844a266446610f6f41f523"
+    },
+    {
+      "file": "r-cran-pkgconfig_2.0.3-2_all.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-pkgconfig/r-cran-pkgconfig_2.0.3-2_all.deb",
+      "bytes": 19624,
+      "sha256": "216c55f07f52af65355c41ee92dd4a889ac71fe47e6b38a992e17ff55d6b5870"
+    },
+    {
+      "file": "r-cran-tibble_3.1.8+dfsg-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-tibble/r-cran-tibble_3.1.8%2bdfsg-1_arm64.deb",
+      "bytes": 512716,
+      "sha256": "c60fc6ef35bd2f6668af16770e2d7d43c8642fe8515b02322e1583c0affce5b9"
+    },
+    {
+      "file": "r-cran-withr_2.5.0-1_all.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-withr/r-cran-withr_2.5.0-1_all.deb",
+      "bytes": 235572,
+      "sha256": "56ec897517d5797038cbb7ee8b03f73b26181b32c06d98de406d452db0098afd"
+    },
+    {
+      "file": "r-cran-tidyselect_1.2.0+dfsg-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-tidyselect/r-cran-tidyselect_1.2.0%2bdfsg-1_arm64.deb",
+      "bytes": 219212,
+      "sha256": "523ba97fea9aae256ee5c5b8a3584a661f14c4836d1a5c5d062464263b03875b"
+    },
+    {
+      "file": "r-cran-dplyr_1.0.10-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-dplyr/r-cran-dplyr_1.0.10-1_arm64.deb",
+      "bytes": 1227728,
+      "sha256": "de64f535f71d928ea4810c7428533d6a97f97e7967bbf376ff42240e30d1bbcf"
+    },
+    {
+      "file": "r-cran-ellipsis_0.3.2-2_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-ellipsis/r-cran-ellipsis_0.3.2-2_arm64.deb",
+      "bytes": 35120,
+      "sha256": "411ee89cda6901a076361b7f3a0c147b9b047fceb55ae9461053e7c26fc6adf2"
+    },
+    {
+      "file": "r-cran-hms_1.1.2-1_all.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-hms/r-cran-hms_1.1.2-1_all.deb",
+      "bytes": 103600,
+      "sha256": "793be3ca8f5a3a59c2cb3d8190cf4ecb723efbc370e6e1eb7d6a1c8ee1844a8d"
+    },
+    {
+      "file": "r-cran-jsonlite_1.8.4+dfsg-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-jsonlite/r-cran-jsonlite_1.8.4%2bdfsg-1_arm64.deb",
+      "bytes": 440036,
+      "sha256": "e8c94e1925608529f4af4423dc9a5c6fd4823c767b160a4f4f2062e4931d500d"
+    },
+    {
+      "file": "r-cran-pkgkitten_0.2.2-2_all.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-pkgkitten/r-cran-pkgkitten_0.2.2-2_all.deb",
+      "bytes": 26964,
+      "sha256": "2472136dbe23d7513058839cbbfbd32757c8ed913fe04fd42693d176e485d7d0"
+    },
+    {
+      "file": "r-cran-prettyunits_1.1.1-2_all.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-prettyunits/r-cran-prettyunits_1.1.1-2_all.deb",
+      "bytes": 39140,
+      "sha256": "199906c2e2e406d7beefe0e5227e5d2977ff9b4916e7c4685e3eee17a1260ac4"
+    },
+    {
+      "file": "r-cran-progress_1.2.2-2_all.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-progress/r-cran-progress_1.2.2-2_all.deb",
+      "bytes": 88888,
+      "sha256": "65a8c7c2e881a876146594bbad6bf78af923656883f10239502cf8794212b2af"
+    },
+    {
+      "file": "r-cran-rcpp_1.0.10-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/rcpp/r-cran-rcpp_1.0.10-1_arm64.deb",
+      "bytes": 2043084,
+      "sha256": "70027bfface2915526783e8a04900da2f3216099da4cac2a0fd4b19c6f5ffa0b"
+    },
+    {
+      "file": "r-cran-tzdb_0.3.0-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-tzdb/r-cran-tzdb_0.3.0-1_arm64.deb",
+      "bytes": 476140,
+      "sha256": "3f8e82b3d23d5752e37ac3c34b7003b7307dcf8226db247ce020814a64865d15"
+    },
+    {
+      "file": "r-cran-vroom_1.6.1-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-vroom/r-cran-vroom_1.6.1-1_arm64.deb",
+      "bytes": 804260,
+      "sha256": "e051a456856f2f58f943fb794a8ed53bc5ee41041da6ec36473179ae981a8edb"
+    },
+    {
+      "file": "r-cran-readr_2.1.4-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-readr/r-cran-readr_2.1.4-1_arm64.deb",
+      "bytes": 747608,
+      "sha256": "fd558a80a900165da34c621b0fd35e2b684c08ebe0b2a42c7cc4a83f26a5fb1e"
+    },
+    {
+      "file": "r-cran-stringi_1.7.12-1_arm64.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-stringi/r-cran-stringi_1.7.12-1_arm64.deb",
+      "bytes": 829980,
+      "sha256": "dc8bc84400de3950dab1669f30d84ed89260dfabbb8f959062f582f3aa1f0bd3"
+    },
+    {
+      "file": "r-cran-stringr_1.5.0-1_all.deb",
+      "url": "https://deb.debian.org/debian/pool/main/r/r-cran-stringr/r-cran-stringr_1.5.0-1_all.deb",
+      "bytes": 295420,
+      "sha256": "f180d2e5f79b4aab871425898399d3bebbd6993262e692e166638a720879990e"
+    }
+  ]
+}
