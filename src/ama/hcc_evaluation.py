@@ -146,7 +146,7 @@ def evaluate(root):
                   'Current paper_code fits369 with all85 excluded; historical models could fit453, including other validation patients.',
                   'Current24 commands/40 AMA research calls and persistent files vs historical4 commands/12 calls with fresh containers.',
                   'AMA sol/default replaces historical flex to reduce timeout risk; Codex preserves managed service configuration.',
-                  'Historical scores recomputed with current rules do not undo historical training leakage or cohort differences.',
+                  'Historical scores recomputed with current rules do not remove training-cohort overlap or cohort differences; overlap alone does not establish target-outcome leakage.',
                   'Missing predictions are not imputed. Full-cohort metrics are undefined if any prediction is missing; paired subsets are exploratory.']}
     report = root / 'evaluation'
     report.mkdir(exist_ok=True)

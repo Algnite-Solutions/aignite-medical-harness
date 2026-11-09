@@ -97,6 +97,14 @@ Uno 使用当前研究集 reverse KM 的 G(t) 和 1/G(t)²；同日复发先于�
 耗时、计算次数、搜索、实际已报告token及缺失情况一并报告。结果始终标为 `audit_pending`。
 17例只有少量复发事件，结果属于描述性复现，不代表临床有效性或平台间因果差异。
 
+评分后可执行 `python deploy/research-hcc/finalize.py --experiment "$HCC_EXPERIMENT"`，
+额外生成运行失败分类、共同完成患者表、`paired-summary.csv`、完整原生网页调用与文件哈希清单。
+它不修改预测或原始失败记录。需要自动接续时，在运行进程已启动后另开终端加入
+`--watch --evaluate`；它等待运行锁释放并确认预测冻结，再调用冻结版本的评分入口。
+若批次在冻结前退出，它会报错停止，仍需检查并仅继续未开始的组合。
+展示层搜索事件可能缩写查询；完整查询以保留的原生工具轨迹为准。
+旧实验逐例排除了当例目标，但研究池可能包含其他验证患者；这种队列重叠本身不能证明当例目标结局泄漏。
+
 Codex 配置依据：[公开网页搜索](https://learn.chatgpt.com/docs/web-search)、
 [文件与网络权限](https://learn.chatgpt.com/docs/permissions)、
 [附加指令和MCP配置](https://learn.chatgpt.com/docs/config-file/config-reference)。
