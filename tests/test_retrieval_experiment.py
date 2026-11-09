@@ -7,8 +7,8 @@ import pytest
 
 from ama.model import ModelError
 from ama.retrieval_experiment import prepare, request_budget, summarize
-from fakes import FakeModel
-from test_data import write_dataset
+from tests.support.fakes import FakeModel
+from tests.support.data import write_dataset
 
 
 def test_request_budget_is_reserved_before_each_attempt_and_never_exceeded():

@@ -296,3 +296,7 @@ For complete MIMIC query preparation and isolation checks, see
 [medheb-query-preparation.md](medheb-query-preparation.md). For small, budgeted
 real-model comparisons and output/failure reporting, see
 [medheb-retrieval-experiments.md](medheb-retrieval-experiments.md).
+
+### Compatibility with current main
+
+The default run uses Decision v3 (answer, citations, reasoning_summary); the runtime binds turn_id. Serial retrieval and optional decision corrections retain their existing call budget. Explicit retrieval settings and decision corrections cannot be combined with concurrent execution, run wall-time budgets, episode recovery or resume. Decision corrections also cannot be combined with delegated research. These combinations fail before inference rather than silently dropping settings. Ordinary main execution remains available without these options.

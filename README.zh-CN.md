@@ -28,8 +28,13 @@ ama eval runs/<运行目录>
 ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36
 ```
 
-GitHub Actions 在发往 `main` 或 `image-search` 的 PR 和 `main` 更新时，使用 Python 3.11 运行确定性测试与 CLI 安装检查。
+医学影像问答可用 [SLAKE 四题小样本](datasets/slake_demo/DATASET_CARD.zh-CN.md)抽测 `ama chat`。
+
+GitHub Actions 在发往 `main` 的 PR 和 `main` 更新时，使用 Python 3.11 运行确定性测试与 CLI 安装检查。
 CI 无需模型 API 密钥。
+
+内网回归的数据准备、双镜像部署、远端工具、DGX Qwen CI 与共享环境提升见
+[回归评测指南](docs/regression/README.zh-CN.md)，其中包含当前实测结果及其适用边界。
 
 模型在 `ama.json` 注册；测试假模型只放在 tests，不是运行选项。
 注册成功不代表服务一定支持图像或工具，二者混用还需小样本检查。
@@ -44,7 +49,7 @@ Qwen 纯文本工具及追问通过，但本次图像输出未满足 Decision �
 
 两者自动检查可见数据，默认使用数据集的 `instructions.txt`。
 `--instruction-file 文件` 替换任务说明；`--tools examples/tools.py` 显式启用工具。
-默认没有工具，没有摘要或历史裁剪，没有自动重试或 JSON 纠错对话。
+默认没有工具和格式纠正对话。普通请求及 research 子 agent 的恢复策略见各自说明。
 `--max-calls 8` 是每条输入的模型调用上限；`--timeout 60` 是单次请求超时秒数。
 
 ## 相似胸片检索工具
@@ -81,6 +86,9 @@ Qwen 纯文本工具及追问通过，但本次图像输出未满足 Decision �
 
 ## 数据和记录
 
+[SLAKE 英文数据卡](datasets/slake/README.zh-CN.md) 说明固定来源、英文问题导入、OPEN/CLOSED
+简单评分和 100 题基线；使用 `bash scripts/run_slake.sh --help` 查看运行与复现入口。
+
 以ROCOv2为例。每张图像是一例、一轮；也只能多轮对话数据。
 
 ```bash
@@ -93,10 +101,15 @@ ama run datasets/rocov2 --model qwen36 --split test
 新增的文本数据集见 [Symptom2Disease demo 数据卡](datasets/symptom2disease_demo/DATASET_CARD.zh-CN.md)，
 其中包含导入、校验和运行方法。
 
+[MIMIC-CXR 三例真实任务示例](datasets/mimic_cxr_demo/README.zh-CN.md) 包含 7 张真实胸片和完整数据文件，
+无需下载 NAS 数据即可启动 chat/run/eval。
 新增的 [MIMIC-CXR 数据卡](datasets/mimic_cxr/DATASET_CARD.zh-CN.md) 说明授权数据的本地导入、
 AutoMedBench findings-only 任务适配、已配置的 API 模型和轻量报告评分。
 通过 `bash scripts/run_mimic_cxr.sh --help` 查看 import/run/eval 脚本用法。
-真实胸片、报告、导入生成的数据集文件和运行记录均保存在被忽略的 `local_data/`，不随代码分发。
+小型 demo 按来源访问条款用于私有仓库协作；全量数据和运行记录保存在受控 NAS 或被忽略的 `local_data/`。
+
+[PathVQA 数据卡](datasets/pathvqa/README.zh-CN.md) 说明固定的 Parquet 来源、图像问答导入、
+二元/开放答案的简单评分，以及固定 100 例的 AMA 基线。真实图像、答案和逐题记录留在受控存储。
 
 运行目录保存实际提示、模型配置、数据哈希、预期轮次、逐条消息来源、原始回复、
 工具调用 ID/结果和终止原因。图像只记录路径，不把 base64 写进日志。
@@ -104,8 +117,7 @@ AutoMedBench findings-only 任务适配、已配置的 API 模型和轻量报告
 
 `chat` chat模式下没有关于decision格式的prompt指引，作为交互和数据集观察用。
 
-`run` 的 JSON 无效时保留原文，默认不追加纠错对话。设置 `--decision-retries 1`
-（最多 2）可启用有记录的格式纠正；这些请求仍受同一个 `--max-calls` 总预算约束。
+`run` 的 JSON 无效时保留原文，默认不追加纠错对话。设置 `--decision-retries 1`（最多 2）可在原调用预算内纠正格式。
 API 错误或调用上限终止当前样本，继续下一例；Ctrl-C 保存后停止整个批次。
 失败和缺失回答不会从评分分母中消失。部分失败时 CLI 返回非零状态，仍可独立 eval。
 

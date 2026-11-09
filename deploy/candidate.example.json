@@ -1,0 +1,20 @@
+{
+  "schema": "ama-tools-candidate-v1",
+  "candidate": "candidate-replace-me",
+  "code_sha": "0000000000000000000000000000000000000000",
+  "platform": "linux/arm64",
+  "data_directory": "/replace/with/registered-tools-version",
+  "registration_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "token_env": "AMA_CANDIDATE_TOKEN",
+  "bind_host": "127.0.0.1",
+  "host_port": 18080,
+  "ttl_seconds": 600.0,
+  "max_sessions": 32,
+  "memory_mb": 512,
+  "session_mb": 128,
+  "cpus": 1.0,
+  "ready_timeout_seconds": 90.0,
+  "stop_grace_seconds": 35,
+  "release_manifest": "/replace/with/NAS/releases/immutable-release/release.json",
+  "release_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}

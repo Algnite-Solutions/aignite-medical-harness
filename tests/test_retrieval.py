@@ -4,8 +4,8 @@ import pytest
 
 from ama.retrieval import load_retrieval_config
 from ama.runner import execute
-from fakes import FakeModel
-from test_cli import dataset
+from tests.support.fakes import FakeModel
+from tests.support.data import dataset
 
 
 @pytest.mark.parametrize("value", [
@@ -43,7 +43,7 @@ def test_partial_config_does_not_invent_unset_filters(tmp_path):
 
 
 def test_off_preserves_unrelated_tools(tmp_path):
-    from fakes import call, calls, decision
+    from tests.support.fakes import call, calls, decision
     model = FakeModel(calls(call()), decision(), decision("t2"))
     run = execute(dataset(tmp_path), model, tools_path="examples/tools.py", retrieval_mode="off",
                   runs_root=tmp_path / "runs")

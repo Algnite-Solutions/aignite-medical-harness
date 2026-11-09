@@ -1,0 +1,15 @@
+{
+  "schema": "ama-scientific-image-v1",
+  "base_main": "40dedea6012768927d11f23cc22767d6b226ab0f",
+  "base_image": "python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df",
+  "tested_image_id": "sha256:52eea5811de4388b3b416c2c97b10b1d9f231b7abd9ea9202c9f2a8f2e96610e",
+  "tested_platform": "linux/arm64",
+  "swe_rex": "1.4.0",
+  "aiohttp": "3.13.2",
+  "requirements_sha256": "c1da0b3ac9216c17077c1027b1c00dcfbe1d98ee6c995398a007902be11e71a7",
+  "dockerfile_sha256": "a682aa23b0c409129163b0bb506ab175b761a79abe5ca596be8bd82f022f7a67",
+  "installed_inventories": [
+    "/opt/ama/python-installed.txt",
+    "/opt/ama/debian-installed.txt"
+  ]
+}

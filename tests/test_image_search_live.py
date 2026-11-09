@@ -15,7 +15,7 @@ from ama.agent import Agent
 from ama.data import load_dataset
 from ama.runner import render
 from ama.tools import load_tools
-from fakes import FakeModel, call, calls
+from tests.support.fakes import FakeModel, call, calls
 
 
 @pytest.mark.skipif(os.environ.get("RUN_MEDHEB_LIVE_TESTS") != "1",

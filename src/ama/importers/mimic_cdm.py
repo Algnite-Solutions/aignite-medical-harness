@@ -295,7 +295,7 @@ def make_case_tools(data: dict, episode_id: str) -> list[Tool]:
     ]
 
 
-def score_mimic_cdm(dataset, decisions: dict[str, list[dict]]) -> dict:
+def score_mimic_cdm(dataset, decisions: dict[str, list[dict]], *, histories=None) -> dict:
     """Exact four-way diagnosis score; retain treatment answers without judging them."""
     from ..scorer import expected_rows
 
@@ -353,3 +353,14 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def configure_cli(parser):
+    parser.add_argument('--limit', type=int)
+    parser.add_argument('--id', action='append', dest='ids')
+
+
+def import_from_cli(args):
+    # Preserve the original two-view source conversion. The reviewed open-answer
+    # interactive cohort is a separate explicit preparation step.
+    return import_mimic_cdm(args.source, args.out, limit=args.limit, ids=args.ids)

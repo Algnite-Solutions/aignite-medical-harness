@@ -12,7 +12,7 @@ import pytest
 from ama import image_search_tools as search
 from ama.agent import Agent
 from ama.tools import load_tools
-from fakes import FakeModel, call, calls, decision
+from tests.support.fakes import FakeModel, call, calls, decision
 
 
 # Synthetic format fixtures, not actual prepared-manifest paths or clinical data.
@@ -247,17 +247,17 @@ def test_loaded_tool_agent_round_trip_and_citations(dummy):
 def test_agent_handles_unknown_arguments_and_server_failure(dummy):
     dummy["status"] = 503
     model = FakeModel(calls(call("image_search", json.dumps({"image_path": QUERY, "unknown": 1}))),
-                      calls(call("image_search", json.dumps({"image_path": QUERY}))), "unavailable")
+                      calls(call("image_search", json.dumps({"image_path": QUERY}), id="retry-search")), "unavailable")
     agent = Agent(model, tools=search.TOOLS)
     assert agent.chat("Search") == "unavailable"
     assert len(dummy["requests"]) == 1 and agent.evidence_ids == set()
-    assert '"http_status": 503' in agent.history[4]["content"]
+    assert json.loads(json.loads(agent.history[4]["content"])["text"])["http_status"] == 503
 
 
 @pytest.fixture
 def bound_dataset(tmp_path, monkeypatch):
     from PIL import Image
-    from test_data import write_dataset
+    from tests.support.data import write_dataset
 
     root = tmp_path / "data"
     (root / "artifacts").mkdir(parents=True)
@@ -276,7 +276,7 @@ def bound_dataset(tmp_path, monkeypatch):
 
 def test_runner_saves_retrieved_report_and_accepts_source_citation(dummy, bound_dataset, tmp_path):
     from ama.runner import execute
-    from test_cli import messages, rows
+    from tests.support.data import messages, rows
 
     root, _, _ = bound_dataset
     model = FakeModel(calls(call("image_search", json.dumps({"image_id": "frontal"}), id="retrieve")),
@@ -471,7 +471,7 @@ def test_bound_tool_exposes_filters_without_exposing_remote_query_paths(dummy, b
 def test_fixed_retrieval_config_cli_round_trip(dummy, bound_dataset, tmp_path, monkeypatch, override):
     from ama.cli import main
     from ama.model import Model
-    from test_cli import messages, rows
+    from tests.support.data import messages, rows
 
     root, _, _ = bound_dataset
     fixed = {"dataset": "MIMIC-CXR-JPG", "modality": "xray", "top_k": 3}
@@ -527,7 +527,7 @@ def test_fixed_partial_scope_preserves_other_arguments_and_original_tool(dummy, 
 
 def test_fixed_config_still_allows_model_to_answer_without_retrieval(dummy, bound_dataset, tmp_path):
     from ama.runner import execute
-    from test_cli import rows
+    from tests.support.data import rows
 
     root, _, _ = bound_dataset
     config = tmp_path / "retrieval.json"
@@ -542,7 +542,7 @@ def test_fixed_config_still_allows_model_to_answer_without_retrieval(dummy, boun
 @pytest.mark.parametrize("mode", ["off", "tool", "prefetch"])
 def test_retrieval_modes_control_requests_context_and_citations(dummy, bound_dataset, tmp_path, mode):
     from ama.runner import execute
-    from test_cli import messages, rows
+    from tests.support.data import messages, rows
 
     root, _, _ = bound_dataset
     dummy["payload"] = scoped_response()
@@ -582,7 +582,7 @@ def test_off_needs_no_lookup_or_api_credentials(dummy, bound_dataset, tmp_path, 
 
 def test_prefetch_failure_is_visible_without_releasing_citations(dummy, bound_dataset, tmp_path):
     from ama.runner import execute
-    from test_cli import rows
+    from tests.support.data import rows
 
     root, _, _ = bound_dataset
     dummy["status"] = 503
@@ -591,7 +591,8 @@ def test_prefetch_failure_is_visible_without_releasing_citations(dummy, bound_da
                   runs_root=tmp_path / "runs")
     assert "retrieval_failed" in json.dumps(model.requests[0][0])
     assert rows(run)[0]["retrieval"]["successful_queries"] == 0
-    assert not any(e["kind"] == "evidence_release" for e in rows(run, "diagnostics.jsonl"))
+    assert not any(e["kind"] == "evidence_release" and e.get("origin") == "prefetch"
+                   for e in rows(run, "diagnostics.jsonl"))
 
 
 def test_prefetch_chat_does_not_repeat_on_human_followup(dummy, bound_dataset, tmp_path):

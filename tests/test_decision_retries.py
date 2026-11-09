@@ -4,9 +4,9 @@ from pathlib import Path
 import pytest
 
 from ama.runner import execute
-from fakes import FakeModel, call, calls
-from test_cli import messages, rows
-from test_data import example, write_dataset
+from tests.support.fakes import FakeModel, call, calls
+from tests.support.data import messages, rows
+from tests.support.data import example, write_dataset
 
 
 def single_turn(tmp_path):
@@ -20,7 +20,7 @@ def single_turn(tmp_path):
 
 
 def strict(answer='Synthetic', citations=None):
-    return json.dumps({'turn_id': 't1', 'answer': {'findings': answer},
+    return json.dumps({'answer': {'findings': answer},
                        'citations': citations or [], 'reasoning_summary': 'Based on supplied synthetic evidence.'})
 
 
@@ -91,3 +91,27 @@ def test_tool_round_trip_can_then_correct_format_when_budget_allows(tmp_path):
     assert [r['model_calls'] for r in row['decision_attempts']] == [2, 1]
     assert [r['strict_compliance'] for r in row['decision_attempts']] == [False, True]
     assert any(m.get('content') == bad for m in messages(run))
+
+
+@pytest.mark.parametrize("options", [
+    {"concurrency": 2}, {"max_run_seconds": 1},
+    {"recovery": {}}, {"resume_runs": ["prior-run"]},
+    {"research_config": "unused.json"},
+])
+def test_correction_rejects_unsupported_budget_combinations(tmp_path, options):
+    model = FakeModel()
+    with pytest.raises(ValueError):
+        execute(tmp_path, model, decision_retries=1, **options)
+    assert not model.requests
+
+
+def test_legacy_correction_preserves_v2_contract(tmp_path):
+    reply = json.loads(strict())
+    reply["turn_id"] = "t1"
+    model = FakeModel('{"citations":[]}', json.dumps(reply))
+    run = execute(single_turn(tmp_path), model, decision_retries=1, max_calls=2,
+                  output_contract_version=2, runs_root=tmp_path / "runs")
+    row, = rows(run)
+    assert row["termination"] == "completed"
+    assert row["output_validation"]["strict_compliance"] is True
+    assert '"turn_id": "t1"' in model.requests[1][0][-1]["content"]
