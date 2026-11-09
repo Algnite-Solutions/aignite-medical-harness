@@ -22,13 +22,14 @@ RUN_RESEARCH_DOCKER=1 \
   python -m pytest tests/research/test_docker.py tests/research/test_hcc_dataset.py \
     tests/research/test_hcc_experiment.py -m research_docker -q
 
+HCC_EXPERIMENT=/Volumes/nas-data/processed/hcc-prognosis/20261109-fixed85-v2/experiments/reproduction17-20261109-v2
 python -m ama.hcc_experiment prepare \
   --source /Volumes/nas-data/processed/hcc-prognosis/20261109-fixed85-v2/source \
   --history /Volumes/Shared/人工智能专项/hcc-author-ablation17-20261105-v2 \
-  --out runs/hcc-reproduction-20261109 \
+  --out "$HCC_EXPERIMENT" \
   --isolation-receipt "$PWD/runs/hcc-isolation.json"
-python -m ama.hcc_experiment run --experiment runs/hcc-reproduction-20261109
-python -m ama.hcc_experiment evaluate --experiment runs/hcc-reproduction-20261109
+python -m ama.hcc_experiment run --experiment "$HCC_EXPERIMENT"
+python -m ama.hcc_experiment evaluate --experiment "$HCC_EXPERIMENT"
 ```
 
 正式运行前需要合成数据的四组合测试：对合成 HCC importer 输出使用 `prepare --synthetic-smoke`，
@@ -40,6 +41,7 @@ python -m ama.hcc_experiment evaluate --experiment runs/hcc-reproduction-2026110
 已有 started 记录但无终止记录的组合标为 interrupted，不自动重试。失败、无预测和超时均保留。
 每个批次持有进程锁，避免同时执行两份。全部组合终止后自动冻结预测，随后才能评分。
 运行和评分自动使用准备时保存的源码副本；不受工作分支后续编辑影响。
+真实患者输入及逐例记录保留在现有 NAS 医疗数据目录内。macOS 在 NAS 上生成的、具有标准头部且紧邻原文件的 AppleDouble 附属文件不计作执行代码；伪造或无对应文件的附属文件仍参与完整性检查。
 
 ## 数据和计算边界
 
@@ -55,7 +57,9 @@ AMA 沿用 ResearchSession。Codex 的 `ama.hcc_sandbox` 只包装同一个 Dock
 
 两端科学计算均为4 GiB、2 CPU、24条命令、120秒/命令、900秒/例，预留30秒清理。
 AMA 研究模型40次调用、父级8次调用；Codex 保持原生调用方式，不虚构调用次数上限。
-其原生主机工具仅用于文件操作，科学计算必须通过 MCP；轨迹另记原生命令数。
+其原生主机工具仅用于文件操作，科学计算必须通过 MCP；保留完整原生轨迹和可观测命令记录。
+Codex 的原生会话记录从该次 thread ID 对应的 CLI 会话复制到病例目录；保存实际权限、模型与逐次用量。
+模型调用数按已完成 response ID 计数，未暴露的失败或重试请求不伪造统计。该 CLI 不报告实际服务等级，报告明确区分受管默认配置与未报告值。
 命令之间保留文件，不保留进程变量。每次成功计算记录小型 JSON 文件哈希，最终预测必须与
 最后一次成功计算及最终 Decision 一致。AMA 还必须把必需文件纳入其原生 sealed artifacts。
 

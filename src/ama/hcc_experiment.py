@@ -24,6 +24,7 @@ from .hcc_dataset import prepare_case, validate_decision
 from .hcc_score import valid_risk
 from .importers.hcc_source import _sha
 from .research.config import ResearchConfig
+from .research.files import is_appledouble, python_sources
 from .research.runtime import docker, preflight
 
 SCHEMA = 'ama-hcc-platform-reproduction-v1'
@@ -61,7 +62,7 @@ def order_cases(ids):
 
 
 def source_files(repo):
-    return [*sorted((repo / 'src/ama').rglob('*.py')),
+    return [*python_sources(repo / 'src/ama', recursive=True),
             *sorted((repo / 'prompts').glob('codex-*')),
             *sorted(p for p in (repo / 'deploy/research-hcc').iterdir() if p.is_file()),
             repo / 'ama.json', repo / 'pyproject.toml']
@@ -153,7 +154,7 @@ def prepare(source, history, out, *, image, isolation_receipt=None, cli=None,
     for path in (out / 'prepared').rglob('*'):
         if path.is_file():
             path.chmod(0o444)
-    files = {str(p.relative_to(out)): _sha(p) for p in out.rglob('*') if p.is_file()}
+    files = {str(p.relative_to(out)): _sha(p) for p in out.rglob('*') if p.is_file() and not is_appledouble(p)}
     manifest = {'schema': SCHEMA, 'created_at': time.time(), 'endpoint_status': 'audit_pending',
                 'data_class': lock['data_class'], 'synthetic_smoke': synthetic_smoke,
                 'source': str(source), 'source_files': {name: _sha(source / name) for name in

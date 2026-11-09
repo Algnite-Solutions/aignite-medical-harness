@@ -148,3 +148,22 @@ def bounded_text(raw: bytes, budget=RESPONSE_LIMIT - 2048) -> str:
         else:
             high = mid - 1
     return text[:low]
+
+
+def is_appledouble(path: Path) -> bool:
+    """Recognize only macOS metadata beside a real, nonsymlink file.
+
+    NAS copies can create ._foo.py; Python never imports these binary sidecars.
+    Arbitrary hidden files and spoofed metadata remain part of integrity checks.
+    """
+    original = path.with_name(path.name[2:]) if path.name.startswith('._') else None
+    if (original is None or not original.is_file() or original.is_symlink()
+            or not path.is_file() or path.is_symlink()):
+        return False
+    with path.open('rb') as stream:
+        return stream.read(8) == bytes.fromhex('0005160700020000')
+
+
+def python_sources(root: Path, *, recursive=False):
+    paths = root.rglob('*.py') if recursive else root.glob('*.py')
+    return sorted(path for path in paths if not is_appledouble(path))

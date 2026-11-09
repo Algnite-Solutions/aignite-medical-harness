@@ -474,3 +474,20 @@ def test_invalid_isolation_receipt_prevents_every_model_call(tmp_path,monkeypatc
     with pytest.raises(ValueError):
         execute(tmp_path/'dataset-never-loaded',parent,research_config=cfg,runs_root=tmp_path/'runs')
     assert not parent.requests and not (tmp_path/'runs').exists()
+
+
+def test_policy_identity_ignores_only_recognized_nas_metadata(tmp_path, monkeypatch):
+    import ama.research.runtime as module
+    package = tmp_path / 'ama/research'; package.mkdir(parents=True)
+    for name in ('agent.py', 'runner.py', 'model.py', 'responses_model.py'):
+        (package.parent / name).write_text('# unchanged controller\n')
+    (package / 'runtime.py').write_text('# unchanged runtime\n')
+    monkeypatch.setattr(module, '__file__', str(package / 'runtime.py'))
+    before = module.policy_identity()
+    (package / '._runtime.py').write_bytes(bytes.fromhex('0005160700020000') + b'\0' * 100)
+    assert module.policy_identity() == before
+    (package / '._runtime.py').write_text('not AppleDouble; must be hashed')
+    assert module.policy_identity() != before
+    (package / '._runtime.py').unlink()
+    (package / '._unknown.py').write_bytes(bytes.fromhex('0005160700020000'))
+    assert module.policy_identity() != before

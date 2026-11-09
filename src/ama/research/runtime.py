@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
-from .files import RESPONSE_LIMIT, SOURCE_LIMIT, digest, json_bytes, read_bytes, write_bytes, bounded_text
+from .files import RESPONSE_LIMIT, SOURCE_LIMIT, digest, python_sources, json_bytes, read_bytes, write_bytes, bounded_text
 
 
 class LoopBridge:
@@ -67,7 +67,7 @@ def engine_identity(timeout=20):
 
 def policy_identity():
     package = Path(__file__).parent
-    files = [*sorted(package.glob('*.py')),
+    files = [*python_sources(package),
              *(package.parent / n for n in ('agent.py', 'runner.py', 'model.py', 'responses_model.py'))]
     sources = {str(p.relative_to(package.parent)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
     return hashlib.sha256(json_bytes(sources)).hexdigest()

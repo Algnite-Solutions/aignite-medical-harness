@@ -227,7 +227,8 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
             research_options = research_options.model_copy(update={
                 'model': model.name, 'model_config_path': child_registry.resolve()})
         package = Path(__file__).parent
-        source_paths = [*sorted((package / 'research').glob('*.py')),
+        from .research.files import python_sources
+        source_paths = [*python_sources(package / 'research'),
                         *(package / name for name in ('runner.py', 'agent.py', 'model.py', 'responses_model.py', 'tools.py', 'recorder.py'))]
         recorder.manifest['research'] = {'config': research_options.model_dump(mode='json'),
             'source_sha256': {str(p.relative_to(package)): hashlib.sha256(p.read_bytes()).hexdigest()
