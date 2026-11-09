@@ -1,0 +1,144 @@
+name: Private regression
+
+# The existing CI supplies PR opened/synchronize/reopened and main-push events.
+# workflow_run executes this coordinator from the default branch, never PR scripts.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      suite:
+        type: choice
+        options: [sample, full]
+        default: sample
+      benchmark:
+        type: choice
+        options: [all, mimic-cdm, mimic-cxr]
+        default: all
+
+permissions:
+  contents: read
+  actions: read
+  checks: write
+
+concurrency:
+  group: ama-private-regression
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  regression:
+    if: >-
+      github.event.repository.private == true &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        (github.event.workflow_run.event == 'pull_request' ||
+         (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))))
+    runs-on: [self-hosted, macOS, ARM64, ama-mini]
+    # 180-minute sample suite plus local build, candidate readiness and cleanup.
+    # Full uses the separately measured operator budget, capped by this job ceiling.
+    timeout-minutes: ${{ inputs.suite == 'full' && 4320 || 240 }}
+    env:
+      AMA_CI_CONFIG: /usr/local/etc/ama/ci.json
+      AMA_CI_RUNTIME: /Users/leahai/ama-ci-runtime
+      TASK_SUITE: ${{ inputs.suite || 'sample' }}
+      TASK_BENCHMARK: ${{ inputs.benchmark || 'all' }}
+      TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Mark the tested head pending
+        id: head-check
+        continue-on-error: true  # A GitHub outage must not prevent local evaluation.
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const sha = process.env.TARGET_SHA;
+            if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Invalid tested SHA');
+            const result = await github.rest.checks.create({
+              ...context.repo, name: 'AMA private regression', head_sha: sha,
+              status: 'in_progress',
+              details_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              output: {title: 'Regression preparing on mini', summary: 'Configured DGX evaluation; performance will be reported after scoring.'}
+            });
+            core.setOutput('check-id', String(result.data.id));
+      - name: Checkout trusted coordinator
+        uses: actions/checkout@v6
+        with:
+          ref: refs/heads/main
+          path: trusted
+          persist-credentials: false
+      - name: Checkout target commit as build data only
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          path: target-${{ github.run_id }}-${{ github.run_attempt }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run isolated regression
+        env:
+          PYTHONPATH: ${{ github.workspace }}/trusted/src
+          AMA_PROGRESS_CHECK_ID: ${{ steps.head-check.outputs.check-id }}
+          AMA_PROGRESS_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          "$AMA_CI_RUNTIME/venv/bin/python" -m ama.regression.ci \
+            --operator "$AMA_CI_CONFIG" --event "$GITHUB_EVENT_PATH" \
+            --event-name "$GITHUB_EVENT_NAME" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --repo "$GITHUB_WORKSPACE/target-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --output "$AMA_CI_RUNTIME/runs/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --suite "$TASK_SUITE" --benchmark "$TASK_BENCHMARK" --dispatch-sha "$TARGET_SHA"
+      - name: Publish aggregate summary
+        if: always()
+        run: |
+          summary="$AMA_CI_RUNTIME/runs/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/public/summary.md"
+          if test -f "$summary"; then cat "$summary" >> "$GITHUB_STEP_SUMMARY"; else echo 'Regression not completed; no acceptance record.' >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Upload allowlisted aggregates only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ama-regression-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            /Users/leahai/ama-ci-runtime/runs/${{ github.run_id }}-${{ github.run_attempt }}/public/report.json
+            /Users/leahai/ama-ci-runtime/runs/${{ github.run_id }}-${{ github.run_attempt }}/public/junit.xml
+            /Users/leahai/ama-ci-runtime/runs/${{ github.run_id }}-${{ github.run_attempt }}/public/summary.md
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Upload main acceptance proposal
+        if: success() && github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ama-main-acceptance
+          overwrite: true
+          path: |
+            /Users/leahai/ama-ci-runtime/runs/${{ github.run_id }}-${{ github.run_attempt }}/acceptance/acceptance.json
+            /Users/leahai/ama-ci-runtime/runs/${{ github.run_id }}-${{ github.run_attempt }}/acceptance/report.json
+          # CI completion alone does not authorize CD; no proposal is emitted when ineligible.
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Associate final aggregate status with the tested head
+        if: always() && steps.head-check.outputs.check-id != ''
+        uses: actions/github-script@v8
+        env:
+          CHECK_ID: ${{ steps.head-check.outputs.check-id }}
+          FINAL_JOB_STATUS: ${{ job.status }}
+        with:
+          script: |
+            const fs = require('fs');
+            const root = `${process.env.AMA_CI_RUNTIME}/runs/${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}/public`;
+            let accepted = false;
+            let summary = 'Regression not completed; no acceptance record.';
+            if (fs.existsSync(`${root}/report.json`)) {
+              const report = JSON.parse(fs.readFileSync(`${root}/report.json`, 'utf8'));
+              accepted = report.status === 'passed' && report.acceptance === 'passed';
+              if (fs.existsSync(`${root}/summary.md`)) summary = fs.readFileSync(`${root}/summary.md`, 'utf8');
+            }
+            const cancelled = process.env.FINAL_JOB_STATUS === 'cancelled';
+            await github.rest.checks.update({
+              ...context.repo, check_run_id: Number(process.env.CHECK_ID), status: 'completed',
+              conclusion: cancelled ? 'cancelled' : accepted && process.env.FINAL_JOB_STATUS === 'success' ? 'success' : 'failure',
+              output: {title: cancelled ? 'Regression cancelled' : accepted ? 'Regression evaluation completed' : 'Regression incomplete or failed', summary}
+            });
+      - name: Remove independent checkouts
+        if: always()
+        run: |
+          rm -rf -- "$GITHUB_WORKSPACE/target-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "$GITHUB_WORKSPACE/trusted"

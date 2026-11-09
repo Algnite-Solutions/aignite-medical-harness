@@ -28,8 +28,13 @@ ama eval runs/<运行目录>
 ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36
 ```
 
+医学影像问答可用 [SLAKE 四题小样本](datasets/slake_demo/DATASET_CARD.zh-CN.md)抽测 `ama chat`。
+
 GitHub Actions 在发往 `main` 的 PR 和 `main` 更新时，使用 Python 3.11 运行确定性测试与 CLI 安装检查。
 CI 无需模型 API 密钥。
+
+内网回归的数据准备、双镜像部署、远端工具、DGX Qwen CI 与共享环境提升见
+[回归评测指南](docs/regression/README.zh-CN.md)，其中包含当前实测结果及其适用边界。
 
 模型在 `ama.json` 注册；测试假模型只放在 tests，不是运行选项。
 注册成功不代表服务一定支持图像或工具，二者混用还需小样本检查。
@@ -67,6 +72,9 @@ Qwen 纯文本工具及追问通过，但本次图像输出未满足 Decision �
 
 ## 数据和记录
 
+[SLAKE 英文数据卡](datasets/slake/README.zh-CN.md) 说明固定来源、英文问题导入、OPEN/CLOSED
+简单评分和 100 题基线；使用 `bash scripts/run_slake.sh --help` 查看运行与复现入口。
+
 以ROCOv2为例。每张图像是一例、一轮；也只能多轮对话数据。
 
 ```bash
@@ -79,10 +87,12 @@ ama run datasets/rocov2 --model qwen36 --split test
 新增的文本数据集见 [Symptom2Disease demo 数据卡](datasets/symptom2disease_demo/DATASET_CARD.zh-CN.md)，
 其中包含导入、校验和运行方法。
 
+[MIMIC-CXR 三例真实任务示例](datasets/mimic_cxr_demo/README.zh-CN.md) 包含 7 张真实胸片和完整数据文件，
+无需下载 NAS 数据即可启动 chat/run/eval。
 新增的 [MIMIC-CXR 数据卡](datasets/mimic_cxr/DATASET_CARD.zh-CN.md) 说明授权数据的本地导入、
 AutoMedBench findings-only 任务适配、已配置的 API 模型和轻量报告评分。
 通过 `bash scripts/run_mimic_cxr.sh --help` 查看 import/run/eval 脚本用法。
-真实胸片、报告、导入生成的数据集文件和运行记录均保存在被忽略的 `local_data/`，不随代码分发。
+小型 demo 按来源访问条款用于私有仓库协作；全量数据和运行记录保存在受控 NAS 或被忽略的 `local_data/`。
 
 [PathVQA 数据卡](datasets/pathvqa/README.zh-CN.md) 说明固定的 Parquet 来源、图像问答导入、
 二元/开放答案的简单评分，以及固定 100 例的 AMA 基线。真实图像、答案和逐题记录留在受控存储。

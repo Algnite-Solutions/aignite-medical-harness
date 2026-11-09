@@ -1,0 +1,113 @@
+{
+  "schema": "slake-optimized-ama-baseline-v1",
+  "official_automedbench_score": false,
+  "strict_paper_reproduction_ratio": null,
+  "cohort_lock_sha256": "f4b8b260faa798326c2b988f94532d2b192be965100b8ad2969847a63b02a0e2",
+  "source_experiment_cohort_sha256": "c3897a68446789cfb358502db7510b1584fd32fef0bd5c3baff54a2ae5db48e7",
+  "prompt_sha256": "9ab901d362d4e03afb44834421f9096ec497a0cd6ae7ecc3fc08ccc8b15c5a4f",
+  "n": 100,
+  "open_count": 63,
+  "closed_count": 37,
+  "models": {
+    "qwen3.6-dgx": {
+      "config": {
+        "base_url": "http://10.214.105.106:8000/v1",
+        "model": "qwen3.6",
+        "api_key_env": "DGX_API_KEY",
+        "temperature": 0,
+        "max_tokens": 8192,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      },
+      "answer_types": {
+        "str": 100
+      },
+      "aggregate": {
+        "n_expected": 100,
+        "completion_rate": 1.0,
+        "valid_answer_rate": 1.0,
+        "exact_match": 0.69,
+        "open_count": 63,
+        "open_exact_match": 0.5714285714285714,
+        "closed_count": 37,
+        "closed_exact_match": 0.8918918918918919,
+        "open_token_f1": 0.6340891912320484,
+        "output_quality": {
+          "contract_version": 2,
+          "recoverable_answer": {
+            "num": 100,
+            "den": 100,
+            "value": 1.0
+          },
+          "strict_output_compliance": {
+            "num": 100,
+            "den": 100,
+            "value": 1.0
+          },
+          "valid_citations": {
+            "num": 99,
+            "den": 100,
+            "value": 0.99
+          },
+          "summary_present": {
+            "num": 100,
+            "den": 100,
+            "value": 1.0
+          }
+        }
+      },
+      "provider_errors": 0
+    },
+    "deepseek-flash": {
+      "config": {
+        "base_url": "https://api.deepseek.com",
+        "model": "deepseek-flash",
+        "api_key_env": "SLAKE_DEEPSEEK_KEY",
+        "temperature": 0,
+        "max_tokens": 8192
+      },
+      "answer_types": {
+        "str": 100
+      },
+      "aggregate": {
+        "n_expected": 100,
+        "completion_rate": 1.0,
+        "valid_answer_rate": 1.0,
+        "exact_match": 0.56,
+        "open_count": 63,
+        "open_exact_match": 0.42857142857142855,
+        "closed_count": 37,
+        "closed_exact_match": 0.7837837837837838,
+        "open_token_f1": 0.5460433746148032
+      },
+      "provider_errors": 0
+    },
+    "glm-5.3-flash": {
+      "config": {
+        "base_url": "https://open.bigmodel.cn/api/paas/v4",
+        "model": "glm-5.3-flash",
+        "api_key_env": "SLAKE_GLM_KEY",
+        "temperature": 0,
+        "max_tokens": 8192
+      },
+      "answer_types": {
+        "str": 99,
+        "NoneType": 1
+      },
+      "aggregate": {
+        "n_expected": 100,
+        "completion_rate": 0.99,
+        "valid_answer_rate": 0.99,
+        "exact_match": 0.59,
+        "open_count": 63,
+        "open_exact_match": 0.36507936507936506,
+        "closed_count": 37,
+        "closed_exact_match": 0.972972972972973,
+        "open_token_f1": 0.5396636432350719
+      },
+      "provider_errors": 1,
+      "provider_error_status": "HTTP 500"
+    }
+  }
+}

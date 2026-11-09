@@ -10,7 +10,7 @@ from ama.cxr_evaluation import evaluate_runs
 from ama import cxr_evaluation
 from ama.cxr_report import score_mimic_cxr_report
 from ama.cxr_report_v2 import assertion_metrics, extract_assertions, score_mimic_cxr_report_v2
-from test_cxr_report import REPORT, NO_LABEL_REPORT, decisions, fixture
+from tests.benchmarks.test_cxr_report import REPORT, NO_LABEL_REPORT, decisions, fixture
 
 
 def test_empty_labels_do_not_earn_perfect_observation_credit(tmp_path):
@@ -155,3 +155,10 @@ def test_green_adapter_keeps_denominator_and_rejects_judge_failure(tmp_path, mon
     with pytest.raises(ValueError, match="malformed error counts"):
         cxr_evaluation.score_green(ds, rows, model_dir=model, output_dir=tmp_path)
     assert "Nonsense" in (tmp_path / "green-analysis.raw.json").read_text()
+
+
+def test_v2_registered_scorer_accepts_standard_history_argument(tmp_path):
+    from ama.scorer import REGISTRY
+    ds = fixture(tmp_path, references=(REPORT,))
+    rows = decisions(ds, [REPORT])
+    assert REGISTRY["mimic_cxr_assertion_v2"](ds, rows, histories={}) == score_mimic_cxr_report_v2(ds, rows)

@@ -19,9 +19,10 @@ from ama.data import load_dataset, validate_dataset
 from ama.importers.symptom2disease import INSTRUCTIONS, LABELS, SCORER, import_symptom2disease
 from ama.model import Model, ModelError
 from ama.recorder import write_json
-from ama.runner import DECISION_PROMPT, execute
+from ama.runner import LEGACY_DECISION_PROMPT as DECISION_PROMPT, execute
 from scripts.mimic_cdm_batch import merge_batch
 
+# Frozen batches and crash recovery retain V2; generic ama run defaults to V3.
 PROTOCOL = "symptom2disease_closed24_seed42_v1"
 SEED = 42
 COHORT_SIZE = 100
@@ -303,7 +304,7 @@ def run_model(root: Path, model_name: str, *, config: Path = Path("ama.json"),
                     raise ValueError(f"{model_name}/{episode_id}: prior permanent failure; "
                                      "use a new run directory after correction")
             run = execute(root / "dataset", model, episode_ids=[episode_id],
-                          runs_root=out / "shards", max_calls=1)
+                          runs_root=out / "shards", max_calls=1, output_contract_version=2)
             row = _one_decision(run)
             batch["runs"][episode_id] = str(run)
             attempt = {

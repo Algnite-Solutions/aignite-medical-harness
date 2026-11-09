@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import mimetypes
+import math
 import os
+import ssl
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -14,10 +17,45 @@ IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 class ModelError(RuntimeError):
     def __init__(self, message: str, *, http_status: int | None = None,
-                 rate_limit_headers: dict[str, str] | None = None):
+                 rate_limit_headers: dict[str, str] | None = None,
+                 retryable: bool = False, transport_error: str | None = None):
         super().__init__(message)
         self.http_status = http_status
         self.rate_limit_headers = rate_limit_headers or {}
+        self.retryable = retryable
+        self.transport_error = transport_error
+
+
+def http_model_error(message, exc):
+    """Classify a single failed request; transports never retry themselves."""
+    allowed = {"retry-after", "ratelimit-limit", "ratelimit-remaining", "ratelimit-reset",
+               "x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset",
+               "x-ratelimit-limit-requests", "x-ratelimit-remaining-requests",
+               "x-ratelimit-reset-requests", "x-ratelimit-limit-tokens",
+               "x-ratelimit-remaining-tokens", "x-ratelimit-reset-tokens"}
+    headers = {name.lower(): value[:256] for name, value in exc.headers.items()
+               if name.lower() in allowed and isinstance(value, str)} if exc.headers else {}
+    retryable = exc.code in {408, 409, 429} or 500 <= exc.code < 600
+    if exc.code == 429:
+        # Inspect only a bounded error object, never log its body (may contain secrets).
+        permanent = {'insufficient_quota', 'billing_hard_limit_reached',
+                     'organization_spend_limit_exceeded', 'project_spend_limit_exceeded',
+                     'organization_usage_limit_exceeded'}
+        try:
+            error = json.loads(exc.read(8192)).get('error', {})
+            if isinstance(error, dict) and any(error.get(k) in permanent for k in ('code', 'type')
+                                                if isinstance(error.get(k), str)):
+                retryable = False
+        except (ValueError, TypeError, AttributeError, OSError, http.client.HTTPException):
+            pass
+    return ModelError(message, http_status=exc.code, rate_limit_headers=headers, retryable=retryable)
+
+
+def connection_model_error(prefix, exc):
+    reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+    return ModelError(prefix + type(exc).__name__,
+                      retryable=not isinstance(reason, ssl.SSLCertVerificationError),
+                      transport_error=type(exc).__name__)
 
 
 def image(path: str | Path) -> dict:
@@ -71,9 +109,26 @@ def wire_messages(history: list[dict]) -> list[dict]:
 
 class Model:
     def __init__(self, name: str, config: dict, timeout: float = 60):
-        allowed = {"base_url", "model", "api_key_env", "temperature", "max_tokens", "chat_template_kwargs", "tool_call_parser"}
+        allowed = {"base_url", "model", "api_key_env", "temperature", "max_tokens", "chat_template_kwargs", "tool_call_parser",
+                   "top_p", "top_k", "min_p", "presence_penalty", "repetition_penalty"}
         if set(config) - allowed:
             raise ValueError(f"unsupported model options: {sorted(set(config) - allowed)}")
+        for key, lower, upper, lower_open in (
+                ("top_p", 0, 1, True), ("min_p", 0, 1, False),
+                ("presence_penalty", -2, 2, False),
+                ("repetition_penalty", 0, None, True)):
+            if key not in config:
+                continue
+            value = config[key]
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(value) or value < lower
+                    or (lower_open and value == lower)
+                    or (upper is not None and value > upper)):
+                raise ValueError(f"invalid model option: {key}")
+        if "top_k" in config:
+            value = config["top_k"]
+            if isinstance(value, bool) or not isinstance(value, int) or (value != -1 and value < 1):
+                raise ValueError("invalid model option: top_k")
         if config.get("tool_call_parser") not in (None, "antangel"):
             raise ValueError("unsupported tool_call_parser")
         for key in ("base_url", "model", "api_key_env"):
@@ -83,6 +138,7 @@ class Model:
             raise ValueError("timeout must be positive")
         self.name, self.config, self.timeout = name, dict(config), timeout
         self.last_usage = None
+        self.last_response_metadata = None
         self._key = os.environ.get(config["api_key_env"])
         if not self._key:
             raise ValueError(f"missing API key environment variable: {config['api_key_env']}")
@@ -92,13 +148,24 @@ class Model:
         models = json.loads(Path(config_path).read_text(encoding="utf-8"))["models"]
         if name not in models:
             raise ValueError(f"unknown model alias: {name}")
+        if models[name].get('api') == 'responses':
+            from .responses_model import ResponsesModel
+            return ResponsesModel(name, models[name], timeout)
         return cls(name, models[name], timeout)
+
+    def _before_request(self):
+        """Scheduling hook after payload preparation, immediately before sending."""
+
+    def _on_http_error(self, status):
+        """Allow bounded schedulers to stop peers before episode cleanup."""
 
     def complete(self, history: list[dict], tools: list[dict] | None = None) -> dict:
         self.last_usage = None
+        self.last_response_metadata = None
         payload = {"model": self.config["model"], "messages": wire_messages(history),
                    "temperature": self.config.get("temperature", 0)}
-        for key in ("max_tokens", "chat_template_kwargs"):
+        for key in ("max_tokens", "chat_template_kwargs", "top_p", "top_k", "min_p",
+                    "presence_penalty", "repetition_penalty"):
             if key in self.config:
                 payload[key] = self.config[key]
         if tools:
@@ -110,32 +177,41 @@ class Model:
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {self._key}"},
             method="POST")
+        self._before_request()
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 data = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
+            self._on_http_error(exc.code)
             hint = ""
             if exc.code in {400, 415, 422} and any(m["role"] == "tool" for m in history) and any(
                     isinstance(m.get("content"), list) and any(
                         isinstance(part, dict) and part.get("type") == "image"
                         for part in m["content"]) for m in history):
                 hint = "; request contains tools and images; check service support (history was not rewritten)"
-            allowed = {"retry-after", "ratelimit-limit", "ratelimit-remaining", "ratelimit-reset",
-                       "x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset",
-                       "x-ratelimit-limit-requests", "x-ratelimit-remaining-requests",
-                       "x-ratelimit-reset-requests", "x-ratelimit-limit-tokens",
-                       "x-ratelimit-remaining-tokens", "x-ratelimit-reset-tokens"}
-            rate_headers = {name.lower(): value[:256] for name, value in exc.headers.items()
-                            if name.lower() in allowed and isinstance(value, str)} if exc.headers else {}
-            raise ModelError(f"model endpoint returned HTTP {exc.code}{hint}",
-                             http_status=exc.code, rate_limit_headers=rate_headers) from None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise ModelError(f"model connection failed: {type(exc).__name__}") from None
+            raise http_model_error(f"model endpoint returned HTTP {exc.code}{hint}", exc) from None
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
+            self.last_response_metadata = {'transport_error': type(exc).__name__, 'usage_unknown': True}
+            raise connection_model_error('model connection failed: ', exc) from None
         except (ValueError, UnicodeError):
             raise ModelError("model endpoint returned invalid JSON") from None
         try:
             self.last_usage = data.get("usage")
-            message = data["choices"][0]["message"]
+            choice = data["choices"][0]
+            message = choice["message"]
+            reasoning = message.get('reasoning_content')
+            if not isinstance(reasoning, str) or not reasoning:
+                reasoning = message.get('reasoning')
+            self.last_response_metadata = {
+                'finish_reason': choice.get('finish_reason') if choice.get('finish_reason') in
+                    {'stop', 'length', 'tool_calls', 'content_filter', 'function_call'} else 'other',
+                'text_content_present': isinstance(message.get('content'), str) and bool(message['content']),
+                'reasoning_characters': len(reasoning) if isinstance(reasoning, str) else 0,
+                'tool_call_count': len(message.get('tool_calls') or []),
+            }
+            if (isinstance(data.get('model'), str) and 0 < len(data['model']) <= 256
+                    and all(c.isalnum() or c in '._:/-' for c in data['model'])):
+                self.last_response_metadata['model'] = data['model']
             if not isinstance(message, dict):
                 raise ValueError()
             if tools and self.config.get("tool_call_parser") == "antangel":

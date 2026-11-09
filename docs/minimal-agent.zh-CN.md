@@ -20,7 +20,9 @@ CLI 会先加载本地 .env；独立 Python 使用时先 export 环境变量。
 
 `complete(history, tools=None)` 只发一次请求，返回原始 assistant 消息。
 `image(path)` 在历史里保存路径；发送请求时才编码成图像内容。
-没有工具时不发 tools 字段。HTTP/网络错误直接抛出，不自动重试。
+没有工具时不发 tools 字段。普通 Agent 的 HTTP/网络错误直接抛出，不自动重试。
+启用 delegated research 时，研究子 Agent 可在原有预算内重试临时模型请求错误，
+默认最多重试 2 次；不会重放已执行的工具。详见 [科研环境说明](research/README.md)。
 
 ```bash
 python3 -m pytest tests/test_model_client.py -q

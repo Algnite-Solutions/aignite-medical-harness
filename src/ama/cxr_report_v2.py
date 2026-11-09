@@ -109,7 +109,7 @@ def report_rows(dataset, decisions):
             yield episode.id, row, reference, text
 
 
-def score_mimic_cxr_report_v2(dataset, decisions: dict) -> dict:
+def score_mimic_cxr_report_v2(dataset, decisions: dict, *, histories=None) -> dict:
     per_episode, cases = {}, []
     for episode_id, row, reference, text in report_rows(dataset, decisions):
         errors = report_errors(text)

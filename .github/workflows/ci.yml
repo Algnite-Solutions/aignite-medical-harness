@@ -28,9 +28,13 @@ jobs:
           python-version: '3.11'
           cache: pip
           cache-dependency-path: pyproject.toml
-      - name: Install
-        run: python -m pip install -e ".[dev]"
-      - name: Run deterministic tests
+      - name: Install test and research dependencies
+        run: python -m pip install -e ".[dev,research]"
+      - name: Run deterministic tests including mandatory dataset contract
         run: python -m pytest -q
       - name: Check installed CLI
-        run: ama --help
+        run: |
+          ama --help
+          ama regression list
+          ama import mimic-cdm --help
+          ama import medagentbench --help

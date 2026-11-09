@@ -1,4 +1,4 @@
-"""Frozen PathVQA cohort verification and resumable native AMA baselines."""
+"""Frozen V2 PathVQA baselines; generic AMA execution uses the current protocol."""
 from __future__ import annotations
 
 import argparse
@@ -11,86 +11,11 @@ from pathlib import Path
 
 from ama.data import load_dataset
 from ama.model import content
-from ama.runner import DECISION_PROMPT, render
+from ama.runner import LEGACY_DECISION_PROMPT as DECISION_PROMPT, render
 from ama.recorder import write_json
 
 
-def digest(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            h.update(block)
-    return h.hexdigest()
-
-
-def canonical(value) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
-                                   separators=(",", ":")).encode()).hexdigest()
-
-
-def lines(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-
-
-def identity(dataset: Path, ids: list[str], *, include_targets: bool = False) -> dict:
-    ds = load_dataset(dataset, with_targets=include_targets)
-    by_id = {ep.id: ep for ep in ds.episodes}
-    if len(ids) != len(set(ids)) or any(eid not in by_id for eid in ids):
-        raise ValueError("duplicate or missing frozen episode")
-    selected = [by_id[eid] for eid in ids]
-    images = {}
-    for ep in selected:
-        if len(ep.turns) != 1 or len(ep.turns[0].evidence) != 1:
-            raise ValueError(f"unexpected PathVQA observation shape: {ep.id}")
-        relative = ep.turns[0].evidence[0].file
-        path = (dataset / relative).resolve()
-        if dataset.resolve() not in path.parents or not path.is_file():
-            raise ValueError(f"unsafe or missing image: {ep.id}")
-        images[relative] = digest(path)
-    report = json.loads((dataset / "import_report.json").read_text(encoding="utf-8"))
-    instruction = (dataset / "instructions.txt").read_text(encoding="utf-8")
-    public = {"source_repository": report["repository"], "source_revision": report["revision"],
-            "dataset_json_sha256": digest(dataset / "dataset.json"),
-            "episodes_jsonl_sha256": digest(dataset / "episodes.jsonl"),
-            "eval_json_sha256": digest(dataset / "eval.json"),
-            "instruction_sha256": canonical(instruction),
-            "system_sha256": canonical(instruction + "\n\n" + DECISION_PROMPT),
-            "selected_episodes_sha256": canonical([ep.model_dump(mode="json") for ep in selected]),
-            "images": images}
-    if include_targets:
-        public["evaluation_identity"] = {"targets_jsonl_sha256": digest(dataset / "targets.jsonl"),
-            "selected_targets_sha256": canonical([ds.targets[eid].model_dump(mode="json") for eid in ids]),
-            "question_types": {kind: sum(1 for eid in ids
-                if ds.targets[eid].turns["t1"]["question_type"] == kind) for kind in ("binary", "open")}}
-    return public
-
-
-def prepare(dataset: Path, lock_path: Path) -> dict:
-    frozen = json.loads(lock_path.read_text(encoding="utf-8"))
-    ids = frozen["episode_ids"]
-    if frozen.get("question_types") != {"binary": 49, "open": 51}:
-        raise ValueError("unexpected frozen cohort")
-    ds = load_dataset(dataset, with_targets=True)
-    if ds.info.splits["automedbench_test_500"] != [eid for eid in ds.info.splits["test"]
-                                                    if eid in set(ds.info.splits["automedbench_test_500"])]:
-        raise ValueError("frozen 500-case order changed")
-    if len(ds.info.splits["automedbench_test_500"]) != 500 or not set(ids) <= set(ds.info.splits["automedbench_test_500"]):
-        raise ValueError("cohort differs from frozen 500-case pool")
-    public = identity(dataset, ids)
-    evaluation = identity(dataset, ids, include_targets=True)["evaluation_identity"]
-    expected = {"schema": "ama-pathvqa-cohort-v2", "episode_ids": ids,
-                "question_types": frozen["question_types"],
-                "public_identity": public, "evaluation_identity": evaluation}
-    if frozen.get("public_identity") != public or frozen.get("evaluation_identity") != evaluation:
-        raise ValueError("dataset differs from frozen cohort lock")
-    return expected
-
-
-def verify(dataset: Path, lock_path: Path) -> dict:
-    lock = json.loads(lock_path.read_text(encoding="utf-8"))
-    if lock["public_identity"] != identity(dataset, lock["episode_ids"]):
-        raise ValueError("PathVQA public inputs, images, instructions, or dataset changed")
-    return lock
+from ama.regression.snapshots import digest, canonical, lines, identity, prepare_pathvqa as prepare, verify
 
 
 def _attempts(case: Path) -> list[Path]:
@@ -188,7 +113,7 @@ def run(dataset: Path, lock_path: Path, root: Path, config_path: Path, alias: st
         for number in range(len(attempts) + 1, max_attempts + 1):
             attempt_root = case / f"attempt-{number:02d}"
             attempt_root.mkdir(parents=True)
-            execute(dataset, model, episode_ids=[eid], runs_root=attempt_root, max_calls=1)
+            execute(dataset, model, episode_ids=[eid], runs_root=attempt_root, max_calls=1, output_contract_version=2)
             row, _ = _read_attempt(attempt_root, eid, alias, model.config)
             print(f"{alias}: {index}/100 attempt {number}: {row['termination']}", flush=True)
             if row["termination"] == "interrupted":
@@ -215,7 +140,7 @@ def smoke(dataset: Path, lock_path: Path, root: Path, config_path: Path, alias: 
     if smoke_root.exists():
         raise FileExistsError(f"smoke is already recorded: {smoke_root}")
     run_dir = execute(dataset, model, episode_ids=[lock["episode_ids"][0]],
-                      runs_root=smoke_root, max_calls=1)
+                      runs_root=smoke_root, max_calls=1, output_contract_version=2)
     row = lines(run_dir / "decisions.jsonl")[0]
     if row["termination"] == "api_error":
         raise ValueError(f"smoke request rejected: {row['error']}")

@@ -6,12 +6,14 @@ import re
 
 from .data import Decision
 
+CURRENT_OUTPUT_CONTRACT_VERSION = 3
 FIELDS = {"turn_id", "answer", "citations", "reasoning_summary"}
+V3_FIELDS = FIELDS - {"turn_id"}
 
 
 def output_metrics(rows: list[dict], version: int | None) -> dict:
     names = ("recoverable_answer", "strict_output_compliance", "valid_citations", "summary_present")
-    if version != 2:
+    if version not in {2, 3}:
         return {"contract_version": version, **{name: None for name in names}}
     counts = dict.fromkeys(names, 0)
     for row in rows:
@@ -64,7 +66,11 @@ def _final_content(reply: str) -> tuple[str, int]:
     return "".join(parts), blocks
 
 
-def normalize_decision(reply: str, turn_id: str, visible: set[str]) -> tuple[dict, dict]:
+def normalize_decision(reply: str, turn_id: str, visible: set[str], *, version: int = 2) -> tuple[dict, dict]:
+    """V2 validates model IDs; V3 binds the saved ID from the current observation."""
+    if type(version) is not int or version not in {2, 3}:
+        raise ValueError("unsupported output contract version")
+    fields = FIELDS if version == 2 else V3_FIELDS
     content, ignored_blocks = _final_content(reply)
     decoder = json.JSONDecoder()
     objects = []
@@ -84,15 +90,24 @@ def normalize_decision(reply: str, turn_id: str, visible: set[str]) -> tuple[dic
     if not objects:
         raise ValueError("no JSON answer object in model reply")
 
-    envelopes = [obj for obj in objects if FIELDS & obj.keys()]
-    bare = [obj for obj in objects if not FIELDS & obj.keys()]
+    supplied_ids = []
+    if version == 3:
+        supplied_ids = [obj["turn_id"] for obj in objects if "turn_id" in obj]
+        # Ignore only the top-level legacy routing field, never task answer data.
+        objects = [{key: value for key, value in obj.items() if key != "turn_id"}
+                   for obj in objects if set(obj) != {"turn_id"}]
+        if not objects:
+            raise ValueError("no JSON answer object in model reply")
+    envelopes = [obj for obj in objects if fields & obj.keys()]
+    bare = [obj for obj in objects if not fields & obj.keys()]
     recovered = {}
     if envelopes:
-        if any("turn_id" in obj and obj["turn_id"] != turn_id for obj in envelopes):
+        if version == 2 and any("turn_id" in obj and obj["turn_id"] != turn_id for obj in envelopes):
             raise ValueError("decision turn_id does not match current observation")
         if any("answer" not in obj for obj in envelopes):
             raise ValueError("incomplete Decision envelope without answer")
-        complete = [obj for obj in envelopes if {"turn_id", "answer", "citations"} <= obj.keys()]
+        complete_fields = {"turn_id", "answer", "citations"} if version == 2 else {"answer", "citations"}
+        complete = [obj for obj in envelopes if complete_fields <= obj.keys()]
         candidate = (complete or envelopes)[0]
         for obj in envelopes:
             if obj["answer"] != candidate["answer"]:
@@ -113,12 +128,12 @@ def normalize_decision(reply: str, turn_id: str, visible: set[str]) -> tuple[dic
         format_name = "answer_only"
 
     errors = []
-    missing = sorted(FIELDS - candidate.keys())
-    if "turn_id" not in candidate:
+    missing = sorted(fields - candidate.keys())
+    if version == 2 and "turn_id" not in candidate:
         recovered["turn_id"] = "current_turn"
     if missing:
         errors.append("missing fields: " + ", ".join(missing))
-    extra = sorted(candidate.keys() - FIELDS)
+    extra = sorted((candidate.keys() - fields) | ({"turn_id"} if version == 3 and supplied_ids else set()))
     if extra:
         errors.append("extra fields: " + ", ".join(extra))
 
@@ -151,13 +166,15 @@ def normalize_decision(reply: str, turn_id: str, visible: set[str]) -> tuple[dic
         raw = json.loads(reply)
     except ValueError:
         raw = None
-    if raw == candidate:
+    comparable_raw = ({k: v for k, v in raw.items() if k != "turn_id"}
+                      if version == 3 and isinstance(raw, dict) else raw)
+    if comparable_raw == candidate:
         format_name = "strict" if not missing and not extra else "json_object"
     strict = (format_name == "strict" and summary_present and
               isinstance(submitted_citations, list) and citations == submitted_citations)
     decision = Decision(turn_id=turn_id, answer=candidate["answer"], citations=citations,
                         reasoning_summary=summary).model_dump(mode="json")
-    return decision, {
+    checks = {
         "format": format_name, "strict_compliance": strict,
         "ignored_reasoning_blocks": ignored_blocks,
         "citations": citation_status, "unknown_citation_ids": unknown,
@@ -165,3 +182,7 @@ def normalize_decision(reply: str, turn_id: str, visible: set[str]) -> tuple[dic
         "summary_present": summary_present, "missing_fields": missing,
         "recovered_fields": recovered, "errors": errors,
     }
+    if version == 3:
+        checks.update(turn_id_source="runtime_current_observation",
+                      supplied_legacy_turn_ids=supplied_ids)
+    return decision, checks

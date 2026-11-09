@@ -1,0 +1,17 @@
+[Unit]
+Description=AMA current-main accepted tools promotion
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=xsuper
+Group=xsuper
+EnvironmentFile=/etc/ama/cd.env
+WorkingDirectory=/var/lib/ama
+ExecStart=/opt/ama-operator/bin/ama deployment reconcile --config /etc/ama/cd.json --state-dir /var/lib/ama/shared --once
+TimeoutStartSec=1800
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+

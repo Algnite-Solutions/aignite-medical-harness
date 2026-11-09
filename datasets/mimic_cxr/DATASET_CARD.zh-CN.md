@@ -41,7 +41,7 @@ raw importer 仅提取明确的 FINDINGS 段落，缺失时中止导入；不会
 ## 复现固定 100 例实验
 
 使用 NAS 中受限的 `processed/mimic-cxr-jpg-2.1.0/findings100-v1/` 快照，
-或其未经修改的本地副本，不重新 raw 导入。访问权限需单独取得，仓库不分发真实病例。
+或其未经修改的本地副本，不重新 raw 导入。访问权限需单独取得；仓库内的三例 demo 是独立子集，不是该历史百例快照。
 快照含完整 `dataset/` 及同级 `transfer-manifest.json`，固定了病例顺序、
 164 张图像、任务提示和评测专用参考 findings。
 公开的 [快照校验摘要](findings100-v1.lock.json) 固定该 manifest 的 SHA256；
@@ -135,7 +135,8 @@ findings-only 导入默认注册 `mimic_cxr_automedbench_v1`，`ama eval` 同时
 - `provenance.jsonl`、`import_report.json`：本地来源与校验记录；复用时还保存源文件 hash 和可用的 `source_cohort.json`。
 - AMA 运行目录：manifest、消息、decisions、diagnostics；eval 后生成 metrics。
 
-真实图片、报告、病例标识、来源记录和运行产物留在忽略的 `local_data/`。遵守原始数据访问协议，不随代码分发。
+全量数据、逐例来源记录和运行产物留在受控 NAS 或忽略的 `local_data/`。
+独立的[三例真实 demo](../mimic_cxr_demo/README.zh-CN.md) 按来源条款用于私有仓库协作。
 已有本地历史实验保留，不与新任务结果混用。当前验证不能证明临床质量或与论文排行榜可比。
 
 ## 报告内容评分

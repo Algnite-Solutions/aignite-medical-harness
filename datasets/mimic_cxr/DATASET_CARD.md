@@ -43,7 +43,7 @@ the historical seed-42 experiment, whose structured reference findings are froze
 
 Use the restricted NAS snapshot `processed/mimic-cxr-jpg-2.1.0/findings100-v1/`
 (or an unchanged local copy), not a new raw import. Access must be granted separately;
-the repository does not distribute this credentialed data. The snapshot contains a
+the repository demo is a separate three-study subset, not the historical 100-study snapshot. The snapshot contains a
 self-contained `dataset/` and its sibling `transfer-manifest.json`. It fixes the exact
 episode order, 164 image files, task prompt and evaluator-only reference findings.
 The public [snapshot lock](findings100-v1.lock.json) pins the SHA256 of that manifest;
@@ -151,8 +151,9 @@ provenance.jsonl and import_report.json record hashes and source selection; coho
 also retains source file hashes and source_cohort.json when present. Native run records
 contain manifest, messages, decisions and diagnostics, with metrics after eval.
 
-Keep real cases, reports, identifiers, provenance and run outputs under ignored local_data/.
-Respect source data access terms; do not redistribute clinical cases with code. Retain old
+Keep full datasets, per-case provenance and run outputs in restricted NAS or ignored local_data/.
+The separate [three-study demo](../mimic_cxr_demo/README.md) is shared in this private
+repository under source access terms. Retain old
 local experiments separately. Migration checks do not establish clinical performance or
 comparability with the paper's leaderboard.
 
