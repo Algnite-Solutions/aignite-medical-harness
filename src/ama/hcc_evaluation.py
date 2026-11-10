@@ -111,7 +111,13 @@ def evaluate(root):
             'search_available': platform == 'codex', **usage_totals(statuses[label]),
             'excluded': {s['episode_id']: s.get('failure', s['status']) for s in statuses[label] if s['status'] != 'completed'}})
         summaries[label] = result
-    if (root / 'history').is_dir():
+    history_enabled = manifest.get('historical_comparison', (root / 'history').is_dir())
+    history_notes = [
+        'Current paper_code fits369 with all85 excluded; historical models could fit453, including other validation patients.',
+        'Current24 commands/40 AMA research calls and persistent files vs historical4 commands/12 calls with fresh containers.',
+        'Historical scores recomputed with current rules do not remove training-cohort overlap or cohort differences; overlap alone does not establish target-outcome leakage.',
+    ] if history_enabled else ['Historical comparison disabled; no historical predictions or scores loaded.']
+    if history_enabled:
         original = read_json(root / 'history/original-results-summary.json')['conditions']
         for condition in CONDITIONS:
             label = 'historical/' + condition
@@ -143,6 +149,7 @@ def evaluate(root):
               'experiment_sha256': _sha(root / 'experiment.json'), 'prediction_freeze_sha256': _sha(freeze_path),
               'n_planned': len(ids), 'episode_ids': ids, 'research_count': len(reference),
               'platforms': list(platforms), 'model_configuration': {k: manifest.get(k) for k in platforms},
+              'historical_comparison': history_enabled,
               'c_index_definition': 'Recurrence event; competing death censored at death. Harrell730 and Uno use events strictly before730. Risk ties <=1e-8 receive half credit.',
               'uno_reference': 'Frozen current research cohort; reverse KM G(t), 1/G(t)^2, tau=730',
               'uno_censoring_steps': uno_censoring_steps(reference),
@@ -151,9 +158,7 @@ def evaluate(root):
               'common_all_metrics': {k: score_subset(dataset, common_all, p, reference) for k, p in predictions.items()},
               'interpretation': ['Small selected cohort, descriptive audit, no clinical validation or causal engine attribution.',
                   model_note,
-                  'Current paper_code fits369 with all85 excluded; historical models could fit453, including other validation patients.',
-                  'Current24 commands/40 AMA research calls and persistent files vs historical4 commands/12 calls with fresh containers.',
-                  'Historical scores recomputed with current rules do not remove training-cohort overlap or cohort differences; overlap alone does not establish target-outcome leakage.',
+                  *history_notes,
                   'Missing predictions are not imputed. Full-cohort metrics are undefined if any prediction is missing; paired subsets are exploratory.']}
     report = root / 'evaluation'
     report.mkdir(exist_ok=True)
@@ -193,12 +198,15 @@ def evaluate(root):
     for row in rows:
         lines.append('| ' + row['group'] + f" | {row['completed']}/{row['n']} | " +
                      ' | '.join(fmt(row[k]) for k in ('harrell_full', 'harrell_730', 'uno_730', 'ipcw_brier_730', 'original_brier')) + ' |')
+    patient_note = '逐例风险和相对历史差值见 patients.csv。' if history_enabled else '逐例风险见 patients.csv；本批次未启用历史对照。'
+    comparison_note = ('当前paper_code使用369人，历史为每例其余453人；运行预算、可用Python库和文件持久化也有变化。'
+                       '历史预测的重新评分不会消除旧训练队列包含其他验证患者的差异。') if history_enabled else ''
     lines += ['', '复发为C-index事件，复发前死亡在死亡时点删失。Uno固定τ=730，删失分布只由当前研究集估计。辅助Brier沿用冻结的竞争风险规则；两种删失权重的定义不同。', '',
-              '缺失预测不填补；完整队列分数留空。共同完成患者的逐对比较、患者ID和排除原因见 results.json。逐例风险和相对历史差值见 patients.csv；方法、训练ID与文献用途见 methods.json。', '',
+              '缺失预测不填补；完整队列分数留空。共同完成患者的逐对比较、患者ID和排除原因见 results.json。' + patient_note + '方法、训练ID与文献用途见 methods.json。', '',
               '| 条件 | 秒数 | 计算命令 | 搜索事件 | 已报告token | token完整 |', '|---|---:|---:|---:|---:|---|']
     for row in rows:
         lines.append(f"| {row['group']} | {row['elapsed_seconds']:.1f} | {row['executions']} | {row['search_events']} | {row['reported_tokens']} | {row['token_usage_complete']} |")
-    lines += ['', model_note + '当前paper_code使用369人，历史为每例其余453人；运行预算、可用Python库和文件持久化也有变化。差异不能全部归因于agent实现。', '',
-              '当前所有85位验证患者均排除于拟合和删失权重估计之外。历史预测的重新评分不会消除旧训练队列包含其他验证患者的差异。研究端点仍为audit_pending，17例结果仅作描述性复现，不作临床有效性或显著性结论。', '']
+    lines += ['', model_note + comparison_note + '差异不能全部归因于agent实现。', '',
+              '当前所有85位验证患者均排除于拟合和删失权重估计之外。研究端点仍为audit_pending，17例结果仅作描述性复现，不作临床有效性或显著性结论。', '']
     (report / 'README.md').write_text('\n'.join(lines))
     return {'report': str(report / 'README.md'), 'groups': len(summaries), 'patients': len(ids)}

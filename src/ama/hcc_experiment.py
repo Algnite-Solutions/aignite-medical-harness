@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .data import Decision
-from .hcc_dataset import prepare_case, validate_decision
+from .hcc_dataset import checked_file, prepare_case, validate_decision
 from .hcc_score import valid_risk
 from .importers.hcc_source import _sha
 from .research.config import ResearchConfig
@@ -30,6 +30,7 @@ from .research.runtime import docker, preflight
 SCHEMA = 'ama-hcc-platform-reproduction-v1'
 CONDITIONS = ('target_only', 'paper_code')
 PLATFORMS = ('ama', 'codex')
+REFERENCE_BUNDLE = 'hcc-author-ablation17-20261105-v2'
 
 
 def write_json(path, value):
@@ -87,8 +88,10 @@ def historical_run(history, condition, entry):
 
 
 def prepare(source, history, out, *, image, isolation_receipt=None, cli=None,
-            model_config=None, synthetic_smoke=False, ama_model='sol', platforms=PLATFORMS):
-    source, history, out = Path(source).resolve(), Path(history).resolve(), Path(out).resolve()
+            model_config=None, synthetic_smoke=False, ama_model='sol', platforms=PLATFORMS,
+            reference_bundle=None):
+    source, out = Path(source).resolve(), Path(out).resolve()
+    history = Path(history).resolve() if history is not None else None
     repo = Path(__file__).resolve().parents[2]
     platforms = tuple(platforms)
     order_cases([], platforms)  # Validate before creating any export.
@@ -96,14 +99,27 @@ def prepare(source, history, out, *, image, isolation_receipt=None, cli=None,
         raise ValueError('experiment output already exists; use run to continue unstarted cases')
     lock = read_json(source / 'data-lock.json')
     split = read_json(source / 'split-lock.json')
-    historical_config = read_json(history / 'frozen-config.json')
+    # References are required for paper_code, independently of historical scoring.
+    bundle = Path(reference_bundle).resolve() if reference_bundle is not None else (
+        history if history is not None else source.parent / 'history' / REFERENCE_BUNDLE)
+    reference_lock = bundle / 'frozen-config.json'
+    if not reference_lock.is_file():
+        raise ValueError('locked paper_code references missing; use --reference-bundle with references/ and frozen-config.json: ' + str(bundle))
+    reference_hashes = read_json(reference_lock).get('reference_hashes')
+    if not isinstance(reference_hashes, dict) or not reference_hashes:
+        raise ValueError('reference bundle requires nonempty reference_hashes')
+    for name in reference_hashes:
+        if not name or Path(name).name != name or name.startswith('.'):
+            raise ValueError('invalid reference filename')
+        checked_file(bundle / 'references', name, reference_hashes)
+    historical_config = read_json(history / 'frozen-config.json') if history is not None else None
     ids = split['previous17_ids']
     if len(ids) != 17 or len(set(ids)) != 17 or not set(ids) <= set(lock['validation_ids']):
         raise ValueError('historical17 selection drift')
     if set(lock['research_ids']) & set(lock['validation_ids']):
         raise ValueError('research/validation leakage')
     if lock['data_class'] == 'private':
-        if (synthetic_smoke or set(ids) != set(historical_config['episode_ids'])
+        if (synthetic_smoke or (history is not None and set(ids) != set(historical_config['episode_ids']))
                 or lock['research_count'] != 369 or len(lock['validation_ids']) != 85):
             raise ValueError('private experiment requires original 17 within frozen 85, research 369')
     elif synthetic_smoke:
@@ -142,8 +158,8 @@ def prepare(source, history, out, *, image, isolation_receipt=None, cli=None,
         for eid in ids:
             prepare_case(source, eid, out / 'prepared' / condition, image=image_id,
                          isolation_receipt=isolation_receipt, condition=condition,
-                         references=history / 'references' if condition == 'paper_code' else None,
-                         reference_hashes=historical_config['reference_hashes'] if condition == 'paper_code' else None)
+                         references=bundle / 'references' if condition == 'paper_code' else None,
+                         reference_hashes=reference_hashes if condition == 'paper_code' else None)
     if synthetic_smoke:
         for condition in CONDITIONS:
             case = out / 'prepared' / condition / 'cases' / ids[0]
@@ -164,7 +180,7 @@ def prepare(source, history, out, *, image, isolation_receipt=None, cli=None,
                     item['sha256'] = _sha(case / 'inputs/analysis-instructions.txt')
             write_json(case / 'research.json', config)
     # Freeze history separately from all model-visible input projections.
-    if lock['data_class'] == 'private':
+    if history is not None and lock['data_class'] == 'private':
         archived_lock = read_json(history / 'predictions-frozen.json')['files']
         index = read_json(history / 'run-index.json')
         for condition in CONDITIONS:
@@ -190,7 +206,9 @@ def prepare(source, history, out, *, image, isolation_receipt=None, cli=None,
                     ('data-lock.json', 'split-lock.json', 'targets.jsonl', 'eval.json')},
                 'episode_ids': ids, 'research_count': lock['research_count'],
                 'validation_count': len(lock['validation_ids']),
-                'reference_hashes': historical_config['reference_hashes'],
+                'reference_hashes': reference_hashes,
+                'reference_bundle': {'path': str(bundle), 'lock_sha256': _sha(reference_lock)},
+                'historical_comparison': history is not None and lock['data_class'] == 'private',
                 'image': image, 'image_id': image_id, 'image_architecture': image_info['Architecture'],
                 'platforms': list(platforms),
                 'ama': {'model_alias': ama_model, 'model': selected_model, 'parent_calls': 8, 'child_calls': 40,
@@ -461,8 +479,10 @@ def main(argv=None):
     commands = parser.add_subparsers(dest='command', required=True)
     prep = commands.add_parser('prepare')
     prep.add_argument('--source', type=Path, required=True)
-    prep.add_argument('--history', type=Path, required=True,
-                      help='required historical17 archive: patient identity, locked references and baseline predictions; use its local NAS mount path')
+    prep.add_argument('--history', type=Path,
+                      help='optional historical17 archive for baseline comparison; omitted means no historical predictions or scores')
+    prep.add_argument('--reference-bundle', type=Path,
+                      help='locked paper/code bundle containing references/ and frozen-config.json; defaults to --history, otherwise SOURCE/../history/' + REFERENCE_BUNDLE)
     prep.add_argument('--out', type=Path, required=True)
     prep.add_argument('--image', default='ama-hcc-scientific:20261109')
     prep.add_argument('--isolation-receipt', type=Path)
@@ -492,7 +512,7 @@ def main(argv=None):
     if args.command == 'prepare':
         result = prepare(args.source, args.history, args.out, image=args.image, isolation_receipt=args.isolation_receipt,
                          cli=args.cli, model_config=args.model_config, synthetic_smoke=args.synthetic_smoke,
-                         ama_model=args.ama_model, platforms=args.platforms)
+                         ama_model=args.ama_model, platforms=args.platforms, reference_bundle=args.reference_bundle)
     elif args.command == 'run':
         if args.max_new is not None and args.max_new < 1:
             parser.error('--max-new must be positive')

@@ -31,7 +31,7 @@ Discovery/Sage 等其他提供方直连，示例见下文。计算容器不继�
 11 月 9 日 AMA/Codex 的完整 traces 位于 NAS 的
 `processed/hcc-prognosis/20261109-fixed85-v2/experiments/reproduction17-20261109-v2/attempts/`。
 
-CLI 的 `--source`、`--history` 仍接收挂载后的本地目录路径，不直接解析 NAS URI。
+CLI 的 `--source`、`--reference-bundle`、可选的 `--history` 接收挂载后的本地目录路径，不直接解析 NAS URI。
 有数据读取和新实验目录写入权限的操作者，只需把 `NAS_DATA_ROOT` 设置为自己机器的同一 export 挂载点：
 
 ```sh
@@ -50,7 +50,7 @@ HCC_EXPERIMENT="$HCC_RELEASE/experiments/$HCC_RUN_ID"
 历史包中的 `run-index.json` 使用包内相对路径。兼容旧索引时，代码只取 `runs/<条件>/<run-id>`，
 在传入的 `--history` 内解析，不访问旧索引记录的 `/Volumes/Shared/...` 前缀。
 
-准备前核对资源身份和历史包内容；这一步只校验文件字节，不解析患者结局：
+准备前核对资源身份和论文参考文件；默认不读取历史预测。需要历史对照时，给下面校验命令增加 `--with-history`，校验整个历史包。这一步只校验文件字节，不解析患者结局：
 
 ```sh
 python - "$HCC_SOURCE" "$HCC_HISTORY" <<'PY'
@@ -59,7 +59,7 @@ import json
 import sys
 from pathlib import Path
 
-source, history = map(Path, sys.argv[1:])
+source, history = map(Path, sys.argv[1:3])
 expected = {
     source / 'data-lock.json': '20b33389614d70a92914239ad941c5530a583508d1c9420bfb7a4165c4c38e34',
     source / 'split-lock.json': '7d02e1b380fe4ed76be807084d691b9a274ac6982d43dcfbfa51a01f9fe9ad2c',
@@ -70,30 +70,45 @@ def verify(path, digest):
         raise SystemExit('NAS resource identity mismatch: ' + str(path))
 for path, digest in expected.items():
     verify(path, digest)
-for name, digest in json.loads((history / 'resource-manifest.json').read_text())['files'].items():
+files = json.loads((history / 'resource-manifest.json').read_text())['files']
+verify(history / 'frozen-config.json', files['frozen-config.json'])
+references = json.loads((history / 'frozen-config.json').read_text())['reference_hashes']
+names = files if '--with-history' in sys.argv[3:] else ['references/' + name for name in references]
+for name in names:
+    digest = files[name]
     path = history / name
     if not path.resolve().is_relative_to(history.resolve()):
         raise SystemExit('Historical resource path escapes its archive')
     verify(path, digest)
-print('NAS source identity and historical resource verified')
+print('NAS source identity and selected reference/history resources verified')
 PY
 ```
 
 ### `--history` 是否可以省略
 
-**当前 `python -m ama.hcc_experiment prepare` 必须提供 `--history`。** 不传会在参数解析时失败，
-不会自动查找默认历史目录。`--platforms ama` 也不取消此要求；这个入口固定准备两个条件。
+**可以省略 `--history`。** 不提供时，17 人名单只从当前 `source/split-lock.json` 读取，
+不复制、加载或评分历史预测，也不生成实验目录下的 `history/`。研究集仍固定为369人，全部85位验证患者排除。
+这个入口仍准备 `target_only` 和 `paper_code` 两个条件。
 
-| 用途 | 历史包内文件 | 是否提供给 agent |
+`paper_code` 必须获得指定论文和作者代码，与历史对照是否启用无关。参考包按以下顺序选择：
+
+1. 显式 `--reference-bundle <目录>`；目录包含 `references/` 和带 `reference_hashes` 的 `frozen-config.json`。
+2. 若提供 `--history`，默认复用其中的参考包。
+3. 两者都不提供时，读取 `--source` 同级的 `history/hcc-author-ablation17-20261105-v2/`。
+   当前 NAS 发布目录已包含这个包；不同机器只需将 `--source` 指向自己挂载点下的同一文件标识。
+
+只需要参考包时，该目录不必包含任何历史预测、run index 或原始分数。所有参考文件仍逐个校验 SHA256；
+缺少或被修改时准备失败。不会退化为无论文的 `paper_code`。
+
+| 用途 | 数据来源 | 是否提供给 agent |
 |---|---|---|
-| 校验原 17 人一致 | `frozen-config.json` 的 `episode_ids`，与当前 `source/split-lock.json` 对照 | 不提供 |
-| 提供指定论文、补充材料、特征面板和作者代码 | `references/`，按 `frozen-config.json` 的 `reference_hashes` 校验 | 仅提供给 `paper_code` |
-| 归档旧预测及原始分数，按当前规则重算历史对照 | `run-index.json`、`predictions-frozen.json`、`runs/{target_only,paper_code}/<run-id>/cases/`、两组 `metrics.json`、`results-summary.json` | 不提供；由准备和独立评分流程使用 |
+| 选择原 17 人 | 当前 `source/split-lock.json` 的 `previous17_ids` | 不提供划分文件 |
+| 指定论文、补充材料、特征面板和作者代码 | 参考包的 `references/`，按 `frozen-config.json` 的 `reference_hashes` 校验 | 仅提供给 `paper_code` |
+| 可选历史对照 | 仅提供 `--history` 时，校验历史17人名单，归档 `run-index.json` 指向的旧预测、摘要及原始分数 | 不提供；由准备和独立评分流程使用 |
 
-17 人的选择和当前 369 人研究集来自 `--source` 的固定划分。历史预测不是模型输入，也不是当前研究集。
-`--history` 目前把参考包和历史对照归档绑定在一起，因此历史结果比较还不能单独关闭。
-如果只需单个 `target_only` 病例，底层 `ama.hcc_dataset prepare-case --condition target_only` 不要求 history；
-它不属于这里的 17 人 × 两组协调批次，也不自动生成历史对照表。
+需要历史对照时，在下面的 `prepare` 命令中增加 `--history "$HCC_HISTORY"`。
+评分会按当前规则重算两组旧预测，并保留旧实验原始分数。`--history` 不是模型配置，也不会给 agent 注入旧答案。
+非标准目录布局或合成数据可以使用 `--reference-bundle "$HCC_HISTORY"` 单独指定参考包，仍不启用历史对照。
 
 ### 构建镜像、验证隔离并准备批次
 
@@ -110,7 +125,6 @@ RUN_RESEARCH_DOCKER=1 \
 
 python -m ama.hcc_experiment prepare \
   --source "$HCC_SOURCE" \
-  --history "$HCC_HISTORY" \
   --out "$HCC_EXPERIMENT" \
   --isolation-receipt "$PWD/runs/hcc-isolation.json"
 python -m ama.hcc_experiment run --experiment "$HCC_EXPERIMENT"
@@ -174,11 +188,12 @@ Uno 使用当前研究集 reverse KM 的 G(t) 和 1/G(t)²；同日复发先于�
 辅助 Brier 复用数据集冻结的竞争风险评分：死亡为非复发结局、真正早期删失不给已知负标签，
 权重使用 G(t-)。Brier 与 C-index 的事件/删失定义不同，不得复用同一删失曲线。
 完整17例有缺失时不填补，整组主/辅助指标为空；报告所有组的共同完成集和逐对共同集、ID与排除理由。
-重算两组历史预测时使用同一当前评分规则和369人删失参考，原始历史 Brier 等评分另外保留。
+仅在准备时提供 `--history` 才重算两组历史预测；使用同一当前评分规则和369人删失参考，原始历史 Brier 等评分另外保留。
 旧论文组每例研究池453人、可能含其他验证患者，这种设计差异不会因重新评分而消失。
 
-输出 `evaluation/README.md`、六条件 `summary.csv`、逐例风险与历史差值 `patients.csv`、
+输出 `evaluation/README.md`、实际运行条件的 `summary.csv`、逐例风险 `patients.csv`、
 完整指标/有效事件/可比较患者对数/配对集 `results.json`、方法与拟合ID/文献 `methods.json`。
+启用历史对照时，另加两组历史结果和逐例历史差值；默认双平台为四组，启用历史对照后为六组。
 耗时、计算次数、搜索、实际已报告token及缺失情况一并报告。结果始终标为 `audit_pending`。
 17例只有少量复发事件，结果属于描述性复现，不代表临床有效性或平台间因果差异。
 
@@ -209,7 +224,6 @@ HCC_RUN_ID="$(id -un)-$(hostname -s)-sage-a1.5-$(date -u +%Y%m%dT%H%M%SZ)"
 HCC_EXPERIMENT="$HCC_RELEASE/experiments/$HCC_RUN_ID"
 python -m ama.hcc_experiment prepare \
   --source "$HCC_SOURCE" \
-  --history "$HCC_HISTORY" \
   --out "$HCC_EXPERIMENT" \
   --isolation-receipt "$PWD/runs/hcc-isolation.json" \
   --platforms ama --ama-model discovery-sage-a1.5

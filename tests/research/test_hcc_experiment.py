@@ -265,6 +265,49 @@ def test_ama_worker_uses_selected_model(tmp_path, monkeypatch):
     assert executed[0][1]['max_calls'] == 8
 
 
+@pytest.mark.parametrize('explicit_bundle', [False, True])
+def test_prepare_cli_without_history_uses_only_locked_references(exported, tmp_path, monkeypatch, capsys, explicit_bundle):
+    import shutil
+    import ama.hcc_experiment as module
+    source, fixture, eid, refs, hashes = exported
+    bundle = tmp_path / 'reference-only' if explicit_bundle else source.parent / 'history' / module.REFERENCE_BUNDLE
+    shutil.copytree(refs, bundle / 'references')
+    # No episode list, predictions, run index, metrics or historical results needed.
+    write_json(bundle / 'frozen-config.json', {'reference_hashes': hashes})
+    monkeypatch.setattr(module, 'docker', lambda *a: type('P', (), {
+        'stdout': json.dumps([{'Id': 'sha256:synthetic', 'Architecture': 'arm64'}])})())
+    root = tmp_path / 'experiment'
+    argv = ['prepare', '--source', str(source), '--out', str(root), '--platforms', 'ama']
+    if explicit_bundle:
+        argv += ['--reference-bundle', str(bundle)]
+    module.main(argv)
+    assert json.loads(capsys.readouterr().out)['attempts'] == 34
+    frozen = module.load_frozen(root)
+    assert frozen['episode_ids'] == json.loads((source / 'split-lock.json').read_text())['previous17_ids']
+    assert frozen['historical_comparison'] is False and not (root / 'history').exists()
+    assert frozen['reference_hashes'] == hashes
+    assert frozen['reference_bundle']['lock_sha256'] == _sha(bundle / 'frozen-config.json')
+    case = root / 'prepared/paper_code/cases' / frozen['episode_ids'][0]
+    assert (case / 'inputs/reference-paper.txt').read_bytes() == (refs / 'paper.txt').read_bytes()
+    assert not (root / 'attempts').exists()
+
+
+@pytest.mark.parametrize('failure', ['missing', 'empty', 'drift'])
+def test_prepare_without_history_still_requires_intact_references(exported, tmp_path, failure):
+    import shutil
+    source, fixture, eid, refs, hashes = exported
+    bundle = tmp_path / 'reference-only'
+    if failure != 'missing':
+        shutil.copytree(refs, bundle / 'references')
+        write_json(bundle / 'frozen-config.json', {'reference_hashes': {} if failure == 'empty' else hashes})
+        if failure == 'drift':
+            (bundle / 'references/paper.txt').write_text('changed')
+    root = tmp_path / 'experiment'
+    with pytest.raises(ValueError, match={'missing': '--reference-bundle', 'empty': 'reference_hashes', 'drift': 'drift'}[failure]):
+        prepare(source, None, root, image='synthetic', platforms=('ama',), reference_bundle=bundle)
+    assert not root.exists()
+
+
 def test_ama_only_run_does_not_require_codex(tmp_path, monkeypatch):
     import ama.hcc_experiment as module
     schedule = order_cases(['synthetic-a'], ('ama',))
@@ -320,7 +363,8 @@ P''')
 
 
 @pytest.mark.parametrize('platforms', [None, ('ama',)])
-def test_evaluation_freeze_missing_predictions_pairs_and_history(tmp_path, platforms):
+@pytest.mark.parametrize('with_history', [False, True])
+def test_evaluation_freeze_missing_predictions_pairs_and_history(tmp_path, platforms, with_history):
     from ama.hcc_evaluation import evaluate
     from ama.hcc_experiment import SCHEMA
     source, fixture = imported(tmp_path / 'data')
@@ -350,17 +394,19 @@ def test_evaluation_freeze_missing_predictions_pairs_and_history(tmp_path, platf
                 write_json(accepted / 'analysis_manifest.json', {'fit_patient_ids': []})
                 write_json(accepted / 'literature.json', [])
                 write_json(accepted / 'binding.json', {'files': {p.name: _sha(p) for p in accepted.iterdir()}})
-    historical = {}
-    for condition in ('target_only', 'paper_code'):
-        historical[condition] = {'full_population_brier': .123, 'total_seconds': 17, 'executions': 17,
-                                'cost': {'reported_tokens': 100, 'model_calls_with_missing_token_usage': 0}}
-        for eid in ids:
-            write_json(root / 'history' / condition / eid / 'decision.json', {'answer': {'risk_730d': .3}})
-    write_json(root / 'history/original-results-summary.json', {'conditions': historical})
+    if with_history:
+        historical = {}
+        for condition in ('target_only', 'paper_code'):
+            historical[condition] = {'full_population_brier': .123, 'total_seconds': 17, 'executions': 17,
+                                    'cost': {'reported_tokens': 100, 'model_calls_with_missing_token_usage': 0}}
+            for eid in ids:
+                write_json(root / 'history' / condition / eid / 'decision.json', {'answer': {'risk_730d': .3}})
+        write_json(root / 'history/original-results-summary.json', {'conditions': historical})
     write_json(root / 'predictions-frozen.json', {'experiment_sha256': _sha(root / 'experiment.json'),
         'files': {str(p.relative_to(root)): _sha(p) for p in (root / 'attempts').rglob('*.json')}})
     result = evaluate(root)
-    assert result['groups'] == (6 if platforms is None else 4)
+    groups = (4 if platforms is None else 2) + (2 if with_history else 0)
+    assert result['groups'] == groups
     scored = json.loads((root / 'evaluation/results.json').read_text())
     if platforms is None:
         incomplete = scored['summaries']['codex/target_only']
@@ -369,14 +415,21 @@ def test_evaluation_freeze_missing_predictions_pairs_and_history(tmp_path, platf
         assert len(scored['common_all_ids']) == 16
         assert incomplete['excluded'][ids[0]] == 'synthetic timeout'
     else:
-        assert len(scored['common_all_ids']) == 17 and len(scored['paired']) == 6
+        assert len(scored['common_all_ids']) == 17
         assert 'codex/target_only' not in scored['summaries']
         report = (root / 'evaluation/README.md').read_text()
         assert 'Sage-A1.5' in report and '共 34 次' in report
         assert 'AMA使用sol/' not in report
-    assert scored['summaries']['historical/paper_code']['original_reported_metrics']['full_population_brier'] == .123
+    assert scored['historical_comparison'] is with_history
+    if with_history:
+        assert scored['summaries']['historical/paper_code']['original_reported_metrics']['full_population_brier'] == .123
+    else:
+        assert not any(k.startswith('historical/') for k in scored['summaries'])
+        assert '-historical' not in (root / 'evaluation/patients.csv').read_text().splitlines()[0]
+        assert '未启用历史对照' in (root / 'evaluation/README.md').read_text()
+        assert not (root / 'history').exists()
     assert scored['summaries']['ama/paper_code']['ipcw_brier_730'] is not None
-    assert len(scored['paired']) == (15 if platforms is None else 6)
+    assert len(scored['paired']) == groups * (groups - 1) // 2
     tamper = next((root / 'attempts').glob('*/accepted/prediction.json'))
     tamper.write_text('{}')
     with pytest.raises(ValueError, match='changed after freezing'):
