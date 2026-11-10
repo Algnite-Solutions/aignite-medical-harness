@@ -7,6 +7,7 @@ from tests.research.test_research import Parent, SyntheticRuntime, child_model, 
 
 
 @pytest.mark.parametrize('alias,provider_model', [
+    ('discovery-sage-a1.5', 'Sage-A1.5'),
     ('discovery-deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash-1017'),
     ('deepseek-v4-flash', 'Deepseek-v4'),
     ('sol', 'gpt-6.1-sol'),

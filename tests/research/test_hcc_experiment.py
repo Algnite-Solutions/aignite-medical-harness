@@ -9,7 +9,7 @@ import pytest
 
 from ama.hcc_codex import configuration, toml_value
 from ama.hcc_dataset import prepare_case
-from ama.hcc_experiment import collect_artifacts, order_cases, write_json
+from ama.hcc_experiment import collect_artifacts, order_cases, prepare, write_json
 from ama.hcc_metrics import concordance, uno_censoring_steps
 from ama.hcc_sandbox import serve
 from ama.importers.hcc_source import _sha
@@ -173,6 +173,83 @@ def test_resume_never_retries_started_combinations(tmp_path, monkeypatch):
     assert calls == [schedule[1]['key'], schedule[2]['key']]
 
 
+def test_ama_only_order_rotates_conditions_without_codex():
+    schedule = order_cases(['synthetic-a', 'synthetic-b'], ('ama',))
+    assert [(r['episode_id'], r['platform'], r['condition']) for r in schedule] == [
+        ('synthetic-a', 'ama', 'target_only'), ('synthetic-a', 'ama', 'paper_code'),
+        ('synthetic-b', 'ama', 'paper_code'), ('synthetic-b', 'ama', 'target_only')]
+    for platforms in ((), ('ama', 'ama'), ('unsupported',)):
+        with pytest.raises(ValueError, match='platforms'):
+            order_cases([], platforms)
+
+
+def test_ama_only_prepare_freezes_selected_model_without_cli(exported, tmp_path, monkeypatch):
+    import ama.hcc_experiment as module
+    source, fixture, eid, refs, hashes = exported
+    history = tmp_path / 'history'; history.mkdir()
+    import shutil
+    shutil.copytree(refs, history / 'references')
+    write_json(history / 'frozen-config.json', {'reference_hashes': hashes})
+    settings = {'model': 'Sage-A1.5', 'base_url': 'https://synthetic.invalid/v1',
+                'api_key_env': 'SYNTHETIC_KEY', 'temperature': 1.0, 'max_tokens': 8192}
+    registry = tmp_path / 'models.json'
+    write_json(registry, {'models': {'discovery-sage-a1.5': settings}})
+    monkeypatch.setattr(module, 'docker', lambda *a: type('P', (), {
+        'stdout': json.dumps([{'Id': 'sha256:synthetic', 'Architecture': 'arm64'}])})())
+    def no_cli(*a, **kw):
+        raise AssertionError('AMA-only preparation must not invoke Codex')
+    monkeypatch.setattr(module.subprocess, 'run', no_cli)
+    root = tmp_path / 'experiment'
+    result = prepare(source, history, root, image='synthetic', model_config=registry,
+                     ama_model='discovery-sage-a1.5', platforms=('ama',), synthetic_smoke=True)
+    frozen = json.loads((root / 'experiment.json').read_text())
+    assert result['attempts'] == 2 and result['ama_model'] == 'discovery-sage-a1.5'
+    assert frozen['platforms'] == ['ama'] and frozen['codex'] == {'enabled': False}
+    assert frozen['ama']['model'] == settings
+    assert json.loads((root / 'model-config.json').read_text()) == {'models': {'discovery-sage-a1.5': settings}}
+    assert all(r['platform'] == 'ama' for r in frozen['order'])
+    case = root / 'prepared/paper_code/cases' / frozen['episode_ids'][0]
+    assert json.loads((case / 'research.json').read_text())['inherit_parent_model'] is True
+
+
+def test_ama_worker_uses_selected_model(tmp_path, monkeypatch):
+    import ama.hcc_experiment as module
+    import ama.cli as cli
+    import ama.model as models
+    import ama.runner as runner
+    case = tmp_path / 'case'; case.mkdir()
+    write_json(case / 'case.json', {'episode_id': 'synthetic-a'})
+    model = object(); requested = []; executed = []
+    monkeypatch.setattr(cli, '_load_dotenv', lambda: None)
+    monkeypatch.setattr(module.signal, 'signal', lambda *a: None)
+    def factory(alias, config, timeout):
+        requested.append((alias, config, timeout)); return model
+    monkeypatch.setattr(models.Model, 'from_config', factory)
+    monkeypatch.setattr(runner, 'execute', lambda *a, **kw: executed.append((a, kw)))
+    registry = tmp_path / 'models.json'
+    module.ama_worker(case, tmp_path / 'attempt', registry, 'discovery-sage-a1.5')
+    assert requested == [('discovery-sage-a1.5', registry, 120)]
+    assert executed[0][0] == (case / 'inputs', model)
+    assert executed[0][1]['research_config'] == case / 'research.json'
+    assert executed[0][1]['max_calls'] == 8
+
+
+def test_ama_only_run_does_not_require_codex(tmp_path, monkeypatch):
+    import ama.hcc_experiment as module
+    schedule = order_cases(['synthetic-a'], ('ama',))
+    manifest = {'order': schedule, 'platforms': ['ama'], 'synthetic_smoke': False}
+    write_json(tmp_path / 'experiment.json', manifest)
+    monkeypatch.setattr(module, 'load_frozen', lambda *a, **kw: manifest)
+    monkeypatch.setattr(module, 'preflight', lambda c: None)
+    monkeypatch.setattr(module.ResearchConfig, 'load', lambda *a: None)
+    def no_cli(*a, **kw):
+        raise AssertionError('AMA-only batch must not invoke Codex')
+    monkeypatch.setattr(module.subprocess, 'run', no_cli)
+    monkeypatch.setattr(module, 'run_ama', lambda *a: {'returncode': 1, 'timed_out': False})
+    assert module.run(tmp_path) == {'terminal_attempts': 2, 'predictions_frozen': True}
+    assert all(json.loads((tmp_path/'attempts'/r['key']/'status.json').read_text())['status']=='failed' for r in schedule)
+
+
 @pytest.mark.research_docker
 @pytest.mark.skipif(os.environ.get('RUN_RESEARCH_DOCKER') != '1', reason='explicit Docker opt-in required')
 def test_hcc_snf_survival_and_execution_hashes(tmp_path):
@@ -211,7 +288,8 @@ P''')
         runtime.close()
 
 
-def test_evaluation_freeze_missing_predictions_pairs_and_history(tmp_path):
+@pytest.mark.parametrize('platforms', [None, ('ama',)])
+def test_evaluation_freeze_missing_predictions_pairs_and_history(tmp_path, platforms):
     from ama.hcc_evaluation import evaluate
     from ama.hcc_experiment import SCHEMA
     source, fixture = imported(tmp_path / 'data')
@@ -219,9 +297,12 @@ def test_evaluation_freeze_missing_predictions_pairs_and_history(tmp_path):
     root = tmp_path / 'experiment'; root.mkdir()
     manifest = {'schema': SCHEMA, 'source': str(source), 'episode_ids': ids, 'research_count': 5,
         'files': {}, 'source_files': {n: _sha(source / n) for n in ('data-lock.json', 'split-lock.json', 'targets.jsonl', 'eval.json')}}
+    if platforms is not None:
+        manifest.update(platforms=list(platforms), ama={'model_alias':'discovery-sage-a1.5',
+                        'model':{'model':'Sage-A1.5','temperature':1.0,'max_tokens':8192}})
     write_json(root / 'experiment.json', manifest)
     (root / 'experiment.sha256').write_text(_sha(root / 'experiment.json') + '\n')
-    for platform in ('ama', 'codex'):
+    for platform in platforms or ('ama', 'codex'):
         for condition in ('target_only', 'paper_code'):
             for i, eid in enumerate(ids):
                 attempt = root / 'attempts' / (platform + '--' + condition + '--' + eid)
@@ -248,16 +329,23 @@ def test_evaluation_freeze_missing_predictions_pairs_and_history(tmp_path):
     write_json(root / 'predictions-frozen.json', {'experiment_sha256': _sha(root / 'experiment.json'),
         'files': {str(p.relative_to(root)): _sha(p) for p in (root / 'attempts').rglob('*.json')}})
     result = evaluate(root)
-    assert result['groups'] == 6
+    assert result['groups'] == (6 if platforms is None else 4)
     scored = json.loads((root / 'evaluation/results.json').read_text())
-    incomplete = scored['summaries']['codex/target_only']
-    assert incomplete['completed'] == 16 and incomplete['ipcw_brier_730'] is None
-    assert incomplete['harrell_full']['value'] is None and incomplete['uno_730']['value'] is None
-    assert len(scored['common_all_ids']) == 16
-    assert incomplete['excluded'][ids[0]] == 'synthetic timeout'
+    if platforms is None:
+        incomplete = scored['summaries']['codex/target_only']
+        assert incomplete['completed'] == 16 and incomplete['ipcw_brier_730'] is None
+        assert incomplete['harrell_full']['value'] is None and incomplete['uno_730']['value'] is None
+        assert len(scored['common_all_ids']) == 16
+        assert incomplete['excluded'][ids[0]] == 'synthetic timeout'
+    else:
+        assert len(scored['common_all_ids']) == 17 and len(scored['paired']) == 6
+        assert 'codex/target_only' not in scored['summaries']
+        report = (root / 'evaluation/README.md').read_text()
+        assert 'Sage-A1.5' in report and '共 34 次' in report
+        assert 'AMA使用sol/' not in report
     assert scored['summaries']['historical/paper_code']['original_reported_metrics']['full_population_brier'] == .123
     assert scored['summaries']['ama/paper_code']['ipcw_brier_730'] is not None
-    assert len(scored['paired']) == 15
+    assert len(scored['paired']) == (15 if platforms is None else 6)
     tamper = next((root / 'attempts').glob('*/accepted/prediction.json'))
     tamper.write_text('{}')
     with pytest.raises(ValueError, match='changed after freezing'):

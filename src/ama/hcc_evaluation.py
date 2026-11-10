@@ -75,8 +75,15 @@ def evaluate(root):
     if len(reference) != manifest['research_count']:
         raise ValueError('reference count mismatch')
     ids = manifest['episode_ids']
+    platforms = tuple(manifest.get('platforms', PLATFORMS))
+    ama_config = manifest.get('ama', {}).get('model', {'model': 'gpt-6.1-sol', 'reasoning_effort': 'high', 'service_tier': 'default'})
+    ama_options = ', '.join(f'{key}={ama_config[key]}' for key in
+                            ('reasoning_effort', 'service_tier', 'temperature', 'max_tokens', 'max_output_tokens') if key in ama_config)
+    model_note = f"AMA使用{ama_config['model']}（{ama_options}），无网页搜索。"
+    if 'codex' in platforms:
+        model_note += 'Codex使用受管CLI、gpt-6.1-sol/high，允许live公开检索，实际服务等级以可观测记录为准。'
     predictions, statuses, summaries, methods = {}, {}, {}, {}
-    for platform, condition in itertools.product(PLATFORMS, CONDITIONS):
+    for platform, condition in itertools.product(platforms, CONDITIONS):
         label = platform + '/' + condition
         predictions[label], statuses[label], methods[label] = {}, [], {}
         for eid in ids:
@@ -135,6 +142,7 @@ def evaluate(root):
     result = {'schema': 'ama-hcc-comparison-v1', 'endpoint_status': 'audit_pending',
               'experiment_sha256': _sha(root / 'experiment.json'), 'prediction_freeze_sha256': _sha(freeze_path),
               'n_planned': len(ids), 'episode_ids': ids, 'research_count': len(reference),
+              'platforms': list(platforms), 'model_configuration': {k: manifest.get(k) for k in platforms},
               'c_index_definition': 'Recurrence event; competing death censored at death. Harrell730 and Uno use events strictly before730. Risk ties <=1e-8 receive half credit.',
               'uno_reference': 'Frozen current research cohort; reverse KM G(t), 1/G(t)^2, tau=730',
               'uno_censoring_steps': uno_censoring_steps(reference),
@@ -142,10 +150,9 @@ def evaluate(root):
               'summaries': summaries, 'paired': paired, 'common_all_ids': common_all,
               'common_all_metrics': {k: score_subset(dataset, common_all, p, reference) for k, p in predictions.items()},
               'interpretation': ['Small selected cohort, descriptive audit, no clinical validation or causal engine attribution.',
-                  'Codex live public search vs AMA no web search.',
+                  model_note,
                   'Current paper_code fits369 with all85 excluded; historical models could fit453, including other validation patients.',
                   'Current24 commands/40 AMA research calls and persistent files vs historical4 commands/12 calls with fresh containers.',
-                  'AMA sol/default replaces historical flex to reduce timeout risk; Codex preserves managed service configuration.',
                   'Historical scores recomputed with current rules do not remove training-cohort overlap or cohort differences; overlap alone does not establish target-outcome leakage.',
                   'Missing predictions are not imputed. Full-cohort metrics are undefined if any prediction is missing; paired subsets are exploratory.']}
     report = root / 'evaluation'
@@ -165,7 +172,7 @@ def evaluate(root):
     with (report / 'summary.csv').open('w', newline='') as stream:
         writer = csv.DictWriter(stream, fieldnames=columns); writer.writeheader(); writer.writerows(rows)
     with (report / 'patients.csv').open('w', newline='') as stream:
-        deltas = [f'{platform}/{condition}-historical' for platform, condition in itertools.product(PLATFORMS, CONDITIONS)] if 'historical/target_only' in predictions else []
+        deltas = [f'{platform}/{condition}-historical' for platform, condition in itertools.product(platforms, CONDITIONS)] if 'historical/target_only' in predictions else []
         writer = csv.DictWriter(stream, fieldnames=['episode_id', 'event', 'time_days', *predictions, *deltas]); writer.writeheader()
         for eid in ids:
             endpoint = dataset.targets[eid].turns['t1']['endpoint']
@@ -180,7 +187,7 @@ def evaluate(root):
     def fmt(value):
         return '—' if value is None else f'{value:.4f}'
     lines = ['# HCC 历史17例复现实验（audit_pending）', '',
-             f'计划 {len(ids)} 位患者 × 2组 × 2平台，共 {len(ids)*4} 次；研究集固定 {len(reference)} 人。', '',
+             f'计划 {len(ids)} 位患者 × 2组 × {len(platforms)}平台，共 {len(ids)*2*len(platforms)} 次；研究集固定 {len(reference)} 人。', '',
              '| 条件 | 完成 | Harrell完整 | Harrell730 | Uno730 | IPCW Brier730 | 历史原始Brier |',
              '|---|---:|---:|---:|---:|---:|---:|']
     for row in rows:
@@ -191,7 +198,7 @@ def evaluate(root):
               '| 条件 | 秒数 | 计算命令 | 搜索事件 | 已报告token | token完整 |', '|---|---:|---:|---:|---:|---|']
     for row in rows:
         lines.append(f"| {row['group']} | {row['elapsed_seconds']:.1f} | {row['executions']} | {row['search_events']} | {row['reported_tokens']} | {row['token_usage_complete']} |")
-    lines += ['', 'AMA使用sol/default、high，无网页搜索；Codex使用受管CLI、high，允许live公开检索。当前paper_code使用369人，历史为每例其余453人；运行预算、可用Python库和文件持久化也有变化。平台差异不能全部归因于agent实现。', '',
+    lines += ['', model_note + '当前paper_code使用369人，历史为每例其余453人；运行预算、可用Python库和文件持久化也有变化。差异不能全部归因于agent实现。', '',
               '当前所有85位验证患者均排除于拟合和删失权重估计之外。历史预测的重新评分不会消除旧训练队列包含其他验证患者的差异。研究端点仍为audit_pending，17例结果仅作描述性复现，不作临床有效性或显著性结论。', '']
     (report / 'README.md').write_text('\n'.join(lines))
     return {'report': str(report / 'README.md'), 'groups': len(summaries), 'patients': len(ids)}

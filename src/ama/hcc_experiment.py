@@ -50,11 +50,15 @@ def jsonl(path):
     return [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()] if Path(path).exists() else []
 
 
-def order_cases(ids):
+def order_cases(ids, platforms=PLATFORMS):
+    if not platforms or len(set(platforms)) != len(platforms) or not set(platforms) <= set(PLATFORMS):
+        raise ValueError('select unique supported platforms')
     combinations = [('ama', 'target_only'), ('codex', 'target_only'), ('ama', 'paper_code'), ('codex', 'paper_code')]
+    combinations = [item for item in combinations if item[0] in platforms]
     result = []
     for index, eid in enumerate(ids):
-        order = combinations[index % 4:] + combinations[:index % 4]
+        offset = index % len(combinations)
+        order = combinations[offset:] + combinations[:offset]
         for platform, condition in order:
             result.append({'episode_id': eid, 'platform': platform, 'condition': condition,
                            'key': platform + '--' + condition + '--' + eid})
@@ -69,9 +73,11 @@ def source_files(repo):
 
 
 def prepare(source, history, out, *, image, isolation_receipt=None, cli=None,
-            model_config=None, synthetic_smoke=False):
+            model_config=None, synthetic_smoke=False, ama_model='sol', platforms=PLATFORMS):
     source, history, out = Path(source).resolve(), Path(history).resolve(), Path(out).resolve()
     repo = Path(__file__).resolve().parents[2]
+    platforms = tuple(platforms)
+    order_cases([], platforms)  # Validate before creating any export.
     if out.exists():
         raise ValueError('experiment output already exists; use run to continue unstarted cases')
     lock = read_json(source / 'data-lock.json')
@@ -88,20 +94,29 @@ def prepare(source, history, out, *, image, isolation_receipt=None, cli=None,
             raise ValueError('private experiment requires original 17 within frozen 85, research 369')
     elif synthetic_smoke:
         ids = ids[:1]
-    cli = str(Path(cli or '~/.local/bin/codex').expanduser().resolve())
-    version = subprocess.run([cli, '--version'], check=True, text=True, capture_output=True, timeout=30).stdout.strip()
+    codex = {'enabled': False}
+    if 'codex' in platforms:
+        cli = str(Path(cli or '~/.local/bin/codex').expanduser().resolve())
+        version = subprocess.run([cli, '--version'], check=True, text=True, capture_output=True, timeout=30).stdout.strip()
+        codex = {'enabled': True, 'cli': cli, 'cli_sha256': _sha(Path(cli)), 'version': version,
+                 'model': 'gpt-6.1-sol', 'reasoning_effort': 'high', 'web_search': 'live',
+                 'service_tier': 'managed_default', 'native_base_instructions': True}
     image_info = json.loads(docker('image', 'inspect', image).stdout)[0]
     image_id = image_info['Id']
     model_config = Path(model_config or repo / 'ama.json').resolve()
     models = read_json(model_config)['models']
-    sol = models['sol']
-    if (sol.get('model') != 'gpt-6.1-sol' or sol.get('reasoning_effort') != 'high'
-            or sol.get('service_tier') != 'default' or 'api_key' in sol):
+    if ama_model not in models:
+        raise ValueError('unknown AMA model alias: ' + ama_model)
+    selected_model = models[ama_model]
+    if 'api_key' in selected_model:
+        raise ValueError('use an API key environment variable, not inline credentials')
+    if ama_model == 'sol' and (selected_model.get('model') != 'gpt-6.1-sol'
+            or selected_model.get('reasoning_effort') != 'high' or selected_model.get('service_tier') != 'default'):
         raise ValueError('AMA requires sol / gpt-6.1-sol / high / default without inline credentials')
     if lock['data_class'] == 'private':
         preflight(ResearchConfig(image=image_id, data_class='private', isolation_receipt=isolation_receipt))
     out.mkdir(mode=0o700, parents=True)
-    write_json(out / 'model-config.json', {'models': {'sol': sol}})
+    write_json(out / 'model-config.json', {'models': {ama_model: selected_model}})
     frozen_sources = {}
     for path in source_files(repo):
         relative = path.relative_to(repo)
@@ -163,22 +178,21 @@ def prepare(source, history, out, *, image, isolation_receipt=None, cli=None,
                 'validation_count': len(lock['validation_ids']),
                 'reference_hashes': historical_config['reference_hashes'],
                 'image': image, 'image_id': image_id, 'image_architecture': image_info['Architecture'],
-                'ama': {'model_alias': 'sol', 'model': sol, 'parent_calls': 8, 'child_calls': 40,
+                'platforms': list(platforms),
+                'ama': {'model_alias': ama_model, 'model': selected_model, 'parent_calls': 8, 'child_calls': 40,
                         'model_timeout': 120, 'web_search': False},
-                'codex': {'cli': cli, 'cli_sha256': _sha(Path(cli)), 'version': version,
-                          'model': 'gpt-6.1-sol', 'reasoning_effort': 'high', 'web_search': 'live',
-                          'service_tier': 'managed_default', 'native_base_instructions': True},
+                'codex': codex,
                 'budgets': {'memory_mib': 4096, 'cpus': 2, 'exec_calls': 24,
                             'command_seconds': 120, 'case_seconds': 900, 'cleanup_seconds': 30},
                 'controller_packages': {p: importlib.metadata.version(p) for p in ('ama', 'pydantic', 'swe-rex', 'aiohttp')},
-                'controller_source_sha256': frozen_sources, 'order': order_cases(ids), 'files': files,
+                'controller_source_sha256': frozen_sources, 'order': order_cases(ids, platforms), 'files': files,
                 'failure_policy': 'one attempt per combination; interrupted/failed attempts are never automatically retried',
                 'c_index_event': 'recurrence; death before recurrence censored at death',
                 'uno_tau': 730, 'uno_reference': 'current fixed research cohort',
                 'brier': 'current frozen competing-risk CIF730 IPCW rules'}
     write_json(out / 'experiment.json', manifest)
     (out / 'experiment.sha256').write_text(_sha(out / 'experiment.json') + '\n')
-    return {'experiment': str(out), 'patients': len(ids), 'attempts': len(manifest['order']), 'ama_model': 'sol'}
+    return {'experiment': str(out), 'patients': len(ids), 'attempts': len(manifest['order']), 'ama_model': ama_model}
 
 
 def load_frozen(root, *, verify_files=True):
@@ -298,7 +312,7 @@ def execution_accounting(attempt, platform):
     return value
 
 
-def ama_worker(case, attempt, model_config):
+def ama_worker(case, attempt, model_config, model_alias='sol'):
     from .cli import _load_dotenv
     from .model import Model
     from .runner import execute
@@ -306,7 +320,7 @@ def ama_worker(case, attempt, model_config):
     def interrupted(*unused):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, interrupted)
-    execute(Path(case) / 'inputs', Model.from_config('sol', model_config, timeout=120),
+    execute(Path(case) / 'inputs', Model.from_config(model_alias, model_config, timeout=120),
             episode_ids=[read_json(Path(case) / 'case.json')['episode_id']],
             research_config=Path(case) / 'research.json', runs_root=Path(attempt) / 'native', max_calls=8)
 
@@ -314,9 +328,11 @@ def ama_worker(case, attempt, model_config):
 def run_ama(case, attempt, root):
     from .hcc_codex import stop_process
     started = time.time()
+    ama = read_json(root / 'experiment.json')['ama']
+    alias, settings = ama['model_alias'], ama['model']
     env = dict(os.environ, PYTHONPATH=str(root / 'executed-source/src'), PYTHONUNBUFFERED='1')
     argv = [sys.executable, '-m', 'ama.hcc_experiment', '_ama-worker', '--case', str(case),
-            '--attempt', str(attempt), '--model-config', str(root / 'model-config.json')]
+            '--attempt', str(attempt), '--model-config', str(root / 'model-config.json'), '--model-alias', alias]
     timed_out = False
     with (attempt / 'stdout.txt').open('w') as stdout, (attempt / 'stderr.txt').open('w') as stderr:
         process = subprocess.Popen(argv, env=env, stdout=stdout, stderr=stderr, start_new_session=True)
@@ -336,8 +352,9 @@ def run_ama(case, attempt, root):
                         docker('rm', '-f', event[key], timeout=3, check=False)
                     docker('network', 'rm', event['network'], timeout=3, check=False)
     return {'platform': 'ama', 'returncode': process.returncode, 'timed_out': timed_out,
-            'elapsed_seconds': time.time() - started, 'model': 'gpt-6.1-sol',
-            'reasoning_effort': 'high', 'model_alias': 'sol', 'service_tier': 'default',
+            'elapsed_seconds': time.time() - started, 'model': settings['model'],
+            'reasoning_effort': settings.get('reasoning_effort'), 'model_alias': alias,
+            'service_tier': settings.get('service_tier'),
             'search_event_count': 0, 'search_available': False}
 
 
@@ -361,9 +378,10 @@ def run(root, *, max_new=None):
         raise ValueError('predictions already frozen; run evaluate')
     from .hcc_codex import run_codex
     with batch_lock(root):
-        version = subprocess.run([manifest['codex']['cli'], '--version'], check=True, text=True, capture_output=True, timeout=30).stdout.strip()
-        if version != manifest['codex']['version'] or _sha(Path(manifest['codex']['cli'])) != manifest['codex']['cli_sha256']:
-            raise ValueError('managed CLI changed after configuration freeze')
+        if any(item['platform'] == 'codex' for item in manifest['order']):
+            version = subprocess.run([manifest['codex']['cli'], '--version'], check=True, text=True, capture_output=True, timeout=30).stdout.strip()
+            if version != manifest['codex']['version'] or _sha(Path(manifest['codex']['cli'])) != manifest['codex']['cli_sha256']:
+                raise ValueError('managed CLI changed after configuration freeze')
         new = 0
         for index, item in enumerate(manifest['order']):
             attempt = root / 'attempts' / item['key']
@@ -435,6 +453,8 @@ def main(argv=None):
     prep.add_argument('--isolation-receipt', type=Path)
     prep.add_argument('--cli', type=Path)
     prep.add_argument('--model-config', type=Path)
+    prep.add_argument('--ama-model', default='sol', help='configured model alias inherited by the AMA parent and research child')
+    prep.add_argument('--platforms', nargs='+', choices=PLATFORMS, default=list(PLATFORMS))
     prep.add_argument('--synthetic-smoke', action='store_true')
     running = commands.add_parser('run')
     running.add_argument('--experiment', type=Path, required=True)
@@ -445,6 +465,7 @@ def main(argv=None):
     worker.add_argument('--case', type=Path, required=True)
     worker.add_argument('--attempt', type=Path, required=True)
     worker.add_argument('--model-config', type=Path, required=True)
+    worker.add_argument('--model-alias', default='sol')
     args = parser.parse_args(argv)
     if args.command in ('run', 'evaluate'):
         root = args.experiment.resolve()
@@ -455,7 +476,8 @@ def main(argv=None):
             os.execve(sys.executable, [sys.executable, '-m', 'ama.hcc_experiment', *(argv if argv is not None else sys.argv[1:])], env)
     if args.command == 'prepare':
         result = prepare(args.source, args.history, args.out, image=args.image, isolation_receipt=args.isolation_receipt,
-                         cli=args.cli, model_config=args.model_config, synthetic_smoke=args.synthetic_smoke)
+                         cli=args.cli, model_config=args.model_config, synthetic_smoke=args.synthetic_smoke,
+                         ama_model=args.ama_model, platforms=args.platforms)
     elif args.command == 'run':
         if args.max_new is not None and args.max_new < 1:
             parser.error('--max-new must be positive')
@@ -464,7 +486,7 @@ def main(argv=None):
         from .hcc_evaluation import evaluate
         result = evaluate(args.experiment)
     else:
-        ama_worker(args.case, args.attempt, args.model_config)
+        ama_worker(args.case, args.attempt, args.model_config, args.model_alias)
         return
     print(json.dumps(result, ensure_ascii=False, indent=2))
 

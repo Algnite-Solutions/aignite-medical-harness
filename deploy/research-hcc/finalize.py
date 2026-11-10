@@ -119,9 +119,11 @@ def finalize(root):
         lines+=['','managed_tunnel_unavailable 表示受管入口在该次启动时不可用，未能进入模型实验；入口随后恢复。该失败保留，没有重试。']
     if any(r['failure_category']=='model_abstention' for r in rows):
         lines+=['','model_abstention 表示模型明确返回空答案，未提交数值预测；这与提交格式错误不同。原始弃权理由、来源和哈希见 operations.json，不将已执行计算视为有效预测。']
+    search_note = ('Codex完整原生网页调用与展示层搜索摘要另存 search-provenance.json。展示层事件可能缩写查询；完整查询以原生轨迹为准。'
+                   if searches else '本批次仅运行AMA，无网页搜索。')
     lines+=['','output_contract 表示已运行但输出未通过预先冻结的一致性或记录要求；case_deadline 表示达到单例时限。详细原始原因与日志哈希见 operations.json。',
         '',f"命令超限标记：{sum(r['over_command_budget'] for r in rows)}；总耗时超过900秒标记：{sum(r['over_case_budget'] for r in rows)}。",'',
-        'Codex完整原生网页调用与展示层搜索摘要另存 search-provenance.json。展示层事件可能缩写查询；完整查询以原生轨迹为准。公开文献搜索与AMA无搜索、369人研究集与历史队列、运行预算变化均须纳入解释。','',
+        search_note + '模型、搜索能力、研究集与历史队列、运行预算变化均须纳入解释。','',
         '本审计仅由冻结后的输出派生，不改变预测、原始失败记录或评分规则。病例级原始文件留在本NAS数据目录。','']
     (report/'operations.md').write_text('\n'.join(lines))
     (root/'verification').mkdir(exist_ok=True)

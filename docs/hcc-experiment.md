@@ -105,6 +105,32 @@ Uno 使用当前研究集 reverse KM 的 G(t) 和 1/G(t)²；同日复发先于�
 展示层搜索事件可能缩写查询；完整查询以保留的原生工具轨迹为准。
 旧实验逐例排除了当例目标，但研究池可能包含其他验证患者；这种队列重叠本身不能证明当例目标结局泄漏。
 
+## 仅运行AMA并更换模型
+
+`prepare --platforms ama --ama-model <配置别名>` 选择同一批17位患者的两个条件，共34次。
+父agent和研究子agent都继承选中的完整模型配置。保留既定输入、提示词、镜像与计算预算；
+新的输出目录独立冻结，不修改或补跑旧实验。仅运行AMA时不依赖Codex安装、登录或版本。
+评分按实际选中的平台汇总，不将未运行的Codex组合计为失败，并记录真实模型配置。
+
+例如，使用现有Discovery配置的 `Sage-A1.5`：
+
+```sh
+HCC_EXPERIMENT=/Volumes/nas-data/processed/hcc-prognosis/20261109-fixed85-v2/experiments/ama-sage-a1.5-17-20261110-v1
+python -m ama.hcc_experiment prepare \
+  --source /Volumes/nas-data/processed/hcc-prognosis/20261109-fixed85-v2/source \
+  --history /Volumes/Shared/人工智能专项/hcc-author-ablation17-20261105-v2 \
+  --out "$HCC_EXPERIMENT" \
+  --isolation-receipt "$PWD/runs/hcc-reproduction-validation/isolation.json" \
+  --platforms ama --ama-model discovery-sage-a1.5
+python -m ama.hcc_experiment run --experiment "$HCC_EXPERIMENT"
+python -m ama.hcc_experiment evaluate --experiment "$HCC_EXPERIMENT"
+```
+
+当前注册的Discovery参数为 `temperature=1.0, max_tokens=8192`；未指定OpenAI的high或service_tier参数。
+不要将这些未指定参数报告为high/default。认证沿用 `DISCOVERY_API_KEY`，不在实验配置中保存密钥。
+首次使用新的模型接入前，先在合成数据上使用同样选项加 `--synthetic-smoke` 验证父子调用、
+计算和输出绑定。每个真实组合仍只尝试一次，全部预测冻结后再评分。
+
 Codex 配置依据：[公开网页搜索](https://learn.chatgpt.com/docs/web-search)、
 [文件与网络权限](https://learn.chatgpt.com/docs/permissions)、
 [附加指令和MCP配置](https://learn.chatgpt.com/docs/config-file/config-reference)。
