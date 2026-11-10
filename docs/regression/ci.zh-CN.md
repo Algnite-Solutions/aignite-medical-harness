@@ -16,7 +16,9 @@
 
 [运维配置模板](../../deploy/examples/ci-operator.json)中的图像和评分路径是必须替换的占位符，不能直接当作就绪配置。配置分别白名单允许输入目录、仅图像资源目录、评分/工具资源目录。正式infer只挂输入与图像，score容器才挂参考答案并禁网；既有容器入口不挂整个NAS。密钥仅来自runner服务环境变量；Spark候选token由远端工具账户的私有token文件读取，SSH参数和日志不含token值。
 
-原site配置决定启用集合，默认仅CDM interactive、CXR findings各100例；PathVQA 不进入内网 CI，通用任务注册与显式本地配置支持保留。操作员execution配置显式选择 `dgx-qwen36`、`qwen3.6`、`http://10.214.105.106:8000/v1`、`qwen_chat_template`。样本任务统一thinking=true、temperature=0、max_tokens=8192、并发4、请求超时300秒；CDM每turn最多24调用，CXR最多1调用。任务预算CDM60分钟、CXR45分钟，suite180分钟；workflow240分钟留出构建和清理时间。
+原site配置决定启用集合，默认仅CDM interactive、CXR findings各100例；PathVQA 不进入内网 CI，通用任务注册与显式本地配置支持保留。操作员execution配置显式选择 `dgx-qwen36`、`qwen3.6`、`http://10.214.105.106:8000/v1`、`qwen_chat_template`。样本任务统一thinking=true、temperature=0、max_tokens=8192、并发4、请求超时600秒；CDM每turn最多24调用，CXR最多1调用。任务预算CDM120分钟、CXR60分钟，suite210分钟；workflow240分钟留出构建和清理时间。
+
+2026-11-09 的 #22/#29 内网回归中，CDM 在 3600 秒停止时分别仅完整处理 78/100、71/100 例；CXR 分别有 1、2 次模型请求超时。两轮评分均成功。这些记录支持增加执行时间余量，当前上限尚待重新跑完 sample 验证。修改只影响运行时限，推理参数、样本、评分和验收条件保持原有配置。未执行、传输失败和预算耗尽仍令检查失败。记录见 [#22](https://github.com/Algnite-Solutions/aignite-medical-harness/actions/runs/42611144645) 和 [#29](https://github.com/Algnite-Solutions/aignite-medical-harness/actions/runs/42611133530)。
 
 full仅手动选择，使用独立scope、锁、操作员明确的预算和既有测量前提，不回退sample。操作员指定full suite预算，workflow最多72小时留出构建/清理裕量；数据未准备、测量不满足或预算不足均明确失败。当前尚未完成真实full全集验收。
 

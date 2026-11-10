@@ -261,7 +261,7 @@ def test_coordinator_build_run_cleanup_and_main_receipt(tmp_path, monkeypatch, t
         assert cfg['concurrency'] == 4
         assert cfg['source_directory'].endswith('/context/src')
         for name, budget in cfg['budgets']['sample'].items():
-            assert budget['request_timeout_seconds'] == 300 and budget['max_run_seconds'] == ci.SECONDS[name]
+            assert budget['request_timeout_seconds'] == 600 and budget['max_run_seconds'] == ci.SECONDS[name]
         if outcome == 'cancelled': raise KeyboardInterrupt
         source = ci.source_identity(Path(cfg['source_directory']))['sha256']
         report = {'suite': 'sample', 'status': 'passed' if outcome != 'failed' else 'incomplete',

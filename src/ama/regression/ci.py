@@ -28,7 +28,10 @@ from ..container_images import build_images, export_context, publish_release, re
 from ..deployment import candidate_identity_sha256
 
 TASKS = ('mimic-cdm', 'mimic-cxr')
-SECONDS = {'mimic-cdm': 3600, 'mimic-cxr': 2700}
+# 2026-11-09 sample runs hit the old 60-minute CDM and 300-second request caps.
+SECONDS = {'mimic-cdm': 7200, 'mimic-cxr': 3600}
+SAMPLE_REQUEST_TIMEOUT_SECONDS = 600
+SAMPLE_SUITE_SECONDS = 12600
 SHA = re.compile(r'^[a-f0-9]{40}$')
 # The tools wheel shares the package/CLI with harness code. Conservatively rebuild
 # for any package change rather than maintain an incomplete transitive import list.
@@ -368,7 +371,7 @@ def run(operator, context, repo, output, *, suite='sample', benchmark='all'):
             cfg.source_directory = str(private/'context'/'src'); cfg.concurrency = 4
             for name in chosen:
                 budget = cfg.budgets[suite][name]
-                budget.request_timeout_seconds = 300
+                budget.request_timeout_seconds = SAMPLE_REQUEST_TIMEOUT_SECONDS if suite == 'sample' else 300
                 if suite == 'sample':
                     budget.max_run_seconds = SECONDS[name]
                     require(budget.max_calls_per_turn == (24 if name == 'mimic-cdm' else 1))
@@ -378,7 +381,7 @@ def run(operator, context, repo, output, *, suite='sample', benchmark='all'):
                 for key, value in tools.items(): setattr(cfg, key, value)
             write(private/'site.json', site.model_dump(by_alias=True)); write(private/'execution.json', cfg.model_dump(by_alias=True))
             expected_source = source_identity(Path(cfg.source_directory))['sha256']
-            suite_seconds = 10800 if suite == 'sample' else int(operator['full_suite_seconds'])
+            suite_seconds = SAMPLE_SUITE_SECONDS if suite == 'sample' else int(operator['full_suite_seconds'])
             require(0 < suite_seconds <= 255600)
             with deadline(suite_seconds):
                 report = execute_suite(private/'site.json', private/'execution.json', output/'regression', suite=suite, progress=progress)

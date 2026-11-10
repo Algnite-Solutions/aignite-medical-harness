@@ -37,7 +37,7 @@ jobs:
         (github.event.workflow_run.event == 'pull_request' ||
          (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))))
     runs-on: [self-hosted, macOS, ARM64, ama-mini]
-    # 180-minute sample suite plus local build, candidate readiness and cleanup.
+    # 210-minute sample suite plus local build, candidate readiness and cleanup.
     # Full uses the separately measured operator budget, capped by this job ceiling.
     timeout-minutes: ${{ inputs.suite == 'full' && 4320 || 240 }}
     env:
