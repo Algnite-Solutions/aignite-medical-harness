@@ -9,7 +9,7 @@ import pytest
 
 from ama.hcc_codex import configuration, toml_value
 from ama.hcc_dataset import prepare_case
-from ama.hcc_experiment import collect_artifacts, order_cases, prepare, write_json
+from ama.hcc_experiment import collect_artifacts, historical_run, order_cases, prepare, write_json
 from ama.hcc_metrics import concordance, uno_censoring_steps
 from ama.hcc_sandbox import serve
 from ama.importers.hcc_source import _sha
@@ -24,6 +24,37 @@ def exported(tmp_path):
     (refs / 'paper.txt').write_text('Synthetic method reference, no patient data.')
     hashes = {'paper.txt': _sha(refs / 'paper.txt')}
     return source, fixture, eid, refs, hashes
+
+
+@pytest.mark.parametrize('entry', [
+    '/Volumes/Shared/old-archive/runs/target_only/old-run',
+    '/mnt/another-share/old-archive/runs/target_only/old-run',
+    'runs/target_only/old-run',
+])
+def test_historical_run_uses_current_archive_mount(tmp_path, entry):
+    history = tmp_path / 'current-mount' / 'archive'
+    run = history / 'runs/target_only/old-run'
+    run.mkdir(parents=True)
+    assert historical_run(history, 'target_only', entry) == run
+
+
+@pytest.mark.parametrize('entry', [
+    '/outside/unrelated-run', 'runs/paper_code/old-run',
+    'runs/target_only/..', 'runs/target_only/old-run/extra',
+])
+def test_historical_run_rejects_wrong_layout(tmp_path, entry):
+    with pytest.raises(ValueError, match='historical run index'):
+        historical_run(tmp_path, 'target_only', entry)
+
+
+def test_historical_run_rejects_escape_and_missing_run(tmp_path):
+    history = tmp_path / 'archive'
+    (history / 'runs/target_only').mkdir(parents=True)
+    outside = tmp_path / 'outside'; outside.mkdir()
+    (history / 'runs/target_only/old-run').symlink_to(outside, target_is_directory=True)
+    for name in ('old-run', 'missing-run'):
+        with pytest.raises(ValueError, match='outside the supplied archive'):
+            historical_run(history, 'target_only', 'runs/target_only/' + name)
 
 
 def test_condition_projections_and_reference_hashes(exported, tmp_path):

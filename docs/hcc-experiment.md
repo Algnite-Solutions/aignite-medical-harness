@@ -12,7 +12,93 @@ Codex 两组均 `web_search="live"`，AMA 无网页搜索。这是两套系统�
 ## 准备与运行
 
 从仓库根目录执行。安装 `.[research,hcc,dev]`，配置现有 AMA 模型凭据与受管 Codex 登录。
-不要把凭据写入实验配置。若当前网络需要代理，沿用已有的 `HTTPS_PROXY`；计算容器不继承代理或模型凭据。
+凭据使用每位操作者自己的环境变量，不写入实验配置或 NAS 包。模型请求只有 OpenAI 使用本机配置的代理；
+Discovery/Sage 等其他提供方直连，示例见下文。计算容器不继承代理或模型凭据。
+
+### NAS 文件标识与本机挂载点
+
+共享资源使用 **NAS export + export 内相对路径 + SHA256** 标识，与操作者的本机挂载点无关。
+当前 NAS export 是 `10.214.105.104:/volume1/data`。下表的文件标识均相对这个 export：
+
+| 资源 | NAS 内相对文件标识 | SHA256 |
+|---|---|---|
+| 当前数据锁 | `processed/hcc-prognosis/20261109-fixed85-v2/source/data-lock.json` | `20b33389614d70a92914239ad941c5530a583508d1c9420bfb7a4165c4c38e34` |
+| 固定 85/369/17 人划分 | `processed/hcc-prognosis/20261109-fixed85-v2/source/split-lock.json` | `7d02e1b380fe4ed76be807084d691b9a274ac6982d43dcfbfa51a01f9fe9ad2c` |
+| 历史准备包清单 | `processed/hcc-prognosis/20261109-fixed85-v2/history/hcc-author-ablation17-20261105-v2/resource-manifest.json` | `f3ee2cded69e052c087cf397d84256399dab1ed16cc97fa020ceb0757f1d3c00` |
+
+`resource-manifest.json` 列出历史准备包全部 90 个文件的 SHA256，包括 14 个论文/作者代码参考文件，
+以及两组各 17 例的历史预测和摘要。它是准备/历史评分所需的最小包；旧实验完整 traces 不在这个包内。
+11 月 9 日 AMA/Codex 的完整 traces 位于 NAS 的
+`processed/hcc-prognosis/20261109-fixed85-v2/experiments/reproduction17-20261109-v2/attempts/`。
+
+CLI 的 `--source`、`--history` 仍接收挂载后的本地目录路径，不直接解析 NAS URI。
+有数据读取和新实验目录写入权限的操作者，只需把 `NAS_DATA_ROOT` 设置为自己机器的同一 export 挂载点：
+
+```sh
+export NAS_DATA_ROOT=/Volumes/nas-data  # macOS 示例
+# Linux 示例：export NAS_DATA_ROOT=/mnt/nas/data
+
+HCC_RELEASE="$NAS_DATA_ROOT/processed/hcc-prognosis/20261109-fixed85-v2"
+HCC_SOURCE="$HCC_RELEASE/source"
+HCC_HISTORY="$HCC_RELEASE/history/hcc-author-ablation17-20261105-v2"
+HCC_RUN_ID="$(id -un)-$(hostname -s)-sol-$(date -u +%Y%m%dT%H%M%SZ)"
+HCC_EXPERIMENT="$HCC_RELEASE/experiments/$HCC_RUN_ID"
+```
+
+每位操作者在独立的新输出目录执行 `prepare`。准备结果会冻结本机的绝对挂载路径、配置及源码；
+换机器或换挂载点应重新准备，使用相同 NAS 文件标识及哈希确认输入一致。
+历史包中的 `run-index.json` 使用包内相对路径。兼容旧索引时，代码只取 `runs/<条件>/<run-id>`，
+在传入的 `--history` 内解析，不访问旧索引记录的 `/Volumes/Shared/...` 前缀。
+
+准备前核对资源身份和历史包内容；这一步只校验文件字节，不解析患者结局：
+
+```sh
+python - "$HCC_SOURCE" "$HCC_HISTORY" <<'PY'
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+source, history = map(Path, sys.argv[1:])
+expected = {
+    source / 'data-lock.json': '20b33389614d70a92914239ad941c5530a583508d1c9420bfb7a4165c4c38e34',
+    source / 'split-lock.json': '7d02e1b380fe4ed76be807084d691b9a274ac6982d43dcfbfa51a01f9fe9ad2c',
+    history / 'resource-manifest.json': 'f3ee2cded69e052c087cf397d84256399dab1ed16cc97fa020ceb0757f1d3c00',
+}
+def verify(path, digest):
+    if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        raise SystemExit('NAS resource identity mismatch: ' + str(path))
+for path, digest in expected.items():
+    verify(path, digest)
+for name, digest in json.loads((history / 'resource-manifest.json').read_text())['files'].items():
+    path = history / name
+    if not path.resolve().is_relative_to(history.resolve()):
+        raise SystemExit('Historical resource path escapes its archive')
+    verify(path, digest)
+print('NAS source identity and historical resource verified')
+PY
+```
+
+### `--history` 是否可以省略
+
+**当前 `python -m ama.hcc_experiment prepare` 必须提供 `--history`。** 不传会在参数解析时失败，
+不会自动查找默认历史目录。`--platforms ama` 也不取消此要求；这个入口固定准备两个条件。
+
+| 用途 | 历史包内文件 | 是否提供给 agent |
+|---|---|---|
+| 校验原 17 人一致 | `frozen-config.json` 的 `episode_ids`，与当前 `source/split-lock.json` 对照 | 不提供 |
+| 提供指定论文、补充材料、特征面板和作者代码 | `references/`，按 `frozen-config.json` 的 `reference_hashes` 校验 | 仅提供给 `paper_code` |
+| 归档旧预测及原始分数，按当前规则重算历史对照 | `run-index.json`、`predictions-frozen.json`、`runs/{target_only,paper_code}/<run-id>/cases/`、两组 `metrics.json`、`results-summary.json` | 不提供；由准备和独立评分流程使用 |
+
+17 人的选择和当前 369 人研究集来自 `--source` 的固定划分。历史预测不是模型输入，也不是当前研究集。
+`--history` 目前把参考包和历史对照归档绑定在一起，因此历史结果比较还不能单独关闭。
+如果只需单个 `target_only` 病例，底层 `ama.hcc_dataset prepare-case --condition target_only` 不要求 history；
+它不属于这里的 17 人 × 两组协调批次，也不自动生成历史对照表。
+
+### 构建镜像、验证隔离并准备批次
+
+先按[科学计算沙盒说明](research/README.md)准备基础镜像。在本机执行 HCC 镜像构建和隔离检查，
+生成匹配本机引擎、镜像、策略且未过期的 receipt；不沿用其他操作者的本地 receipt 路径。
 
 ```sh
 python deploy/research-hcc/build.py --receipt runs/hcc-image.json
@@ -22,10 +108,9 @@ RUN_RESEARCH_DOCKER=1 \
   python -m pytest tests/research/test_docker.py tests/research/test_hcc_dataset.py \
     tests/research/test_hcc_experiment.py -m research_docker -q
 
-HCC_EXPERIMENT=/Volumes/nas-data/processed/hcc-prognosis/20261109-fixed85-v2/experiments/reproduction17-20261109-v2
 python -m ama.hcc_experiment prepare \
-  --source /Volumes/nas-data/processed/hcc-prognosis/20261109-fixed85-v2/source \
-  --history /Volumes/Shared/人工智能专项/hcc-author-ablation17-20261105-v2 \
+  --source "$HCC_SOURCE" \
+  --history "$HCC_HISTORY" \
   --out "$HCC_EXPERIMENT" \
   --isolation-receipt "$PWD/runs/hcc-isolation.json"
 python -m ama.hcc_experiment run --experiment "$HCC_EXPERIMENT"
@@ -112,21 +197,30 @@ Uno 使用当前研究集 reverse KM 的 G(t) 和 1/G(t)²；同日复发先于�
 新的输出目录独立冻结，不修改或补跑旧实验。仅运行AMA时不依赖Codex安装、登录或版本。
 评分按实际选中的平台汇总，不将未运行的Codex组合计为失败，并记录真实模型配置。
 
-例如，使用现有Discovery配置的 `Sage-A1.5`：
+模型在 `prepare --ama-model` 时选定，保存在实验根目录的 `experiment.json` 和 `model-config.json` 中。
+`prepared/` 只有 `target_only`、`paper_code` 数据目录，没有模型 alias 子目录。
+`run` 使用这个批次冻结的模型和源码，不能覆盖模型；修改 `ama.json` 不影响已准备的批次。
+历史批次可能冻结了更早的、固定 Sol 的源码，换模型应使用当前代码重新准备新目录。
+
+例如，沿用上文 NAS 资源变量，使用现有 Discovery 配置的 `Sage-A1.5`：
 
 ```sh
-HCC_EXPERIMENT=/Volumes/nas-data/processed/hcc-prognosis/20261109-fixed85-v2/experiments/ama-sage-a1.5-17-20261110-v1
+HCC_RUN_ID="$(id -un)-$(hostname -s)-sage-a1.5-$(date -u +%Y%m%dT%H%M%SZ)"
+HCC_EXPERIMENT="$HCC_RELEASE/experiments/$HCC_RUN_ID"
 python -m ama.hcc_experiment prepare \
-  --source /Volumes/nas-data/processed/hcc-prognosis/20261109-fixed85-v2/source \
-  --history /Volumes/Shared/人工智能专项/hcc-author-ablation17-20261105-v2 \
+  --source "$HCC_SOURCE" \
+  --history "$HCC_HISTORY" \
   --out "$HCC_EXPERIMENT" \
-  --isolation-receipt "$PWD/runs/hcc-reproduction-validation/isolation.json" \
+  --isolation-receipt "$PWD/runs/hcc-isolation.json" \
   --platforms ama --ama-model discovery-sage-a1.5
-python -m ama.hcc_experiment run --experiment "$HCC_EXPERIMENT"
+env HTTP_PROXY= HTTPS_PROXY= ALL_PROXY= http_proxy= https_proxy= all_proxy= \
+  NO_PROXY='*' no_proxy='*' \
+  python -m ama.hcc_experiment run --experiment "$HCC_EXPERIMENT"
 python -m ama.hcc_experiment evaluate --experiment "$HCC_EXPERIMENT"
 ```
 
-当前注册的Discovery参数为 `temperature=1.0, max_tokens=8192`；未指定OpenAI的high或service_tier参数。
+当前注册的Discovery参数为 `temperature=1.0, max_tokens=8192`，8192 是每次模型请求的输出上限，
+包含模型报告的推理 token；未指定OpenAI的high或service_tier参数。
 不要将这些未指定参数报告为high/default。认证沿用 `DISCOVERY_API_KEY`，不在实验配置中保存密钥。
 首次使用新的模型接入前，先在合成数据上使用同样选项加 `--synthetic-smoke` 验证父子调用、
 计算和输出绑定。每个真实组合仍只尝试一次，全部预测冻结后再评分。

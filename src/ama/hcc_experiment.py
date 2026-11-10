@@ -72,6 +72,20 @@ def source_files(repo):
             repo / 'ama.json', repo / 'pyproject.toml']
 
 
+def historical_run(history, condition, entry):
+    """Resolve a recorded run under this archive, independent of its old mount."""
+    if not isinstance(entry, str) or condition not in CONDITIONS:
+        raise ValueError('invalid historical run index')
+    parts = Path(entry).parts
+    if len(parts) < 3 or parts[-3:-1] != ('runs', condition) or parts[-1] in ('.', '..'):
+        raise ValueError('historical run index must end in runs/condition/run-id')
+    runs = Path(history).resolve() / 'runs'
+    run = runs / condition / parts[-1]
+    if not run.resolve().is_relative_to(runs) or not run.is_dir():
+        raise ValueError('historical run missing or outside the supplied archive')
+    return run
+
+
 def prepare(source, history, out, *, image, isolation_receipt=None, cli=None,
             model_config=None, synthetic_smoke=False, ama_model='sol', platforms=PLATFORMS):
     source, history, out = Path(source).resolve(), Path(history).resolve(), Path(out).resolve()
@@ -154,7 +168,7 @@ def prepare(source, history, out, *, image, isolation_receipt=None, cli=None,
         archived_lock = read_json(history / 'predictions-frozen.json')['files']
         index = read_json(history / 'run-index.json')
         for condition in CONDITIONS:
-            run = Path(index[condition])
+            run = historical_run(history, condition, index[condition])
             for eid in ids:
                 for name in ('decision.json', 'summary.json'):
                     path = run / 'cases' / eid / name
@@ -447,7 +461,8 @@ def main(argv=None):
     commands = parser.add_subparsers(dest='command', required=True)
     prep = commands.add_parser('prepare')
     prep.add_argument('--source', type=Path, required=True)
-    prep.add_argument('--history', type=Path, required=True)
+    prep.add_argument('--history', type=Path, required=True,
+                      help='required historical17 archive: patient identity, locked references and baseline predictions; use its local NAS mount path')
     prep.add_argument('--out', type=Path, required=True)
     prep.add_argument('--image', default='ama-hcc-scientific:20261109')
     prep.add_argument('--isolation-receipt', type=Path)
