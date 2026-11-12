@@ -430,6 +430,7 @@ def test_candidate_reuse_or_deploy_has_explicit_release_and_state(
         assert result['tools_release_manifest'] == str(release)
     assert 'TOOLS_TOKEN' not in json.dumps(calls[0].get('token', {}))
     tools = json.loads(Path(result['remote_tools']).read_text())
+    assert Path(result['remote_tools']).stat().st_mode & 0o777 == 0o444
     assert tools == {**before_readiness, 'base_url': cfg['base_url'], 'token_env': 'TOOLS_TOKEN'}
     assert readiness == before_readiness
     assert dict(os.environ) == before_environment

@@ -240,6 +240,8 @@ def prepare_candidate(operator, repo, head, build, release_sha, private):
     client = {**result['client'], 'base_url': cfg['base_url'].format(port=candidate.host_port),
               'token_env': candidate.token_env}
     write(private/'candidate.json', result['manifest']); write(private/'tools.json', client)
+    # Only the env name is stored here; the credential is passed separately.
+    (private/'tools.json').chmod(0o444)
     write(private/'candidate-operation.json', {'changed': changed, 'payload': payload})
     write(private/'candidate-config.json', candidate.model_dump(by_alias=True))
     return {'remote_tools': str(private/'tools.json'), 'candidate_manifest': str(private/'candidate.json'),

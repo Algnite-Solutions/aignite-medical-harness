@@ -137,6 +137,11 @@ def export_context(repo: Path, code_sha: str, output: Path):
         path = output / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
+    # The private context stays 0700; its bind-mounted code must be readable
+    # by the container's non-root user even under the runner's 0077 umask.
+    source = output / 'src'
+    for path in (source, *source.rglob('*')):
+        path.chmod(0o755 if path.is_dir() else 0o444)
     (output / 'context-manifest.json').write_bytes(_json(manifest))
     return {'status': 'exported', 'code_sha': code_sha, 'context_sha256': _sha(_json(manifest)),
             'files': len(selected)}

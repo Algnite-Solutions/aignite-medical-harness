@@ -1,6 +1,7 @@
 """Deployment boundaries: immutable inputs, owned candidates and honest failure state."""
 from tests.support.deployment import BASE, make_release, image_inspection, fake_docker, make_git_export, fake_builder
 import json
+import os
 from pathlib import Path
 import subprocess
 
@@ -122,11 +123,20 @@ def test_owned_state_rejects_generated_configuration_drift(candidate, monkeypatc
 
 
 
-def test_build_context_uses_committed_allowlist_not_working_data_or_secrets(tmp_path):
+@pytest.mark.parametrize('umask', [0o022, 0o077])
+def test_build_context_uses_committed_allowlist_not_working_data_or_secrets(tmp_path, umask):
     repo, sha = make_git_export(tmp_path)
     output = tmp_path / 'context'
-    result = d.export_context(repo, sha, output)
+    old_umask = os.umask(umask)
+    try:
+        result = d.export_context(repo, sha, output)
+    finally:
+        os.umask(old_umask)
     assert result['status'] == 'exported'
+    assert output.stat().st_mode & 0o777 == 0o700
+    assert (output / 'src').stat().st_mode & 0o777 == 0o755
+    assert (output / 'src/ama').stat().st_mode & 0o777 == 0o755
+    assert (output / 'src/ama/__init__.py').stat().st_mode & 0o777 == 0o444
     assert (output / 'src/ama/__init__.py').read_bytes() == b'original'
     assert not (output / '.git').exists() and not (output / '.env').exists()
     assert not (output / 'local_data').exists() and not (output / 'src/ama/credentials.json').exists()
