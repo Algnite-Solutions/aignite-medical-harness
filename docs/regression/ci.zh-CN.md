@@ -36,7 +36,7 @@ DGX 使用 `aignitelab` 的 rootless Docker，通过 `/run/user/<uid>/docker.soc
 
 ## 首次安装
 
-以下操作从**已审阅的 checkout** 执行，不能运行未经审阅的 PR 安装脚本。工作流固定使用上表路径，安装时应使用脚本默认值。
+以下操作从**已审阅的 checkout** 执行，不能运行未经审阅的 PR 安装脚本。安装脚本与工作流统一使用上表中的账户和路径。
 
 1. 先确认 Linux ARM64、Python 3.11+、rootless Docker 和 GitHub CLI 已就绪。GitHub 账号须有本仓库 runner 注册权限；网络按管理员已有设置，不自动修改代理。
 2. 以 `aignitelab` 运行 `bash scripts/setup_dgx_runner.sh`。脚本创建 SSD 上的独立环境，安装可信协调器依赖，校验官方 runner ARM64 下载包的 SHA-256 并注册 `ama-dgx`，不启动 listener。

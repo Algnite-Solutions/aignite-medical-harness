@@ -30,40 +30,42 @@ def staging(module, folder, runtime):
     return operator
 
 
-def test_dgx_staging_validates_local_paths_and_credential_names(tmp_path):
+def test_dgx_staging_validates_local_paths_and_credential_names(tmp_path, monkeypatch):
     module = load_script('install_dgx_ci_config.py')
     runtime = tmp_path / 'runtime'
+    monkeypatch.setattr(module, 'RUNTIME', runtime)
     operator = staging(module, tmp_path, runtime)
-    env, key = module.validate(tmp_path, runtime)
+    env, key = module.validate(tmp_path)
     assert key == 'AMA_STEP5_REAL_CDM_TOKEN' and set(env) == module.SECRET_NAMES
     operator['tools']['transport'] = 'ssh'
     (tmp_path / 'ci.json').write_text(json.dumps(operator))
     with pytest.raises(ValueError, match='local DGX'):
-        module.validate(tmp_path, runtime)
+        module.validate(tmp_path)
     staging(module, tmp_path, runtime)
     (tmp_path / 'runner-env.json').write_text('{"GITHUB_TOKEN":"synthetic"}')
     with pytest.raises(ValueError, match='credentials'):
-        module.validate(tmp_path, runtime)
+        module.validate(tmp_path)
 
 
-def test_dgx_staging_rejects_nas_runtime_and_symlinks(tmp_path):
+def test_dgx_staging_rejects_nas_runtime_and_symlinks(tmp_path, monkeypatch):
     module = load_script('install_dgx_ci_config.py')
     runtime = tmp_path / 'runtime'
+    monkeypatch.setattr(module, 'RUNTIME', runtime)
     operator = staging(module, tmp_path, runtime)
     operator['nas_root'] = str(tmp_path)
     (tmp_path / 'ci.json').write_text(json.dumps(operator))
     with pytest.raises(ValueError, match='separate from NAS'):
-        module.validate(tmp_path, runtime)
+        module.validate(tmp_path)
     staging(module, tmp_path, runtime)
     (tmp_path / 'models.json').unlink()
     (tmp_path / 'models.json').symlink_to(tmp_path / 'site.json')
     with pytest.raises(ValueError, match='symlink'):
-        module.validate(tmp_path, runtime)
+        module.validate(tmp_path)
 
 
 def test_systemd_uses_rootless_user_and_dgx_local_runtime():
     module = load_script('install_dgx_ci_config.py')
-    unit = module.service('aignitelab', 1001, Path('/home/aignitelab/ama-ci-runtime'))
+    unit = module.service(1001)
     assert 'User=aignitelab' in unit
     assert 'DOCKER_HOST=unix:///run/user/1001/docker.sock' in unit
     assert '/etc/ama/ci/start_dgx_ci.py' in unit and 'StandardOutput=journal' in unit
