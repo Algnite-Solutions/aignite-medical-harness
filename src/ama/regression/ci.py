@@ -1,6 +1,6 @@
 """Trusted default-branch coordinator; target commit code executes only in Docker.
 
-Operator configuration and detailed output stay on the dedicated mini account.
+Operator configuration and detailed output stay on the DGX runner account.
 The GitHub artifact is rebuilt from fixed aggregate/identity field allowlists.
 """
 from __future__ import annotations
@@ -184,11 +184,17 @@ print(json.dumps({'manifest':result,'client':client}))
 
 
 def remote(config, payload):
-    require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.@-]*', config['ssh_host']) is not None)
-    require(Path(config['python']).is_absolute() and Path(config['ssh_config']).is_absolute())
-    command = shlex.join([config['python'], '-c', REMOTE])
-    result = subprocess.run(['ssh', '-F', config['ssh_config'], '-o', 'BatchMode=yes',
-                             '-o', 'StrictHostKeyChecking=yes', config['ssh_host'], command],
+    require(Path(config['python']).is_absolute())
+    command = [config['python'], '-c', REMOTE]
+    transport = config.get('transport', 'ssh')
+    if transport == 'ssh':
+        require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.@-]*', config['ssh_host']) is not None)
+        require(Path(config['ssh_config']).is_absolute())
+        command = ['ssh', '-F', config['ssh_config'], '-o', 'BatchMode=yes',
+                   '-o', 'StrictHostKeyChecking=yes', config['ssh_host'], shlex.join(command)]
+    else:
+        require(transport == 'local')
+    result = subprocess.run(command,
                             input=json.dumps(payload), capture_output=True, text=True, check=True, timeout=600)
     return json.loads(result.stdout)
 
@@ -199,17 +205,23 @@ def prepare_candidate(operator, repo, head, build, release_sha, private):
     pinned = CandidateConfig.model_validate(read_json(Path(cfg['pinned_config'])))
     changed = pin_changes(repo, pinned.code_sha, head)
     if changed:
-        root = within(operator['releases_directory'], [operator['nas_root']])
         name = 'ci-' + private.parent.name
-        publish_release(build/'release.json', release_sha, root, name)
-        published = root/name/'release.json'
-        remote_release = Path(cfg['remote_nas_root']) / published.relative_to(operator['nas_root'])
+        local = cfg.get('transport', 'ssh') == 'local'
+        if local:
+            published = (build / 'release.json').resolve()
+            remote_release = published
+            state = str(private / 'candidate' / 'state')
+        else:
+            root = within(operator['releases_directory'], [operator['nas_root']])
+            publish_release(build/'release.json', release_sha, root, name)
+            published = root/name/'release.json'
+            remote_release = Path(cfg['remote_nas_root']) / published.relative_to(operator['nas_root'])
+            state = str(Path(cfg['state_root'])/('candidate-' + name)/'state')
         values = pinned.model_dump(by_alias=True)
         values.update(candidate='candidate-' + name, code_sha=head, release_manifest=str(remote_release),
                       release_sha256=release_sha, host_port=cfg['candidate_port_base'] +
                           int(hashlib.sha256(name.encode()).hexdigest()[:8], 16) % cfg['candidate_port_count'])
         candidate = CandidateConfig.model_validate(values)
-        state = str(Path(cfg['state_root'])/candidate.candidate/'state')
         action = 'deploy'
         tool_release = str(published)
     else:
@@ -491,7 +503,7 @@ def retain_30_days(root, *, now=None):
 
 def trusted_config(path):
     path = Path(path)
-    require(path.is_absolute() and path.is_relative_to('/usr/local/etc/ama'))
+    require(path.is_absolute() and any(path.is_relative_to(root) for root in ('/etc/ama', '/usr/local/etc/ama')))
     no_symlinks(path)
     for entry in (path, *path.parents):
         st = entry.stat()
@@ -518,8 +530,9 @@ def main(argv=None):
         operator = read_json(args.operator)
         for name in ('site_config', 'execution_config'):
             trusted_config(operator[name])
-        for name in ('pinned_config', 'ssh_config'):
-            trusted_config(operator['tools'][name])
+        trusted_config(operator['tools']['pinned_config'])
+        if operator['tools'].get('transport', 'ssh') == 'ssh':
+            trusted_config(operator['tools']['ssh_config'])
         execution = read_json(Path(operator['execution_config']))
         trusted_config(execution['model_config_file'])
         require(operator.get('schema') == 'ama-ci-operator-v1')

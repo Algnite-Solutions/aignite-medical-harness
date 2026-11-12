@@ -33,13 +33,13 @@ jobs:
     if: >-
       github.event.repository.private == true &&
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, macOS, ARM64, ama-mini]
+    runs-on: [self-hosted, Linux, ARM64, ama-dgx]
     # 210-minute sample suite plus local build, candidate readiness and cleanup.
     # Full uses the separately measured operator budget, capped by this job ceiling.
     timeout-minutes: ${{ inputs.suite == 'full' && 4320 || 240 }}
     env:
-      AMA_CI_CONFIG: /usr/local/etc/ama/ci.json
-      AMA_CI_RUNTIME: /Users/leahai/ama-ci-runtime
+      AMA_CI_CONFIG: /etc/ama/ci/ci.json
+      AMA_CI_RUNTIME: /home/aignitelab/ama-ci-runtime
       TASK_SUITE: ${{ inputs.suite || 'sample' }}
       TASK_BENCHMARK: ${{ inputs.benchmark || 'all' }}
       TARGET_PR: ${{ inputs.pull_request || 0 }}
@@ -77,7 +77,7 @@ jobs:
               ...context.repo, name: 'AMA private regression', head_sha: sha,
               status: 'in_progress',
               details_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
-              output: {title: 'Regression preparing on mini', summary: 'Configured DGX evaluation; performance will be reported after scoring.'}
+              output: {title: 'Regression preparing on DGX', summary: 'On-demand evaluation; performance will be reported after scoring.'}
             });
             core.setOutput('check-id', String(result.data.id));
       - name: Run isolated regression
@@ -105,9 +105,9 @@ jobs:
         with:
           name: ama-regression-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            /Users/leahai/ama-ci-runtime/runs/${{ github.run_id }}-${{ github.run_attempt }}/public/report.json
-            /Users/leahai/ama-ci-runtime/runs/${{ github.run_id }}-${{ github.run_attempt }}/public/junit.xml
-            /Users/leahai/ama-ci-runtime/runs/${{ github.run_id }}-${{ github.run_attempt }}/public/summary.md
+            ${{ env.AMA_CI_RUNTIME }}/runs/${{ github.run_id }}-${{ github.run_attempt }}/public/report.json
+            ${{ env.AMA_CI_RUNTIME }}/runs/${{ github.run_id }}-${{ github.run_attempt }}/public/junit.xml
+            ${{ env.AMA_CI_RUNTIME }}/runs/${{ github.run_id }}-${{ github.run_attempt }}/public/summary.md
           if-no-files-found: warn
           retention-days: 30
       - name: Associate final aggregate status with the tested head

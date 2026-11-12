@@ -184,6 +184,19 @@ def test_remote_command_quotes_paths_and_keeps_tokens_out_of_command(monkeypatch
     with pytest.raises(RegressionError): ci.remote({**cfg, 'ssh_host': '-oProxyCommand=bad'}, {})
 
 
+def test_dgx_candidate_runs_locally_without_ssh(monkeypatch):
+    seen = []
+    monkeypatch.setattr(ci.subprocess, 'run', lambda command, **kw: seen.append((command, kw)) or SimpleNamespace(stdout='{}'))
+    cfg = {'transport': 'local', 'python': '/home/aignitelab/ama-ci-runtime/venv/bin/python'}
+    payload = {'token_file': '/private/candidate.token', 'action': 'status'}
+    assert ci.remote(cfg, payload) == {}
+    command, kwargs = seen[0]
+    assert command == [cfg['python'], '-c', ci.REMOTE]
+    assert '/private/candidate.token' not in command
+    assert json.loads(kwargs['input']) == payload
+    with pytest.raises(RegressionError): ci.remote({**cfg, 'transport': 'unexpected'}, payload)
+
+
 def test_retention_only_completed_owned_directories(tmp_path):
     for name, marker in [('1-1', {'finished_at': 1}), ('2-1', None),
                          ('3-1', {'finished_at': 1, 'candidate_retained': True}),
@@ -205,6 +218,9 @@ def test_workflow_runs_on_demand_with_trusted_main_and_no_raw_upload():
     assert 'ref: refs/heads/main' in text and 'target-${{ github.run_id }}-${{ github.run_attempt }}' in text
     assert 'pull_request_target:' not in text
     assert '--pull-request "$TARGET_PR"' in text
+    assert 'runs-on: [self-hosted, Linux, ARM64, ama-dgx]' in text
+    assert 'AMA_CI_RUNTIME: /home/aignitelab/ama-ci-runtime' in text
+    assert '/Users/leahai' not in text and 'ama-mini' not in text
     assert 'pip install' not in text and 'PYTHONPATH: ${{ github.workspace }}/trusted/src' in text
     paths = text.split('path: |')[1:]
     assert all('/private/' not in block.split('if-no-files-found:')[0] for block in paths)
@@ -357,8 +373,9 @@ def ci_tools_server(environment):
 
 @pytest.mark.parametrize('changed', [False, True])
 @pytest.mark.parametrize('remote_env', ['AMA_TOOLS_TOKEN', 'OTHER_LOCAL_SECRET'])
+@pytest.mark.parametrize('transport', ['ssh', 'local'])
 def test_candidate_reuse_or_deploy_has_explicit_release_and_state(
-        tmp_path, monkeypatch, changed, remote_env, ci_tools_server):
+        tmp_path, monkeypatch, changed, remote_env, transport, ci_tools_server):
     from ama.deployment import CandidateConfig
     from tests.support.deployment import make_release
     release = make_release(tmp_path/'release')
@@ -372,13 +389,15 @@ def test_candidate_reuse_or_deploy_has_explicit_release_and_state(
     private = tmp_path/'123-1'/'private'; private.mkdir(parents=True)
     environment, port = ci_tools_server
     dataset, _, service, original_client = environment
-    cfg = {'pinned_config': str(conf), 'pinned_state': '/operator/candidates/candidate-pinned/state',
+    cfg = {'transport': transport, 'pinned_config': str(conf), 'pinned_state': '/operator/candidates/candidate-pinned/state',
            'pinned_release_manifest': str(release), 'remote_nas_root': '/remote/nas',
            'state_root': '/operator/candidates', 'token_file': '/operator/token',
            'candidate_port_base': 19000, 'candidate_port_count': 100,
            'base_url': f'http://127.0.0.1:{port}'}
     operator = {'tools': cfg, 'nas_root': str(tmp_path), 'releases_directory': str(published)}
     monkeypatch.setattr(ci, 'pin_changes', lambda *a: changed)
+    if transport == 'local':
+        monkeypatch.setattr(ci, 'publish_release', lambda *a: pytest.fail('local run must not write a NAS release'))
     monkeypatch.setenv('TOOLS_TOKEN', 'synthetic-token')
     monkeypatch.setenv('AMA_TOOLS_TOKEN', 'wrong-container-token')
     monkeypatch.setenv('OTHER_LOCAL_SECRET', 'wrong-unrelated-secret')
@@ -399,8 +418,12 @@ def test_candidate_reuse_or_deploy_has_explicit_release_and_state(
     assert calls[0]['action'] == ('deploy' if changed else 'status')
     assert (cleanup is not None) == changed
     if changed:
-        assert calls[0]['state'] == '/operator/candidates/candidate-ci-123-1/state'
-        assert calls[0]['config']['release_manifest'] == '/remote/nas/published/ci-123-1/release.json'
+        if transport == 'local':
+            assert calls[0]['state'] == str(private / 'candidate' / 'state')
+            assert calls[0]['config']['release_manifest'] == str(release)
+        else:
+            assert calls[0]['state'] == '/operator/candidates/candidate-ci-123-1/state'
+            assert calls[0]['config']['release_manifest'] == '/remote/nas/published/ci-123-1/release.json'
         assert 19000 <= calls[0]['config']['host_port'] < 19100
     else:
         assert calls[0]['config']['host_port'] == 18082
