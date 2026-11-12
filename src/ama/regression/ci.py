@@ -18,6 +18,7 @@ import shutil
 import signal
 import subprocess
 import time
+import urllib.request
 
 from .config import REGISTRY, RegressionError, Site
 from .execution import ExecutionConfig, execute_suite, notify_progress, source_identity
@@ -95,13 +96,38 @@ def identity(event_name, event, *, run_id, run_attempt):
                       trigger_run_id=str(run['id']), trigger_run_attempt=str(run.get('run_attempt', 1)))
     elif event_name == 'workflow_dispatch':
         require(event.get('ref') == 'refs/heads/main')
-        head = event.get('head_sha')  # supplied from the trusted workflow's github.sha
+        head = event.get('head_sha')  # actual target checkout, checked against GitHub for PRs
         common.update(event='workflow_dispatch', ref='refs/heads/main', head_sha=head, base_sha=None)
+        if pr := event.get('selected_pull_request'):
+            require(pr['state'] == 'open' and pr['base']['ref'] == 'main')
+            require(pr['head']['repo']['id'] == repo['id'] and pr['base']['repo']['id'] == repo['id'])
+            require(pr['head']['sha'] == head)
+            common.update(ref=f"refs/pull/{pr['number']}/head", base_sha=pr['base']['sha'],
+                          pull_request_number=pr['number'])
     else:
         raise RegressionError('ci_precondition_failed')
     require(isinstance(common['head_sha'], str) and SHA.fullmatch(common['head_sha']))
     require(common['base_sha'] is None or SHA.fullmatch(common['base_sha']))
     return common
+
+
+def dispatch_target(event, head_sha, pull_request=0):
+    """Resolve an internal PR through GitHub, and reject a head that moved after checkout."""
+    require(event['repository'].get('private') is True and event.get('ref') == 'refs/heads/main')
+    require(type(pull_request) is int and pull_request >= 0)
+    event = {**event, 'head_sha': head_sha}
+    if pull_request:
+        repository = event['repository']['full_name']
+        require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repository) is not None)
+        token = os.environ['AMA_PROGRESS_GITHUB_TOKEN']
+        request = urllib.request.Request(
+            f'https://api.github.com/repos/{repository}/pulls/{pull_request}',
+            headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json'})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            pr = json.load(response)
+        require(pr['number'] == pull_request)
+        event['selected_pull_request'] = pr
+    return event
 
 
 def select(site, benchmark, suite, event):
@@ -479,10 +505,14 @@ def main(argv=None):
     p.add_argument('--event-name', required=True); p.add_argument('--run-id', required=True); p.add_argument('--run-attempt', required=True)
     p.add_argument('--repo', type=Path, required=True); p.add_argument('--output', type=Path, required=True)
     p.add_argument('--suite', default='sample'); p.add_argument('--benchmark', default='all'); p.add_argument('--dispatch-sha')
+    p.add_argument('--pull-request', type=int, default=0)
     args = p.parse_args(argv)
     try:
         event = read_json(args.event)
-        if args.event_name == 'workflow_dispatch': event['head_sha'] = args.dispatch_sha
+        if args.event_name == 'workflow_dispatch':
+            event = dispatch_target(event, args.dispatch_sha, args.pull_request)
+        else:
+            require(args.pull_request == 0)
         context = identity(args.event_name, event, run_id=args.run_id, run_attempt=args.run_attempt)
         trusted_config(args.operator)
         operator = read_json(args.operator)

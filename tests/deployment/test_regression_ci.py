@@ -49,6 +49,43 @@ def test_main_and_manual_identity():
     with pytest.raises(RegressionError): ci.identity('workflow_dispatch', manual, run_id='1', run_attempt='1')
 
 
+def test_manual_pr_resolves_exact_head_through_github(monkeypatch):
+    import io
+    manual = {'repository': event()['repository'], 'ref': 'refs/heads/main'}
+    pr = {**event()['workflow_run']['pull_requests'][0], 'state': 'open'}
+    monkeypatch.setenv('AMA_PROGRESS_GITHUB_TOKEN', 'synthetic-token')
+    seen = []
+    def fetch(request, **kwargs):
+        seen.append((request.full_url, kwargs))
+        return io.StringIO(json.dumps(pr))
+    monkeypatch.setattr(ci.urllib.request, 'urlopen', fetch)
+    selected = ci.dispatch_target(manual, 'a'*40, 20)
+    result = ci.identity('workflow_dispatch', selected, run_id='1', run_attempt='1')
+    assert result['event'] == 'workflow_dispatch'
+    assert result['pull_request_number'] == 20 and result['ref'] == 'refs/pull/20/head'
+    assert result['head_sha'] == 'a'*40 and result['base_sha'] == 'b'*40
+    assert seen == [('https://api.github.com/repos/org/repo/pulls/20', {'timeout': 15})]
+    assert 'selected_pull_request' not in manual
+    for change in ('fork', 'closed', 'moved', 'wrong-base'):
+        value = copy.deepcopy(selected)
+        target = value['selected_pull_request']
+        if change == 'fork': target['head']['repo']['id'] = 99
+        if change == 'closed': target['state'] = 'closed'
+        if change == 'moved': target['head']['sha'] = 'c'*40
+        if change == 'wrong-base': target['base']['ref'] = 'other'
+        with pytest.raises(RegressionError):
+            ci.identity('workflow_dispatch', value, run_id='1', run_attempt='1')
+
+
+def test_manual_main_needs_no_github_request(monkeypatch):
+    manual = {'repository': event()['repository'], 'ref': 'refs/heads/main'}
+    monkeypatch.setattr(ci.urllib.request, 'urlopen', lambda *a, **kw: pytest.fail('unexpected request'))
+    selected = ci.dispatch_target(manual, 'a'*40)
+    assert ci.identity('workflow_dispatch', selected, run_id='1', run_attempt='1')['base_sha'] is None
+    for number in (-1, True, '20'):
+        with pytest.raises(RegressionError): ci.dispatch_target(manual, 'a'*40, number)
+
+
 def site():
     return Site.model_validate({'schema': 'ama-regression-site-v1', 'benchmarks': {
         'mimic-cdm': {'enabled': True, 'view': 'interactive'}, 'mimic-cxr': {'enabled': True},
@@ -158,14 +195,16 @@ def test_retention_only_completed_owned_directories(tmp_path):
     assert all((tmp_path/n).exists() for n in ['2-1', '3-1', 'not-owned'])
 
 
-def test_workflow_uses_trusted_main_private_queue_and_no_raw_upload():
+def test_workflow_runs_on_demand_with_trusted_main_and_no_raw_upload():
     text = Path('.github/workflows/regression.yml').read_text()
-    assert 'workflow_run:' in text and 'types: [completed]' in text
+    assert 'workflow_dispatch:' in text and 'pull_request:' in text
+    assert 'workflow_run:' not in text and 'types: [completed]' not in text
     assert 'github.event.repository.private == true' in text
-    assert 'head_repository.full_name == github.repository' in text
+    assert 'github.ref == \'refs/heads/main\'' in text
     assert 'queue: max' in text and 'cancel-in-progress: false' in text
     assert 'ref: refs/heads/main' in text and 'target-${{ github.run_id }}-${{ github.run_attempt }}' in text
     assert 'pull_request_target:' not in text
+    assert '--pull-request "$TARGET_PR"' in text
     assert 'pip install' not in text and 'PYTHONPATH: ${{ github.workspace }}/trusted/src' in text
     paths = text.split('path: |')[1:]
     assert all('/private/' not in block.split('if-no-files-found:')[0] for block in paths)
