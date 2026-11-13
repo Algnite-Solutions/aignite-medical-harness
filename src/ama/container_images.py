@@ -137,8 +137,7 @@ def export_context(repo: Path, code_sha: str, output: Path):
         path = output / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
-    # The private context stays 0700; its bind-mounted code must be readable
-    # by the container's non-root user even under the runner's 0077 umask.
+    # 外层私有目录仍为 0700；只放开源码读取，供容器内非 root 用户挂载使用。
     source = output / 'src'
     for path in (source, *source.rglob('*')):
         path.chmod(0o755 if path.is_dir() else 0o444)

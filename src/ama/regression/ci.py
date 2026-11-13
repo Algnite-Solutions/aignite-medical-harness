@@ -1,7 +1,6 @@
-"""Trusted default-branch coordinator; target commit code executes only in Docker.
+"""用可信 main 代码协调回归，待测代码只在 Docker 内执行。
 
-Operator configuration and detailed output stay on the DGX runner account.
-The GitHub artifact is rebuilt from fixed aggregate/identity field allowlists.
+配置和详细结果留在 DGX，GitHub 产物只包含白名单内的聚合信息。
 """
 from __future__ import annotations
 
@@ -29,7 +28,7 @@ from ..container_images import build_images, export_context, publish_release, re
 from ..deployment import candidate_identity_sha256
 
 TASKS = ('mimic-cdm', 'mimic-cxr')
-# 2026-11-09 sample runs hit the old 60-minute CDM and 300-second request caps.
+# 2026-11-09 的 sample 实测触及 CDM 60 分钟和单次请求 300 秒上限。
 SECONDS = {'mimic-cdm': 7200, 'mimic-cxr': 3600}
 SAMPLE_REQUEST_TIMEOUT_SECONDS = 600
 SAMPLE_SUITE_SECONDS = 12600
@@ -96,7 +95,7 @@ def identity(event_name, event, *, run_id, run_attempt):
                       trigger_run_id=str(run['id']), trigger_run_attempt=str(run.get('run_attempt', 1)))
     elif event_name == 'workflow_dispatch':
         require(event.get('ref') == 'refs/heads/main')
-        head = event.get('head_sha')  # actual target checkout, checked against GitHub for PRs
+        head = event.get('head_sha')  # 实际检出的 SHA；PR 还须与 GitHub 核对。
         common.update(event='workflow_dispatch', ref='refs/heads/main', head_sha=head, base_sha=None)
         if pr := event.get('selected_pull_request'):
             require(pr['state'] == 'open' and pr['base']['ref'] == 'main')
@@ -112,7 +111,7 @@ def identity(event_name, event, *, run_id, run_attempt):
 
 
 def dispatch_target(event, head_sha, pull_request=0):
-    """Resolve an internal PR through GitHub, and reject a head that moved after checkout."""
+    """查询仓库内的 PR，稍后核验其 head 是否与检出的版本一致。"""
     require(event['repository'].get('private') is True and event.get('ref') == 'refs/heads/main')
     require(type(pull_request) is int and pull_request >= 0)
     event = {**event, 'head_sha': head_sha}
@@ -208,6 +207,7 @@ def prepare_candidate(operator, repo, head, build, release_sha, private):
         name = 'ci-' + private.parent.name
         local = cfg.get('transport', 'ssh') == 'local'
         if local:
+            # DGX 本机执行时，临时 release 和 state 留在本次 run，不写 NAS。
             published = (build / 'release.json').resolve()
             remote_release = published
             state = str(private / 'candidate' / 'state')
@@ -240,7 +240,7 @@ def prepare_candidate(operator, repo, head, build, release_sha, private):
     client = {**result['client'], 'base_url': cfg['base_url'].format(port=candidate.host_port),
               'token_env': candidate.token_env}
     write(private/'candidate.json', result['manifest']); write(private/'tools.json', client)
-    # Only the env name is stored here; the credential is passed separately.
+    # 这里只含凭据的环境变量名，可供容器读取；凭据值另行传入。
     (private/'tools.json').chmod(0o444)
     write(private/'candidate-operation.json', {'changed': changed, 'payload': payload})
     write(private/'candidate-config.json', candidate.model_dump(by_alias=True))

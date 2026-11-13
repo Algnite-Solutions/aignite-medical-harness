@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Start the DGX listener with reviewed configuration and private credentials."""
+"""检查配置、凭据和依赖，再启动 DGX runner。"""
 import json
 import os
 from pathlib import Path
@@ -9,6 +9,7 @@ CONFIG = Path('/etc/ama/ci')
 
 
 def check_config_permissions():
+    # 配置及父目录由 root 管理，任务代码不能改写。
     for name in ('ci.json', 'site.json', 'execution.json', 'models.json', 'candidate.json'):
         path = CONFIG / name
         for entry in (path, *path.parents):
@@ -30,8 +31,9 @@ def main():
     if set(environment) != {'DGX_API_KEY', 'AMA_STEP5_REAL_CDM_TOKEN'} or any(
             not isinstance(value, str) or not value for value in environment.values()):
         raise SystemExit('Runner credential names invalid.')
+    # 固定使用当前用户的 rootless Docker，避免误连系统 Docker。
     os.environ['DOCKER_HOST'] = f'unix:///run/user/{os.getuid()}/docker.sock'
-    # A bounded child prevents a stalled NAS read from wedging the listener.
+    # 在子进程中限时检查，避免 NAS 卡住时阻塞 runner 启动。
     manifest = Path(operator['nas_root']) / 'processed/ama-evaluation/mimic-cxr/sample/manifest.json'
     try:
         result = subprocess.run(

@@ -1,6 +1,6 @@
 name: Private regression
 
-# Operators explicitly select a target. Coordinator code always comes from main.
+# 手动选择待测版本，协调器始终来自 main。
 on:
   workflow_dispatch:
     inputs:
@@ -34,8 +34,7 @@ jobs:
       github.event.repository.private == true &&
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Linux, ARM64, ama-dgx]
-    # 210-minute sample suite plus local build, candidate readiness and cleanup.
-    # Full uses the separately measured operator budget, capped by this job ceiling.
+    # sample 预留构建和清理时间；full 另用独立预算，最多 72 小时。
     timeout-minutes: ${{ inputs.suite == 'full' && 4320 || 240 }}
     env:
       AMA_CI_CONFIG: /etc/ama/ci/ci.json
@@ -65,7 +64,7 @@ jobs:
           printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
       - name: Mark the tested head pending
         id: head-check
-        continue-on-error: true  # A GitHub outage must not prevent local evaluation.
+        continue-on-error: true  # Check 写入失败时，仍继续本地评测。
         uses: actions/github-script@v8
         env:
           TARGET_SHA: ${{ steps.target.outputs.sha }}
