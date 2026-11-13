@@ -30,6 +30,7 @@ def main():
     if set(environment) != {'DGX_API_KEY', 'AMA_STEP5_REAL_CDM_TOKEN'} or any(
             not isinstance(value, str) or not value for value in environment.values()):
         raise SystemExit('Runner credential names invalid.')
+    os.environ['DOCKER_HOST'] = f'unix:///run/user/{os.getuid()}/docker.sock'
     # A bounded child prevents a stalled NAS read from wedging the listener.
     manifest = Path(operator['nas_root']) / 'processed/ama-evaluation/mimic-cxr/sample/manifest.json'
     try:

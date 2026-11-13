@@ -1,8 +1,7 @@
-"""Synthetic host setup checks; no administrator access or real clinical data."""
+"""DGX listener startup checks with synthetic configuration and dependencies."""
 import importlib.util
 import json
 import os
-from pathlib import Path
 import subprocess
 
 import pytest
@@ -17,61 +16,6 @@ def load_script(name):
     return module
 
 
-def staging(module, folder, runtime):
-    operator = json.loads((REPO / 'deploy/examples/ci-operator-dgx.json').read_text())
-    old_runtime = '/home/aignitelab/ama-ci-runtime'
-    operator = json.loads(json.dumps(operator).replace(old_runtime, str(runtime)))
-    records = {'ci.json': operator, 'site.json': {},
-               'execution.json': {'model_config_file': '/etc/ama/ci/models.json'},
-               'candidate.json': {'token_env': 'AMA_STEP5_REAL_CDM_TOKEN'}, 'models.json': {},
-               'runner-env.json': {key: 'synthetic-only' for key in module.SECRET_NAMES}}
-    for name, data in records.items():
-        (folder / name).write_text(json.dumps(data))
-    return operator
-
-
-def test_dgx_staging_validates_local_paths_and_credential_names(tmp_path, monkeypatch):
-    module = load_script('install_dgx_ci_config.py')
-    runtime = tmp_path / 'runtime'
-    monkeypatch.setattr(module, 'RUNTIME', runtime)
-    operator = staging(module, tmp_path, runtime)
-    env, key = module.validate(tmp_path)
-    assert key == 'AMA_STEP5_REAL_CDM_TOKEN' and set(env) == module.SECRET_NAMES
-    operator['tools']['transport'] = 'ssh'
-    (tmp_path / 'ci.json').write_text(json.dumps(operator))
-    with pytest.raises(ValueError, match='local DGX'):
-        module.validate(tmp_path)
-    staging(module, tmp_path, runtime)
-    (tmp_path / 'runner-env.json').write_text('{"GITHUB_TOKEN":"synthetic"}')
-    with pytest.raises(ValueError, match='credentials'):
-        module.validate(tmp_path)
-
-
-def test_dgx_staging_rejects_nas_runtime_and_symlinks(tmp_path, monkeypatch):
-    module = load_script('install_dgx_ci_config.py')
-    runtime = tmp_path / 'runtime'
-    monkeypatch.setattr(module, 'RUNTIME', runtime)
-    operator = staging(module, tmp_path, runtime)
-    operator['nas_root'] = str(tmp_path)
-    (tmp_path / 'ci.json').write_text(json.dumps(operator))
-    with pytest.raises(ValueError, match='separate from NAS'):
-        module.validate(tmp_path)
-    staging(module, tmp_path, runtime)
-    (tmp_path / 'models.json').unlink()
-    (tmp_path / 'models.json').symlink_to(tmp_path / 'site.json')
-    with pytest.raises(ValueError, match='symlink'):
-        module.validate(tmp_path)
-
-
-def test_systemd_uses_rootless_user_and_dgx_local_runtime():
-    module = load_script('install_dgx_ci_config.py')
-    unit = module.service(1001)
-    assert 'User=aignitelab' in unit
-    assert 'DOCKER_HOST=unix:///run/user/1001/docker.sock' in unit
-    assert '/etc/ama/ci/start_dgx_ci.py' in unit and 'StandardOutput=journal' in unit
-    assert 'UMask=0077' in unit and '/Users/' not in unit
-
-
 def listener(tmp_path, monkeypatch):
     module = load_script('start_dgx_ci.py')
     runtime = tmp_path / 'runtime'
@@ -81,6 +25,7 @@ def listener(tmp_path, monkeypatch):
     secret.chmod(0o600)
     (tmp_path / 'ci.json').write_text(json.dumps({'output_root': str(runtime / 'runs'), 'nas_root': '/synthetic-nas'}))
     monkeypatch.setattr(module, 'CONFIG', tmp_path)
+    monkeypatch.setenv('DOCKER_HOST', 'unix:///unwanted-system.sock')
     monkeypatch.setattr(module, 'check_config_permissions', lambda: None)
     return module, runtime
 
@@ -113,6 +58,7 @@ def test_listener_starts_with_private_credentials_only_after_preflight(tmp_path,
         environment.setattr(module.os, 'environ', dict(os.environ))
         module.main()
         assert module.os.environ['DGX_API_KEY'] == 'synthetic-model'
+        assert module.os.environ['DOCKER_HOST'] == f'unix:///run/user/{os.getuid()}/docker.sock'
     assert len(commands) == 2 and commands[1] == ['docker', 'info']
     assert launched[-1] == ('/bin/bash', ['/bin/bash', str(runtime / 'actions-runner/run.sh')])
 

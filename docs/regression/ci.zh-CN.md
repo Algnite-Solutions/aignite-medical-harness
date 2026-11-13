@@ -36,27 +36,58 @@ DGX 使用 `aignitelab` 的 rootless Docker，通过 `/run/user/<uid>/docker.soc
 
 ## 首次安装
 
-以下操作从**已审阅的 checkout** 执行，不能运行未经审阅的 PR 安装脚本。安装脚本与工作流统一使用上表中的账户和路径。
+安装由运维执行一次；仓库维护 [systemd 服务定义](../../deploy/ama-ci.service) 和每次启动的检查入口，不提供专门的下载器或配置安装程序。更新配置前，确认 runner 没有活动任务并已停止服务。
 
-1. 先确认 Linux ARM64、Python 3.11+、rootless Docker 和 GitHub CLI 已就绪。GitHub 账号须有本仓库 runner 注册权限；网络按管理员已有设置，不自动修改代理。
-2. 以 `aignitelab` 运行 `bash scripts/setup_dgx_runner.sh`。脚本创建 SSD 上的独立环境，安装可信协调器依赖，校验官方 runner ARM64 下载包的 SHA-256 并注册 `ama-dgx`，不启动 listener。
-3. 在权限 0700、不进 Git 的 staging 目录准备六个 JSON：`ci.json`、`site.json`、`execution.json`、`models.json`、`candidate.json`、`runner-env.json`。`ci.json` 可从 [DGX 模板](../../deploy/examples/ci-operator-dgx.json) 复制。模板里的图像/评分目录和 PINNED 都是占位符，必须替换。
-4. 复用已审阅的 site、execution、models、candidate 配置，把 Mac 路径改成实际 DGX/NAS 路径；execution 的 `model_config_file` 指向 `/etc/ama/ci/models.json`。site 的 NAS 根目录必须与 ci 一致，显式配置 CDM/CXR 数据锁、资源白名单、预算、pinned 工具的 code/release SHA 及可访问的端口。不能只替换路径而省略 pinned 服务的部署与 readiness 校验。
-5. `runner-env.json` 只包含 `DGX_API_KEY`、`AMA_STEP5_REAL_CDM_TOKEN` 两个凭据。不要把真实值放进命令行、Git 或日志。candidate 的 `token_env` 与对应名字一致。
-
-将 `staging` 指向实际私有目录，先检查，再由管理员安装：
+以 `aignitelab` 登录，从已审阅的项目目录准备独立环境。已有的环境和 runner 无需重装：
 
 ```sh
-staging="$HOME/ama-ci-staging"
-/home/aignitelab/ama-ci-runtime/venv/bin/python scripts/install_dgx_ci_config.py \
-  --staging "$staging" --check-only
-sudo /home/aignitelab/ama-ci-runtime/venv/bin/python scripts/install_dgx_ci_config.py \
-  --staging "$staging"
-sudo systemctl daemon-reload
-sudo systemctl enable --now ama-ci.service
+runtime="$HOME/ama-ci-runtime"
+umask 077
+mkdir -p "$runtime"/{actions-runner,secrets,runs}
+python3 -m venv "$runtime/venv"
+"$runtime/venv/bin/python" -m pip install '.[remote-tools]'
 ```
 
-安装脚本只安装文件和服务定义，前两条不会启动回归。启动器核验 root 管理的配置、私有凭据权限、NAS CXR sample manifest 及 Docker 可访问性，预检失败则不启动 listener。服务常驻表示等待手动任务，不代表持续跑评测。查看 listener 状态用 `systemctl status ama-ci.service`；详细病例记录在本地 run 目录，GitHub Actions 仅显示脱敏汇总。首次切换时需确认旧 mini listener 空闲后由管理员停用；本脚本不删除旧任务或历史结果。
+确认运行目录位于本地 SSD，rootless Docker 可用且已配置用户服务。按照 [GitHub 官方安装说明](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/add-runners)，选择 Linux ARM64，将校验过的官方 runner 解压到 `$runtime/actions-runner`。仓库管理员提供一次性注册 token，在终端隐藏输入后注册；无需在 DGX 保存管理员的长期 GitHub token：
+
+```sh
+cd "$runtime/actions-runner"
+read -rs -p 'Runner registration token: ' ACTIONS_RUNNER_INPUT_TOKEN
+export ACTIONS_RUNNER_INPUT_TOKEN
+./config.sh --unattended \
+  --url https://github.com/Algnite-Solutions/aignite-medical-harness \
+  --name ama-dgx --labels ama-dgx --work "$runtime/work"
+unset ACTIONS_RUNNER_INPUT_TOKEN
+```
+
+在不进 Git、权限 0700 的私有 staging 目录准备 `ci.json`、`site.json`、`execution.json`、`models.json`、`candidate.json`、`runner-env.json` 和 `candidate.token`。[DGX 配置模板](../../deploy/examples/ci-operator-dgx.json) 中的图像、评分目录和 PINNED 都须替换。实际目录、数据锁、模型配置、预算、pinned 工具的 code/release SHA 及 readiness 必须核对。
+
+`runner-env.json` 仅包含 `DGX_API_KEY` 和 `AMA_STEP5_REAL_CDM_TOKEN`；`candidate.token` 使用同一个工具 token。凭据不写进命令行、Git 或日志。以 `aignitelab` 安装私有凭据：
+
+```sh
+staging="$runtime/staging-pr36"
+install -m 600 "$staging/runner-env.json" "$runtime/secrets/runner-env.json"
+install -m 600 "$staging/candidate.token" "$runtime/secrets/candidate.token"
+```
+
+管理员从终端复制配置和服务定义，以下路径按实际已审阅的 checkout 修改：
+
+```sh
+project=/home/aignitelab/projects/cwb/aignite-medical-harness
+staging=/home/aignitelab/ama-ci-runtime/staging-pr36
+sudo install -d -o root -g aignitelab -m 750 /etc/ama/ci
+for name in ci site execution models candidate; do
+  sudo install -o root -g aignitelab -m 640 \
+    "$staging/$name.json" "/etc/ama/ci/$name.json"
+done
+sudo install -o root -g root -m 755 \
+  "$project/scripts/start_dgx_ci.py" /etc/ama/ci/start_dgx_ci.py
+sudo install -o root -g root -m 644 \
+  "$project/deploy/ama-ci.service" /etc/systemd/system/ama-ci.service
+sudo systemctl daemon-reload
+```
+
+预部署停在这里，runner 保持停止。工作流合并到 main 后，再执行 `sudo systemctl enable --now ama-ci.service`。启动器检查可信配置和凭据权限、NAS 清单及 rootless Docker；预检失败则不接单。listener 常驻等待手动任务，不代表持续评测。首次切换时确认旧 mini runner 空闲后由管理员停用，历史结果保留。
 
 ## 运行规则与结果
 
@@ -72,4 +103,4 @@ sudo systemctl enable --now ama-ci.service
 
 ## 验证边界
 
-本地合成测试覆盖手动 PR 身份校验、DGX 本机候选调用、NAS 不写入、安装配置及启动前检查；不会发起真实模型请求。工作流必须先经 review 合并到 main，再安装并验证真实 DGX runner 事件链。完成代码修改不表示已完成在线切换或临床回归验收。
+默认测试覆盖手动 PR 身份校验、DGX 本机候选调用、只读数据访问和启动前检查，不调用真实模型。DGX 已手动跑通 CXR、CDM 各 100 例的真实执行与评分；GitHub 手动派发、runner 接单和 Check 回传仍需在合并、部署后验收。
