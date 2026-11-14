@@ -1,0 +1,20 @@
+[Unit]
+Description=AMA on-demand DGX regression runner
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=aignitelab
+WorkingDirectory=/home/aignitelab/ama-ci-runtime/actions-runner
+ExecStart=/home/aignitelab/ama-ci-runtime/venv/bin/python /etc/ama/ci/start_dgx_ci.py
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+UMask=0077
+NoNewPrivileges=true
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=90
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

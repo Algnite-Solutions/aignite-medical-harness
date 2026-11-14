@@ -49,6 +49,43 @@ def test_main_and_manual_identity():
     with pytest.raises(RegressionError): ci.identity('workflow_dispatch', manual, run_id='1', run_attempt='1')
 
 
+def test_manual_pr_resolves_exact_head_through_github(monkeypatch):
+    import io
+    manual = {'repository': event()['repository'], 'ref': 'refs/heads/main'}
+    pr = {**event()['workflow_run']['pull_requests'][0], 'state': 'open'}
+    monkeypatch.setenv('AMA_PROGRESS_GITHUB_TOKEN', 'synthetic-token')
+    seen = []
+    def fetch(request, **kwargs):
+        seen.append((request.full_url, kwargs))
+        return io.StringIO(json.dumps(pr))
+    monkeypatch.setattr(ci.urllib.request, 'urlopen', fetch)
+    selected = ci.dispatch_target(manual, 'a'*40, 20)
+    result = ci.identity('workflow_dispatch', selected, run_id='1', run_attempt='1')
+    assert result['event'] == 'workflow_dispatch'
+    assert result['pull_request_number'] == 20 and result['ref'] == 'refs/pull/20/head'
+    assert result['head_sha'] == 'a'*40 and result['base_sha'] == 'b'*40
+    assert seen == [('https://api.github.com/repos/org/repo/pulls/20', {'timeout': 15})]
+    assert 'selected_pull_request' not in manual
+    for change in ('fork', 'closed', 'moved', 'wrong-base'):
+        value = copy.deepcopy(selected)
+        target = value['selected_pull_request']
+        if change == 'fork': target['head']['repo']['id'] = 99
+        if change == 'closed': target['state'] = 'closed'
+        if change == 'moved': target['head']['sha'] = 'c'*40
+        if change == 'wrong-base': target['base']['ref'] = 'other'
+        with pytest.raises(RegressionError):
+            ci.identity('workflow_dispatch', value, run_id='1', run_attempt='1')
+
+
+def test_manual_main_needs_no_github_request(monkeypatch):
+    manual = {'repository': event()['repository'], 'ref': 'refs/heads/main'}
+    monkeypatch.setattr(ci.urllib.request, 'urlopen', lambda *a, **kw: pytest.fail('unexpected request'))
+    selected = ci.dispatch_target(manual, 'a'*40)
+    assert ci.identity('workflow_dispatch', selected, run_id='1', run_attempt='1')['base_sha'] is None
+    for number in (-1, True, '20'):
+        with pytest.raises(RegressionError): ci.dispatch_target(manual, 'a'*40, number)
+
+
 def site():
     return Site.model_validate({'schema': 'ama-regression-site-v1', 'benchmarks': {
         'mimic-cdm': {'enabled': True, 'view': 'interactive'}, 'mimic-cxr': {'enabled': True},
@@ -147,6 +184,19 @@ def test_remote_command_quotes_paths_and_keeps_tokens_out_of_command(monkeypatch
     with pytest.raises(RegressionError): ci.remote({**cfg, 'ssh_host': '-oProxyCommand=bad'}, {})
 
 
+def test_dgx_candidate_runs_locally_without_ssh(monkeypatch):
+    seen = []
+    monkeypatch.setattr(ci.subprocess, 'run', lambda command, **kw: seen.append((command, kw)) or SimpleNamespace(stdout='{}'))
+    cfg = {'transport': 'local', 'python': '/home/aignitelab/ama-ci-runtime/venv/bin/python'}
+    payload = {'token_file': '/private/candidate.token', 'action': 'status'}
+    assert ci.remote(cfg, payload) == {}
+    command, kwargs = seen[0]
+    assert command == [cfg['python'], '-c', ci.REMOTE]
+    assert '/private/candidate.token' not in command
+    assert json.loads(kwargs['input']) == payload
+    with pytest.raises(RegressionError): ci.remote({**cfg, 'transport': 'unexpected'}, payload)
+
+
 def test_retention_only_completed_owned_directories(tmp_path):
     for name, marker in [('1-1', {'finished_at': 1}), ('2-1', None),
                          ('3-1', {'finished_at': 1, 'candidate_retained': True}),
@@ -158,14 +208,19 @@ def test_retention_only_completed_owned_directories(tmp_path):
     assert all((tmp_path/n).exists() for n in ['2-1', '3-1', 'not-owned'])
 
 
-def test_workflow_uses_trusted_main_private_queue_and_no_raw_upload():
+def test_workflow_runs_on_demand_with_trusted_main_and_no_raw_upload():
     text = Path('.github/workflows/regression.yml').read_text()
-    assert 'workflow_run:' in text and 'types: [completed]' in text
+    assert 'workflow_dispatch:' in text and 'pull_request:' in text
+    assert 'workflow_run:' not in text and 'types: [completed]' not in text
     assert 'github.event.repository.private == true' in text
-    assert 'head_repository.full_name == github.repository' in text
+    assert 'github.ref == \'refs/heads/main\'' in text
     assert 'queue: max' in text and 'cancel-in-progress: false' in text
     assert 'ref: refs/heads/main' in text and 'target-${{ github.run_id }}-${{ github.run_attempt }}' in text
     assert 'pull_request_target:' not in text
+    assert '--pull-request "$TARGET_PR"' in text
+    assert 'runs-on: [self-hosted, Linux, ARM64, ama-dgx]' in text
+    assert 'AMA_CI_RUNTIME: /home/aignitelab/ama-ci-runtime' in text
+    assert '/Users/leahai' not in text and 'ama-mini' not in text
     assert 'pip install' not in text and 'PYTHONPATH: ${{ github.workspace }}/trusted/src' in text
     paths = text.split('path: |')[1:]
     assert all('/private/' not in block.split('if-no-files-found:')[0] for block in paths)
@@ -261,7 +316,7 @@ def test_coordinator_build_run_cleanup_and_main_receipt(tmp_path, monkeypatch, t
         assert cfg['concurrency'] == 4
         assert cfg['source_directory'].endswith('/context/src')
         for name, budget in cfg['budgets']['sample'].items():
-            assert budget['request_timeout_seconds'] == 300 and budget['max_run_seconds'] == ci.SECONDS[name]
+            assert budget['request_timeout_seconds'] == 600 and budget['max_run_seconds'] == ci.SECONDS[name]
         if outcome == 'cancelled': raise KeyboardInterrupt
         source = ci.source_identity(Path(cfg['source_directory']))['sha256']
         report = {'suite': 'sample', 'status': 'passed' if outcome != 'failed' else 'incomplete',
@@ -318,8 +373,9 @@ def ci_tools_server(environment):
 
 @pytest.mark.parametrize('changed', [False, True])
 @pytest.mark.parametrize('remote_env', ['AMA_TOOLS_TOKEN', 'OTHER_LOCAL_SECRET'])
+@pytest.mark.parametrize('transport', ['ssh', 'local'])
 def test_candidate_reuse_or_deploy_has_explicit_release_and_state(
-        tmp_path, monkeypatch, changed, remote_env, ci_tools_server):
+        tmp_path, monkeypatch, changed, remote_env, transport, ci_tools_server):
     from ama.deployment import CandidateConfig
     from tests.support.deployment import make_release
     release = make_release(tmp_path/'release')
@@ -333,13 +389,15 @@ def test_candidate_reuse_or_deploy_has_explicit_release_and_state(
     private = tmp_path/'123-1'/'private'; private.mkdir(parents=True)
     environment, port = ci_tools_server
     dataset, _, service, original_client = environment
-    cfg = {'pinned_config': str(conf), 'pinned_state': '/operator/candidates/candidate-pinned/state',
+    cfg = {'transport': transport, 'pinned_config': str(conf), 'pinned_state': '/operator/candidates/candidate-pinned/state',
            'pinned_release_manifest': str(release), 'remote_nas_root': '/remote/nas',
            'state_root': '/operator/candidates', 'token_file': '/operator/token',
            'candidate_port_base': 19000, 'candidate_port_count': 100,
            'base_url': f'http://127.0.0.1:{port}'}
     operator = {'tools': cfg, 'nas_root': str(tmp_path), 'releases_directory': str(published)}
     monkeypatch.setattr(ci, 'pin_changes', lambda *a: changed)
+    if transport == 'local':
+        monkeypatch.setattr(ci, 'publish_release', lambda *a: pytest.fail('local run must not write a NAS release'))
     monkeypatch.setenv('TOOLS_TOKEN', 'synthetic-token')
     monkeypatch.setenv('AMA_TOOLS_TOKEN', 'wrong-container-token')
     monkeypatch.setenv('OTHER_LOCAL_SECRET', 'wrong-unrelated-secret')
@@ -360,14 +418,19 @@ def test_candidate_reuse_or_deploy_has_explicit_release_and_state(
     assert calls[0]['action'] == ('deploy' if changed else 'status')
     assert (cleanup is not None) == changed
     if changed:
-        assert calls[0]['state'] == '/operator/candidates/candidate-ci-123-1/state'
-        assert calls[0]['config']['release_manifest'] == '/remote/nas/published/ci-123-1/release.json'
+        if transport == 'local':
+            assert calls[0]['state'] == str(private / 'candidate' / 'state')
+            assert calls[0]['config']['release_manifest'] == str(release)
+        else:
+            assert calls[0]['state'] == '/operator/candidates/candidate-ci-123-1/state'
+            assert calls[0]['config']['release_manifest'] == '/remote/nas/published/ci-123-1/release.json'
         assert 19000 <= calls[0]['config']['host_port'] < 19100
     else:
         assert calls[0]['config']['host_port'] == 18082
         assert result['tools_release_manifest'] == str(release)
     assert 'TOOLS_TOKEN' not in json.dumps(calls[0].get('token', {}))
     tools = json.loads(Path(result['remote_tools']).read_text())
+    assert Path(result['remote_tools']).stat().st_mode & 0o777 == 0o444
     assert tools == {**before_readiness, 'base_url': cfg['base_url'], 'token_env': 'TOOLS_TOKEN'}
     assert readiness == before_readiness
     assert dict(os.environ) == before_environment

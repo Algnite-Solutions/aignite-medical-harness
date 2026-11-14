@@ -1,7 +1,6 @@
-"""Trusted default-branch coordinator; target commit code executes only in Docker.
+"""用可信 main 代码协调回归，待测代码只在 Docker 内执行。
 
-Operator configuration and detailed output stay on the dedicated mini account.
-The GitHub artifact is rebuilt from fixed aggregate/identity field allowlists.
+配置和详细结果留在 DGX，GitHub 产物只包含白名单内的聚合信息。
 """
 from __future__ import annotations
 
@@ -18,6 +17,7 @@ import shutil
 import signal
 import subprocess
 import time
+import urllib.request
 
 from .config import REGISTRY, RegressionError, Site
 from .execution import ExecutionConfig, execute_suite, notify_progress, source_identity
@@ -28,7 +28,10 @@ from ..container_images import build_images, export_context, publish_release, re
 from ..deployment import candidate_identity_sha256
 
 TASKS = ('mimic-cdm', 'mimic-cxr')
-SECONDS = {'mimic-cdm': 3600, 'mimic-cxr': 2700}
+# 2026-11-09 的 sample 实测触及 CDM 60 分钟和单次请求 300 秒上限。
+SECONDS = {'mimic-cdm': 7200, 'mimic-cxr': 3600}
+SAMPLE_REQUEST_TIMEOUT_SECONDS = 600
+SAMPLE_SUITE_SECONDS = 12600
 SHA = re.compile(r'^[a-f0-9]{40}$')
 # The tools wheel shares the package/CLI with harness code. Conservatively rebuild
 # for any package change rather than maintain an incomplete transitive import list.
@@ -92,13 +95,38 @@ def identity(event_name, event, *, run_id, run_attempt):
                       trigger_run_id=str(run['id']), trigger_run_attempt=str(run.get('run_attempt', 1)))
     elif event_name == 'workflow_dispatch':
         require(event.get('ref') == 'refs/heads/main')
-        head = event.get('head_sha')  # supplied from the trusted workflow's github.sha
+        head = event.get('head_sha')  # 实际检出的 SHA；PR 还须与 GitHub 核对。
         common.update(event='workflow_dispatch', ref='refs/heads/main', head_sha=head, base_sha=None)
+        if pr := event.get('selected_pull_request'):
+            require(pr['state'] == 'open' and pr['base']['ref'] == 'main')
+            require(pr['head']['repo']['id'] == repo['id'] and pr['base']['repo']['id'] == repo['id'])
+            require(pr['head']['sha'] == head)
+            common.update(ref=f"refs/pull/{pr['number']}/head", base_sha=pr['base']['sha'],
+                          pull_request_number=pr['number'])
     else:
         raise RegressionError('ci_precondition_failed')
     require(isinstance(common['head_sha'], str) and SHA.fullmatch(common['head_sha']))
     require(common['base_sha'] is None or SHA.fullmatch(common['base_sha']))
     return common
+
+
+def dispatch_target(event, head_sha, pull_request=0):
+    """查询仓库内的 PR，稍后核验其 head 是否与检出的版本一致。"""
+    require(event['repository'].get('private') is True and event.get('ref') == 'refs/heads/main')
+    require(type(pull_request) is int and pull_request >= 0)
+    event = {**event, 'head_sha': head_sha}
+    if pull_request:
+        repository = event['repository']['full_name']
+        require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repository) is not None)
+        token = os.environ['AMA_PROGRESS_GITHUB_TOKEN']
+        request = urllib.request.Request(
+            f'https://api.github.com/repos/{repository}/pulls/{pull_request}',
+            headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json'})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            pr = json.load(response)
+        require(pr['number'] == pull_request)
+        event['selected_pull_request'] = pr
+    return event
 
 
 def select(site, benchmark, suite, event):
@@ -155,11 +183,17 @@ print(json.dumps({'manifest':result,'client':client}))
 
 
 def remote(config, payload):
-    require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.@-]*', config['ssh_host']) is not None)
-    require(Path(config['python']).is_absolute() and Path(config['ssh_config']).is_absolute())
-    command = shlex.join([config['python'], '-c', REMOTE])
-    result = subprocess.run(['ssh', '-F', config['ssh_config'], '-o', 'BatchMode=yes',
-                             '-o', 'StrictHostKeyChecking=yes', config['ssh_host'], command],
+    require(Path(config['python']).is_absolute())
+    command = [config['python'], '-c', REMOTE]
+    transport = config.get('transport', 'ssh')
+    if transport == 'ssh':
+        require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.@-]*', config['ssh_host']) is not None)
+        require(Path(config['ssh_config']).is_absolute())
+        command = ['ssh', '-F', config['ssh_config'], '-o', 'BatchMode=yes',
+                   '-o', 'StrictHostKeyChecking=yes', config['ssh_host'], shlex.join(command)]
+    else:
+        require(transport == 'local')
+    result = subprocess.run(command,
                             input=json.dumps(payload), capture_output=True, text=True, check=True, timeout=600)
     return json.loads(result.stdout)
 
@@ -170,17 +204,24 @@ def prepare_candidate(operator, repo, head, build, release_sha, private):
     pinned = CandidateConfig.model_validate(read_json(Path(cfg['pinned_config'])))
     changed = pin_changes(repo, pinned.code_sha, head)
     if changed:
-        root = within(operator['releases_directory'], [operator['nas_root']])
         name = 'ci-' + private.parent.name
-        publish_release(build/'release.json', release_sha, root, name)
-        published = root/name/'release.json'
-        remote_release = Path(cfg['remote_nas_root']) / published.relative_to(operator['nas_root'])
+        local = cfg.get('transport', 'ssh') == 'local'
+        if local:
+            # DGX 本机执行时，临时 release 和 state 留在本次 run，不写 NAS。
+            published = (build / 'release.json').resolve()
+            remote_release = published
+            state = str(private / 'candidate' / 'state')
+        else:
+            root = within(operator['releases_directory'], [operator['nas_root']])
+            publish_release(build/'release.json', release_sha, root, name)
+            published = root/name/'release.json'
+            remote_release = Path(cfg['remote_nas_root']) / published.relative_to(operator['nas_root'])
+            state = str(Path(cfg['state_root'])/('candidate-' + name)/'state')
         values = pinned.model_dump(by_alias=True)
         values.update(candidate='candidate-' + name, code_sha=head, release_manifest=str(remote_release),
                       release_sha256=release_sha, host_port=cfg['candidate_port_base'] +
                           int(hashlib.sha256(name.encode()).hexdigest()[:8], 16) % cfg['candidate_port_count'])
         candidate = CandidateConfig.model_validate(values)
-        state = str(Path(cfg['state_root'])/candidate.candidate/'state')
         action = 'deploy'
         tool_release = str(published)
     else:
@@ -199,6 +240,8 @@ def prepare_candidate(operator, repo, head, build, release_sha, private):
     client = {**result['client'], 'base_url': cfg['base_url'].format(port=candidate.host_port),
               'token_env': candidate.token_env}
     write(private/'candidate.json', result['manifest']); write(private/'tools.json', client)
+    # 这里只含凭据的环境变量名，可供容器读取；凭据值另行传入。
+    (private/'tools.json').chmod(0o444)
     write(private/'candidate-operation.json', {'changed': changed, 'payload': payload})
     write(private/'candidate-config.json', candidate.model_dump(by_alias=True))
     return {'remote_tools': str(private/'tools.json'), 'candidate_manifest': str(private/'candidate.json'),
@@ -368,7 +411,7 @@ def run(operator, context, repo, output, *, suite='sample', benchmark='all'):
             cfg.source_directory = str(private/'context'/'src'); cfg.concurrency = 4
             for name in chosen:
                 budget = cfg.budgets[suite][name]
-                budget.request_timeout_seconds = 300
+                budget.request_timeout_seconds = SAMPLE_REQUEST_TIMEOUT_SECONDS if suite == 'sample' else 300
                 if suite == 'sample':
                     budget.max_run_seconds = SECONDS[name]
                     require(budget.max_calls_per_turn == (24 if name == 'mimic-cdm' else 1))
@@ -378,7 +421,7 @@ def run(operator, context, repo, output, *, suite='sample', benchmark='all'):
                 for key, value in tools.items(): setattr(cfg, key, value)
             write(private/'site.json', site.model_dump(by_alias=True)); write(private/'execution.json', cfg.model_dump(by_alias=True))
             expected_source = source_identity(Path(cfg.source_directory))['sha256']
-            suite_seconds = 10800 if suite == 'sample' else int(operator['full_suite_seconds'])
+            suite_seconds = SAMPLE_SUITE_SECONDS if suite == 'sample' else int(operator['full_suite_seconds'])
             require(0 < suite_seconds <= 255600)
             with deadline(suite_seconds):
                 report = execute_suite(private/'site.json', private/'execution.json', output/'regression', suite=suite, progress=progress)
@@ -462,7 +505,7 @@ def retain_30_days(root, *, now=None):
 
 def trusted_config(path):
     path = Path(path)
-    require(path.is_absolute() and path.is_relative_to('/usr/local/etc/ama'))
+    require(path.is_absolute() and any(path.is_relative_to(root) for root in ('/etc/ama', '/usr/local/etc/ama')))
     no_symlinks(path)
     for entry in (path, *path.parents):
         st = entry.stat()
@@ -476,17 +519,22 @@ def main(argv=None):
     p.add_argument('--event-name', required=True); p.add_argument('--run-id', required=True); p.add_argument('--run-attempt', required=True)
     p.add_argument('--repo', type=Path, required=True); p.add_argument('--output', type=Path, required=True)
     p.add_argument('--suite', default='sample'); p.add_argument('--benchmark', default='all'); p.add_argument('--dispatch-sha')
+    p.add_argument('--pull-request', type=int, default=0)
     args = p.parse_args(argv)
     try:
         event = read_json(args.event)
-        if args.event_name == 'workflow_dispatch': event['head_sha'] = args.dispatch_sha
+        if args.event_name == 'workflow_dispatch':
+            event = dispatch_target(event, args.dispatch_sha, args.pull_request)
+        else:
+            require(args.pull_request == 0)
         context = identity(args.event_name, event, run_id=args.run_id, run_attempt=args.run_attempt)
         trusted_config(args.operator)
         operator = read_json(args.operator)
         for name in ('site_config', 'execution_config'):
             trusted_config(operator[name])
-        for name in ('pinned_config', 'ssh_config'):
-            trusted_config(operator['tools'][name])
+        trusted_config(operator['tools']['pinned_config'])
+        if operator['tools'].get('transport', 'ssh') == 'ssh':
+            trusted_config(operator['tools']['ssh_config'])
         execution = read_json(Path(operator['execution_config']))
         trusted_config(execution['model_config_file'])
         require(operator.get('schema') == 'ama-ci-operator-v1')

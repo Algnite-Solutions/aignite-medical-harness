@@ -1,0 +1,25 @@
+{
+  "schema": "ama-ci-operator-v1",
+  "site_config": "/etc/ama/ci/site.json",
+  "execution_config": "/etc/ama/ci/execution.json",
+  "output_root": "/home/aignitelab/ama-ci-runtime/runs",
+  "nas_root": "/mnt/nas/data",
+  "allowed_input_roots": [
+    "/mnt/nas/data/processed/ama-evaluation/mimic-cdm/sample/inputs",
+    "/mnt/nas/data/processed/ama-evaluation/mimic-cxr/sample/inputs"
+  ],
+  "allowed_artifact_roots": ["/mnt/nas/data/REPLACE-WITH-IMAGE-ONLY-DIRECTORY"],
+  "allowed_evaluation_roots": ["/mnt/nas/data/REPLACE-WITH-SCORING-ONLY-DIRECTORY"],
+  "full_suite_seconds": 10800,
+  "tools": {
+    "transport": "local",
+    "python": "/home/aignitelab/ama-ci-runtime/venv/bin/python",
+    "token_file": "/home/aignitelab/ama-ci-runtime/secrets/candidate.token",
+    "pinned_config": "/etc/ama/ci/candidate.json",
+    "pinned_state": "/home/aignitelab/ama-ci-runtime/candidates/pinned/state",
+    "pinned_release_manifest": "/mnt/nas/data/ama-images/PINNED/release.json",
+    "base_url": "http://10.214.105.106:{port}",
+    "candidate_port_base": 19000,
+    "candidate_port_count": 1000
+  }
+}
