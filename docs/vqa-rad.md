@@ -13,7 +13,7 @@
 
 NAS 上分别以包含 `dataset.json` 的目录作为 AMA 数据集路径；若子集有外层归档目录，
 应指向其中的 `dataset/`。两包均含图像、问题、evaluator-only 答案、评分配置、双语数据卡、
-来源记录和校验清单。无需重新下载或导入即可运行。不要将真实数据、逐例记录或密钥提交 Git。
+来源记录和校验清单。无需重新下载或导入即可运行。仓库包含三条真实 demo；全量数据、运行记录和密钥保存在仓库外。
 
 本地 test200 独立包：`data/processed/vqa-rad-test200-seed42-v1/dataset/`。
 原全量和 test100 包保留。
@@ -125,6 +125,17 @@ S1–S5 autonomous research workflow. Source train/test share 202 original image
 hashes; QA-level test scores are not independent-image/patient estimates.
 
 ## Import, validation and export
+
+The repository includes a [three-example real VQA-RAD demo](../datasets/vqa_rad_demo/DATASET_CARD.md)
+([中文数据卡](../datasets/vqa_rad_demo/DATASET_CARD.zh-CN.md)). It contains the first
+three records of the frozen test200 subset, with two yes/no questions and one open
+question. Images and answers are included, so it runs directly after checkout.
+Use a model alias configured in your local `ama.json`:
+
+```bash
+ama run datasets/vqa_rad_demo --split test --model YOUR_MODEL_ALIAS --max-calls 1 --timeout 180
+ama eval runs/YOUR_RUN_DIRECTORY
+```
 
 Python >=3.11; `pip install -e '.[dev,vqa-rad]'`. Prepared NAS packages need no import.
 For rebuilding, use the existing pinned local snapshot with its archived

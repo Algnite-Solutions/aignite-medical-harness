@@ -1,0 +1,11 @@
+{
+  "name": "vqa_rad_demo",
+  "schema": "ama-dataset",
+  "splits": {
+    "test": [
+      "vqarad-test-000000",
+      "vqarad-test-000001",
+      "vqarad-test-000003"
+    ]
+  }
+}

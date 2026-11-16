@@ -108,8 +108,8 @@ OPEN/CLOSED lexical scoring and frozen 100-question baseline. Use
 The [VQA-RAD guide](docs/vqa-rad.md) covers the pinned importer, AutoMedBench
 heuristic scorer, source-paper comparison and fixed test200 model results.
 Prepared full and test100 packages are stored on the lab NAS at
-`/mnt/nas/data/processed/VQA-rad` (internal access required). Real data and run records
-are excluded from Git; offline validation needs no model API.
+`/mnt/nas/data/processed/VQA-rad` (internal access required). Three real examples are
+included in `datasets/vqa_rad_demo`; full data and run records stay outside Git.
 
 ### Credentialed MIMIC-CDM import
 
