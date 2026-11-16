@@ -7,6 +7,10 @@ options receive positional A–Z labels as needed. Decision v3 answer is exactly
 label; the runner supplies the common citations/reasoning_summary envelope and binds
 turn_id. The exact task instructions live in `src/ama/importers/medframeqa.py`.
 
+The [three-case real-data demo](../datasets/medframeqa_demo/README.md) exercises
+`ama chat`, `ama run` and `ama eval` with ten original images from the pinned
+release. Its source attribution and image digests accompany the dataset.
+
 Sources checked on 2026-11-04:
 
 - [Paper v2](https://arxiv.org/html/2505.16964v2): multi-image clinical reasoning,
@@ -16,7 +20,7 @@ Sources checked on 2026-11-04:
   CC BY 4.0, test only, six embedded-image Parquet files. Includes question_id,
   question, options, correct_answer, reasoning_chain, image URLs, video and clinical
   metadata. Preserve attribution and review underlying video/image rights before
-  redistributing assets. No real data is committed here.
+  redistributing assets. The three-case demo includes a small attributed subset.
 - [Original code](https://github.com/haojinw0027/MedFrameQA/tree/e83fbe3b97a3297beebc997108469bd73b535d0d):
   evaluation adds option labels in original order; answer parsing includes heuristics.
 - [AutoMedBench staging](https://github.com/AutoMedBench/AutoMedBench/blob/5a19ff7/eval_vqa/stage_hf_datasets.py):

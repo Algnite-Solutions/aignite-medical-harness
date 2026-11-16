@@ -1,0 +1,124 @@
+{
+  "repository": "SuhaoYu1020/MedFrameQA",
+  "revision": "96083ae9405b2fdb687005c65902f2ee3d7c9f12",
+  "source_split": "test",
+  "source_pool_count": 2851,
+  "license": "CC-BY-4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "source_card_url": "https://huggingface.co/datasets/SuhaoYu1020/MedFrameQA/blob/96083ae9405b2fdb687005c65902f2ee3d7c9f12/README.md",
+  "attribution": "Suhao Yu, Haojin Wang, Juncheng Wu, Cihang Xie and Yuyin Zhou. MedFrameQA: A Multi-Image Medical VQA Benchmark for Clinical Reasoning (2025). https://arxiv.org/abs/2505.16964",
+  "n_imported": 3,
+  "n_skipped": 0,
+  "selection": {
+    "algorithm": "For each frame count in [2, 3, 5], take the smallest SHA256(question_id) episode ID among all 2851 source test questions. Output in [2, 3, 5] order.",
+    "frame_counts": [
+      2,
+      3,
+      5
+    ],
+    "episode_ids": [
+      "medframeqa-000b7e049f00684b704bf2dc505b9d4a9687df77f33465df7c8bf9486e1e2278",
+      "medframeqa-00b9cbe814669118b809ba6073be9bdc8c4ba3c4763e853909c9c250c522e1b4",
+      "medframeqa-00035be801475c9cf5e7d155c1dfd1441eb6364ec7c72e5acd3a2ea350769979"
+    ]
+  },
+  "conversion": "Existing AMA importer output. Original question and option text, option order, answer label and every non-null image slot retained. Images copied byte-for-byte with content-addressed names.",
+  "verified_against_parquet": true,
+  "files": [
+    {
+      "path": "data/MedFrameQA_full_with_images_part3.parquet",
+      "sha256": "dbfd786d777eb576c2cb2b6e00566045eb309bcdcc218829fa7d97766ca41e90",
+      "size": 107221449
+    },
+    {
+      "path": "data/MedFrameQA_full_with_images_part5.parquet",
+      "sha256": "18898ade6ea545c99a7d6d1b450e4a3212542edce50cc588a8c77265e35cd919",
+      "size": 122527128
+    },
+    {
+      "path": "data/MedFrameQA_full_with_images_part6.parquet",
+      "sha256": "29d1f08a805f428e5feb8c10027893138959c7e2331ddbd40741cd97f4554958",
+      "size": 66739050
+    }
+  ],
+  "episodes": [
+    {
+      "episode_id": "medframeqa-000b7e049f00684b704bf2dc505b9d4a9687df77f33465df7c8bf9486e1e2278",
+      "source_file": "data/MedFrameQA_full_with_images_part3.parquet",
+      "images": [
+        {
+          "evidence_id": "frame_1",
+          "source_slot": "image_1",
+          "file": "artifacts/images/55854148500077f23b17ee65c4344f0b58a64b7a1da8c2ca41bfa39d7ec427d7.jpg",
+          "sha256": "55854148500077f23b17ee65c4344f0b58a64b7a1da8c2ca41bfa39d7ec427d7"
+        },
+        {
+          "evidence_id": "frame_2",
+          "source_slot": "image_2",
+          "file": "artifacts/images/6e6e7752af304e851bccc8d2a1701f2eba0920465395d9ee789b5db1f1038aa0.jpg",
+          "sha256": "6e6e7752af304e851bccc8d2a1701f2eba0920465395d9ee789b5db1f1038aa0"
+        }
+      ]
+    },
+    {
+      "episode_id": "medframeqa-00b9cbe814669118b809ba6073be9bdc8c4ba3c4763e853909c9c250c522e1b4",
+      "source_file": "data/MedFrameQA_full_with_images_part6.parquet",
+      "images": [
+        {
+          "evidence_id": "frame_1",
+          "source_slot": "image_1",
+          "file": "artifacts/images/27054e594d953dffd7b73766fc6c6e75d38a1b163041b09637f5ba536252ea4b.jpg",
+          "sha256": "27054e594d953dffd7b73766fc6c6e75d38a1b163041b09637f5ba536252ea4b"
+        },
+        {
+          "evidence_id": "frame_2",
+          "source_slot": "image_2",
+          "file": "artifacts/images/c91494ef3cac71d5e7b48a0aa0eb6dac7d9336d89eb23d95b6a11431bb7b3a26.jpg",
+          "sha256": "c91494ef3cac71d5e7b48a0aa0eb6dac7d9336d89eb23d95b6a11431bb7b3a26"
+        },
+        {
+          "evidence_id": "frame_3",
+          "source_slot": "image_3",
+          "file": "artifacts/images/85a30d6fc696c5d4a4b20b16b0900f92fdb6f85e3e8adc5af0316a44ad13ecc4.jpg",
+          "sha256": "85a30d6fc696c5d4a4b20b16b0900f92fdb6f85e3e8adc5af0316a44ad13ecc4"
+        }
+      ]
+    },
+    {
+      "episode_id": "medframeqa-00035be801475c9cf5e7d155c1dfd1441eb6364ec7c72e5acd3a2ea350769979",
+      "source_file": "data/MedFrameQA_full_with_images_part5.parquet",
+      "images": [
+        {
+          "evidence_id": "frame_1",
+          "source_slot": "image_1",
+          "file": "artifacts/images/70d1f9921723e8681ee39b641e623cbb2da31084d286920b64649a695ea4d08c.jpg",
+          "sha256": "70d1f9921723e8681ee39b641e623cbb2da31084d286920b64649a695ea4d08c"
+        },
+        {
+          "evidence_id": "frame_2",
+          "source_slot": "image_2",
+          "file": "artifacts/images/9deb77a2de440f3d0735388eb717d9a242eaaddba015de01b0f8e35d675e8a9c.jpg",
+          "sha256": "9deb77a2de440f3d0735388eb717d9a242eaaddba015de01b0f8e35d675e8a9c"
+        },
+        {
+          "evidence_id": "frame_3",
+          "source_slot": "image_3",
+          "file": "artifacts/images/643e6e837e1e915fae40ff0f51bacff1bcf3e700d038869baf5d676ddb93641e.jpg",
+          "sha256": "643e6e837e1e915fae40ff0f51bacff1bcf3e700d038869baf5d676ddb93641e"
+        },
+        {
+          "evidence_id": "frame_4",
+          "source_slot": "image_4",
+          "file": "artifacts/images/69d300227aef799758d8cdf95458fbb8bee9c99d97d4ce495d19c095c1369a3b.jpg",
+          "sha256": "69d300227aef799758d8cdf95458fbb8bee9c99d97d4ce495d19c095c1369a3b"
+        },
+        {
+          "evidence_id": "frame_5",
+          "source_slot": "image_5",
+          "file": "artifacts/images/1f59f75ff00a0a4db4a69a6bd6d918938bb7dcaec8377d8fca3974fb5ea02afc.jpg",
+          "sha256": "1f59f75ff00a0a4db4a69a6bd6d918938bb7dcaec8377d8fca3974fb5ea02afc"
+        }
+      ]
+    }
+  ]
+}

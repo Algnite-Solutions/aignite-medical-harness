@@ -1,3 +1,4 @@
+import hashlib
 import json
 import shutil
 
@@ -96,3 +97,53 @@ def test_real_release_six_options_and_f_reference(tmp_path, monkeypatch):
     assert 'I. Original option 8' in ep.turns[0].observation
     result = score_medframeqa(ds, {ep.id: [{'turn_id':'t1','decision':{'answer':'F'}}]})
     assert result['aggregate']['answer_accuracy']['value'] == 1
+
+
+def test_real_demo_runs_with_original_ordered_images_and_standard_eval(tmp_path, monkeypatch):
+    from ama.cli import main
+    from ama.data import validate_dataset
+    from tests.support import REPO
+    from tests.support.fakes import FakeModel
+
+    root = REPO / 'datasets/medframeqa_demo'
+    assert validate_dataset(root) == []
+    public = load_dataset(root)
+    full = load_dataset(root, with_targets=True)
+    report = json.loads((root / 'import_report.json').read_text())
+    ids = [episode.id for episode in public.episodes]
+    assert report['repository'] == 'SuhaoYu1020/MedFrameQA'
+    assert report['revision'] == '96083ae9405b2fdb687005c65902f2ee3d7c9f12'
+    assert public.info.splits == {'test': ids}
+    assert ids == report['selection']['episode_ids']
+    assert [len(ep.turns[0].evidence) for ep in public.episodes] == [2, 3, 5]
+    assert public.targets == {} and public.eval_config is None
+    replies = []
+    for ep, record in zip(public.episodes, report['episodes'], strict=True):
+        assert ep.id == record['episode_id']
+        for evidence, origin in zip(ep.turns[0].evidence, record['images'], strict=True):
+            assert evidence.id == origin['evidence_id']
+            assert evidence.file == origin['file']
+            assert hashlib.sha256((root / evidence.file).read_bytes()).hexdigest() == origin['sha256']
+        replies.append(json.dumps({
+            'answer': full.targets[ep.id].turns['t1']['answer'],
+            'citations': [e.id for e in ep.turns[0].evidence],
+            'reasoning_summary': 'Offline replay of the published reference label.',
+        }))
+    model = FakeModel(*replies)
+    monkeypatch.setattr('ama.cli._load_dotenv', lambda: None)
+    monkeypatch.setattr('ama.cli.Model.from_config', lambda *args, **kwargs: model)
+    assert main(['run', str(root), '--model', 'offline-test', '--split', 'test',
+                 '--runs-root', str(tmp_path)]) == 0
+    for ep, (history, _) in zip(public.episodes, model.requests, strict=True):
+        assert len(history) == 2
+        parts = history[1]['content']
+        assert [p['path'] for p in parts if p['type'] == 'image'] == [
+            str(root / ev.file) for ev in ep.turns[0].evidence]
+        visible = json.dumps(history)
+        assert 'correct_answer' not in visible and 'reasoning_chain' not in visible
+        assert 'source_file' not in visible and 'import_report' not in visible
+    run = next(tmp_path.iterdir())
+    assert main(['eval', str(run)]) == 0
+    result = json.loads((run / 'metrics.json').read_text())['scored']['aggregate']
+    for name in ('answer_accuracy', 'valid_answer_rate', 'strict_output_compliance'):
+        assert result[name] == {'num': 3, 'den': 3, 'value': 1.0}

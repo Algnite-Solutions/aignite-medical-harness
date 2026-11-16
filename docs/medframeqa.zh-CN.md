@@ -5,9 +5,12 @@
 JPEG/PNG/WebP 字节；不拼图、不截断、不重编码。answer 必须为大写选项标签。
 公共 Decision v3 协议由运行时提供；任务 instructions 只补充多图选择题规则。
 
+可用[三例真实数据 demo](../datasets/medframeqa_demo/README.md)体验 `ama chat`、`ama run` 和
+`ama eval`。三题附带十张原始图像、固定来源和文件摘要。
+
 来源是 SuhaoYu1020/MedFrameQA，数据卡声明 CC BY 4.0、仅 test、2,851 题、六个
-Parquet 分片。须保留作者引用并审查底层视频图像权利。本仓库只使用明确标注的合成
-测试图，不提交真实病例、逐例预测、原始运行日志或私人配置。
+Parquet 分片。三例 demo 依据发布方的许可声明提供，并附作者引用和来源。底层教学视频
+版权尚未逐帧独立审查。完整真实快照、逐例预测、原始运行日志及私人配置保存在私有目录。
 
 AutoMedBench medframeqa-task 默认从 test 按 seed=42 抽取 500 题并按原行序输出，
 图片转 JPEG。它未固定 HF revision，所以历史 staged 的确切集合尚不能证明可重建。
@@ -32,9 +35,7 @@ score_medframeqa 接受 histories=，严格标签精确匹配。缺失、无效�
 无效参考答案直接使评测失败。所有导入坏记录都终止整批并清理临时输出，
 成功报告 n_skipped=0，不静默改变候选池。仍需人工审查图片内已有文字的内容风险。
 
-后续先验证真实快照 revision/摘要及全部分片，审阅并冻结 sample/full，按现有 NAS
-prepare/check 完成环境验收，再另行制定模型预算、固定推理配置和失败分析方案。
-本次没有运行真实模型，没有启用新增 CI。
+共享评测仍需审阅并冻结 sample/full，并按现有 NAS prepare/check 完成环境验收。
 
 
 2026-11-04 real snapshot verification (`96083ae9405b2fdb687005c65902f2ee3d7c9f12`): all six shard LFS SHA-256 hashes matched; 2,851 unique IDs. Option counts: 5:76, 6:2724, 7:48, 8:2, 9:1; 43 references are F. AutoMedBench config A–E does not cover the actual release. AMA retains all options and accepts exactly one of each question’s labels; no option truncation or exclusion of F-reference questions. This corrects the earlier configuration-only assumption.

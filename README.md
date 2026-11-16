@@ -174,4 +174,7 @@ is retained. It adds no prompts or model calls and does not alter final answers.
 endpoint compatibility mode, not a general fallback for providers that honor `none` by disabling tools.
 
 
-MedFrameQA: `ama import medframeqa --source SNAPSHOT --out NEW_DATASET`; [dataset card and reproduction](docs/medframeqa.md), [中文说明](docs/medframeqa.zh-CN.md). Real sample/full pending; default disabled.
+MedFrameQA supports `ama import medframeqa --source SNAPSHOT --out NEW_DATASET`.
+Try the [three-case real-data demo](datasets/medframeqa_demo/README.md), or see the
+[dataset card and reproduction commands](docs/medframeqa.md) and [中文说明](docs/medframeqa.zh-CN.md).
+Regression is disabled by default.
