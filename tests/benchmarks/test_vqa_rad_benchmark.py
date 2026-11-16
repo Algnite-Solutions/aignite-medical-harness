@@ -1,5 +1,7 @@
 """Synthetic tests for the real-model experiment driver; no model API calls."""
 import json
+import io
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -9,15 +11,122 @@ from ama.importers.vqa_rad import import_vqa_rad
 from ama.model import ModelError
 from tests.support.fakes import FakeModel
 from scripts import vqa_rad_benchmark as protocol
-from tests.test_vqa_rad import source_fixture
+from tests.support.vqa_rad import cohort_fixture
 
 
-def cohort_fixture(tmp_path, count=3):
-    dataset = tmp_path / "dataset"
-    import_vqa_rad(source_fixture(tmp_path / "source"), dataset)
-    root = tmp_path / "cohort"
-    cohort = protocol.prepare(dataset, root, count=count)
-    return dataset, root, cohort
+@pytest.mark.parametrize("alias,tier", [("sol", "default"), ("sol-flex", "flex")])
+def test_responses_factory_retry_resume_and_compare(tmp_path, monkeypatch, alias, tier):
+    dataset, root, cohort = cohort_fixture(tmp_path)
+    ds = load_dataset(dataset, with_targets=True)
+    monkeypatch.setenv("VQA_TEST_KEY", "synthetic")
+    config = tmp_path / "models.json"
+    config.write_text(json.dumps({"models": {alias: {
+        "api": "responses", "base_url": "https://example.invalid/v1",
+        "model": "gpt-6.1-sol", "api_key_env": "VQA_TEST_KEY",
+        "service_tier": tier, "max_output_tokens": 8192,
+    }}}))
+    requests = []
+    def urlopen(request, timeout):
+        payload = json.loads(request.data)
+        requests.append(payload)
+        assert request.full_url.endswith("/responses")
+        assert payload["service_tier"] == tier and payload["store"] is False
+        if len(requests) == 1:
+            raise urllib.error.HTTPError(request.full_url, 429, "busy", {"retry-after": "0"}, None)
+        eid = cohort["episode_ids"][len(requests) - 2]
+        answer = ds.targets[eid].turns["t1"]["answer"]
+        text = json.dumps({"turn_id": "t1", "answer": answer,
+                           "citations": ["image", "question"], "reasoning_summary": "Synthetic."})
+        return io.BytesIO(json.dumps({"status": "completed", "model": "gpt-6.1-sol",
+            "output": [{"type": "message", "role": "assistant",
+                        "content": [{"type": "output_text", "text": text}]}],
+            "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}}).encode())
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    runs = tmp_path / "runs"
+    assert protocol.run_model(root, alias, config=config, runs_root=runs,
+                              delay=0, max_new_cases=1) is None
+    batch = protocol.read(runs / alias / "batch.json")
+    assert "src/ama/responses_model.py" in batch["code_sha256"]
+    protocol.run_model(root, alias, config=config, runs_root=runs, delay=0)
+    result = protocol.compare(root, [alias], runs)["results"][alias]
+    assert len(requests) == 4 and result["transport_retry_events"] == 1
+    assert result["aggregate"]["valid_answer"]["num"] == 3
+    assert result["aggregate"]["exact_match"]["value"] == 1
+
+
+def test_provenance_is_frozen_and_required(tmp_path):
+    dataset, root, cohort = cohort_fixture(tmp_path)
+    assert "provenance.jsonl" in cohort["evaluator_sha256"]
+    (dataset / "provenance.jsonl").write_text("changed provenance")
+    protocol.verify(root)  # Execution only reads visible inputs.
+    with pytest.raises(ValueError, match="dataset file changed"):
+        protocol.verify(root, evaluator=True)
+    with pytest.raises(ValueError):
+        protocol.export_cohort(root, tmp_path / "export")
+    cohort["evaluator_sha256"].pop("provenance.jsonl")
+    (root / "cohort.json").write_text(json.dumps(cohort))
+    with pytest.raises(ValueError, match="provenance"):
+        protocol.verify(root)
+
+
+@pytest.mark.parametrize("failure", ["incomplete", "quota", "timeout"])
+def test_responses_failure_accounting(tmp_path, monkeypatch, failure):
+    dataset, root, cohort = cohort_fixture(tmp_path)
+    monkeypatch.setenv("VQA_TEST_KEY", "synthetic")
+    config = tmp_path / "models.json"
+    config.write_text(json.dumps({"models": {"sol-flex": {
+        "api": "responses", "base_url": "https://example.invalid/v1",
+        "model": "gpt-6.1-sol", "api_key_env": "VQA_TEST_KEY", "service_tier": "flex",
+    }}}))
+    replies = fake("reference", dataset, cohort).replies
+    requests = []
+    def urlopen(request, timeout):
+        requests.append(json.loads(request.data))
+        if len(requests) == 1:
+            if failure == "quota":
+                raise urllib.error.HTTPError(request.full_url, 429, "quota", {},
+                    io.BytesIO(b'{"error":{"code":"insufficient_quota"}}'))
+            if failure == "timeout":
+                raise TimeoutError("synthetic")
+            return io.BytesIO(b'{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[]}')
+        return io.BytesIO(json.dumps({"status": "completed", "output": [
+            {"type": "message", "content": [{"type": "output_text", "text": next(replies)}]}]}).encode())
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setattr("scripts.vqa_rad_batch.time.sleep", lambda _: None)
+    runs = tmp_path / "runs"
+    if failure == "quota":
+        with pytest.raises(RuntimeError, match="permanent_api_error"):
+            protocol.run_model(root, "sol-flex", config=config, runs_root=runs, delay=0)
+        assert len(requests) == 1
+        return
+    protocol.run_model(root, "sol-flex", config=config, runs_root=runs, delay=0)
+    protocol.run_model(root, "sol-flex", config=config, runs_root=runs, delay=0)
+    result = protocol.compare(root, ["sol-flex"], runs)["results"]["sol-flex"]
+    assert len(requests) == (4 if failure == "timeout" else 3)
+    assert result["aggregate"]["valid_answer"]["num"] == (3 if failure == "timeout" else 2)
+
+
+def test_prepare_and_export_subcommands(tmp_path):
+    dataset, root, _ = cohort_fixture(tmp_path)
+    assert protocol.main(["prepare", "--dataset", str(dataset), "--benchmark", str(root),
+                          "--count", "3"]) == 0
+    out = tmp_path / "standalone"
+    assert protocol.main(["export", "--cohort", str(root), "--out", str(out)]) == 0
+    assert len(load_dataset(out).episodes) == 3
+
+
+def test_run_and_compare_subcommands(tmp_path, monkeypatch):
+    dataset, root, cohort = cohort_fixture(tmp_path)
+    model = fake("cli", dataset, cohort)
+    monkeypatch.setattr(protocol.RetryingModel, "from_config", lambda *a, **k: model)
+    monkeypatch.setattr(protocol, "_load_dotenv", lambda _: None)
+    runs = tmp_path / "runs"
+    args = ["--benchmark", str(root), "--runs-root", str(runs), "--model", "cli", "--delay", "0"]
+    assert protocol.main(["run", *args]) == 0
+    original = (runs / "comparison.json").read_bytes()
+    assert protocol.main(["compare", *args]) == 0
+    assert (runs / "comparison.json").read_bytes() == original
+    assert len(model.requests) == 3
 
 
 def fake(name, dataset, cohort, replies=None):

@@ -19,7 +19,7 @@ Replay the terminal recording with `asciinema play assets/ama-demo.cast`.
 ## Get started
 
 ```bash
-python3 -m pip install -e ".[dev]"
+python3 -m pip install -e ".[dev,research]"
 python3 -m pytest -q
 # Put your API key in local .env (see .env.example).
 ama run datasets/rocov2_demo --model qwen36
@@ -27,8 +27,11 @@ ama eval runs/<run-directory>
 ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36
 ```
 
+For a four-question medical VQA image chat check, use the [SLAKE demo](datasets/slake_demo/DATASET_CARD.md).
+
 GitHub Actions runs the deterministic tests and an installed-CLI check on Python 3.11 for PRs to `main`
-and updates to `main`. CI requires no model API keys.
+and updates to `main`. The full test suite requires the `dev` and `research` extras;
+CI requires no model API keys or Docker daemon. Real Docker contracts remain opt-in.
 
 The [regression guide (Chinese)](docs/regression/README.zh-CN.md) covers NAS input preparation,
 two-image deployment, remote tools, DGX Qwen regression CI, and shared promotion.
@@ -49,7 +52,9 @@ Chat answers may be natural language; **chat records cannot be scored**.
 
 Both commands automatically check visible data and read the dataset's `instructions.txt`.
 Use `--instruction-file path` to replace it. `--max-calls 8` limits API calls per input;
-`--timeout 60` sets the per-request timeout. There are no automatic retries or context trimming.
+`--timeout 60` sets the per-request timeout. Ordinary agent requests have no automatic
+retries or context trimming. The optional [research child](docs/research/README.md)
+has a separate bounded model-request retry policy within its existing budget.
 
 ## Optional tools
 
@@ -90,11 +95,13 @@ The later-added Symptom2Disease importer and text demo are documented in the
 [Symptom2Disease demo data card](datasets/symptom2disease_demo/DATASET_CARD.md),
 including import, validation, and run instructions.
 
+The [three-study MIMIC-CXR task demo](datasets/mimic_cxr_demo/README.md)
+includes seven real chest images and supports chat/run/eval without a NAS dataset download.
 The [MIMIC-CXR data card](datasets/mimic_cxr/DATASET_CARD.md) describes credentialed
 local import, AutoMedBench findings-only task adaptation, configured API models,
 and lightweight report scoring. Use `bash scripts/run_mimic_cxr.sh --help` for
-the import/run/eval wrapper. Real images, reports, generated dataset files and
-run records stay in ignored `local_data/`; no MIMIC-CXR cases are distributed here.
+the import/run/eval wrapper. The small demo is shared in this private repository under source access terms;
+full datasets and run records stay in restricted NAS or ignored `local_data/`.
 
 The [PathVQA data card](datasets/pathvqa/README.md) documents the pinned Parquet
 snapshot, image-question import, simple binary/open-answer scoring, and fixed

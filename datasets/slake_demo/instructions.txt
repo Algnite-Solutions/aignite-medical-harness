@@ -1,0 +1,2 @@
+Answer the medical visual question in concise English using the supplied image.
+The answer field must be a short string, not an object. Give the requested answer without adding explanations to that field. Use yes or no only when the question asks for it.

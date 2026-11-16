@@ -77,19 +77,19 @@ Pinned local HF snapshot + source-manifest.json
   emits one episode/turn per QA, deduplicates images, generates cards/audit files,
   validates and publishes a new directory. Existing outputs are refused; failed
   staging does not publish a partial package.
-- `src/ama/importers/vqa_rad_scoring.py`: deterministic answer normalization and
+- `src/ama/vqa_rad_score.py`: deterministic answer normalization and
   scoring, registered through the existing importer/scorer catalogs.
 - `scripts/verify_vqa_rad.py`: independently checks questions, answers, source
   row IDs/order, splits, decoded pixels and checksums; oracle/empty checks test
   scoring plumbing, not model performance.
 - `scripts/vqa_rad_benchmark.py`: freezes test selection and input/evaluator hashes,
-  uses native `execute()` and eval, reuses existing retry/recovery/merge helpers.
+  uses native `execute()` and eval, with transport-independent retry/recovery/merge helpers in `scripts/vqa_rad_batch.py`.
   One persisted shard per QA; bounded transport retries, frozen returned answers,
   crash recovery, per-model lock, and mismatch rejection before resumption.
   The fixed comparison script explicitly retains output contract v2; normal AMA
   runs use the current default. The unified catalog registers VQA-RAD without
   enabling private regression until its sample/full bundles are prepared.
-- `scripts/export_vqa_rad_cohort.py`: exports that exact frozen selection without
+- `scripts/vqa_rad_benchmark.py export`: exports that exact frozen selection without
   resampling. Copies referenced images and unchanged episode/target/provenance
   records, writes a portable receipt and checksums, validates before publication.
 
@@ -160,9 +160,9 @@ It is our fixed comparison subset, not an official designated 100-case cohort.
 
 ```bash
 export PYTHONPATH=src
-python -m scripts.vqa_rad_benchmark --dataset /path/to/full \
-  --benchmark /path/to/new-cohort --count 100 --seed 42 --prepare-only
-python -m scripts.export_vqa_rad_cohort --cohort /path/to/new-cohort \
+bash scripts/run_vqa_rad.sh prepare --dataset /path/to/full \
+  --benchmark /path/to/new-cohort --count 100 --seed 42
+bash scripts/run_vqa_rad.sh export --cohort /path/to/new-cohort \
   --out /path/to/new-test100/dataset
 ```
 
@@ -201,14 +201,14 @@ Strict compliance measures output format separately from answer correctness.
 To run a configured model, supply a local configuration and credentials:
 
 ```bash
-python -m scripts.vqa_rad_benchmark --benchmark /path/to/cohort \
+bash scripts/run_vqa_rad.sh run --benchmark /path/to/cohort \
   --runs-root /path/to/runs --config /path/to/models.json --env-file /path/to/.env \
   --model glm-5.3-flash --model qwen3.8-flash \
   --model deepseek-v4.1-flash-1017 --workers 3
 ```
 
 The same command with `--max-new-cases 1` runs a reusable pilot. Saved output can
-be evaluated without API calls using `--compare-only` instead of execution options.
+be evaluated offline using the `compare` subcommand with the same cohort, run root and aliases.
 Comparison checks frozen selection, config/code hashes, actual initial messages,
 image hashes, terminal coverage and all-case denominators before writing results.
 
@@ -224,12 +224,14 @@ the standalone package.
 The selection includes all previous 100 records. All 200 were run afresh per model;
 old outputs were not mixed into this experiment, and the test100 results are retained.
 
-| Model | Valid answers | Heuristic | EM | Token F1 | Yes/no EM | Open EM | Strict AMA | Reported tokens |
+| Model | Temperature | Valid answers | Heuristic | Overall EM | Token F1 | Yes/no EM | Open EM | Strict AMA |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| GLM | 187/200 | 0.5748 | 0.540 | 0.6096 | 86/109 | 22/91 | 91% | 322,226 |
-| Qwen3.8 | 199/200 | 0.6152 | 0.570 | 0.6603 | 91/109 | 23/91 | 100% | 477,341 |
-| DeepSeek | 200/200 | 0.5641 | 0.525 | 0.6033 | 86/109 | 19/91 | 100% | 339,047 |
-| Qwen3.6 (DGX) | 188/200 | 0.5788 | 0.545 | 0.6125 | 84/109 | 25/91 | 23% | 445,326 |
+| GLM | 0 | 187/200 | 0.5748 | 54.0% | 0.6096 | 78.9% | 24.2% | 91.0% |
+| Qwen3.8 | 0 | 199/200 | 0.6152 | 57.0% | 0.6603 | 83.5% | 25.3% | 100.0% |
+| DeepSeek | 0 | 200/200 | 0.5641 | 52.5% | 0.6033 | 78.9% | 20.9% | 100.0% |
+| Qwen3.6 (DGX) | 0 | 188/200 | 0.5788 | 54.5% | 0.6125 | 77.1% | 27.5% | 23.0% |
+| Qwen3.6 (DGX) | 1 | 193/200 | 0.5925 | 56.5% | 0.6199 | 77.1% | 31.9% | 27.0% |
+| GPT-6.1-Sol | 1 | 200/200 | 0.5531 | 49.5% | 0.6112 | 80.7% | 12.1% | 100.0% |
 
 In the November 1 runs, GLM returned 13 invalid decisions and Qwen3.8 abstained
 once. These score zero, with all 200 records retained in the denominator.
@@ -277,8 +279,49 @@ configuration pointing to the DGX OpenAI-compatible endpoint, request model
 `qwen3.6`, and the settings above. Configure `api_key_env` as `VQARAD_DGX_KEY` and
 set `VQARAD_DGX_KEY=EMPTY` for this deployment.
 
+## Temperature-1 supplement / 温度统一后的补测
+
+Executed on 2026-11-10 with explicit `temperature=1`, the same 200 cases,
+8,192 output-token cap and provider-default thinking. Initial image/question/system
+messages match the earlier DGX run byte-for-byte. Qwen3.6 produced 193 valid answers,
+six unparseable Decisions and one reply exhausted the output cap. GPT-6.1-Sol
+produced 200 valid, strict Decisions. All cases remain in the denominator.
+
+Qwen3.6 recorded nine bounded transport retries. Its interrupted request at
+position 189 had no persisted response and was archived before resuming;
+the first 188 saved answers were reused. GPT recorded no transport retries.
+GPT used Chat Completions with `max_completion_tokens=8192`; its explicit
+temperature-1 preflight returned HTTP 200. The current runner also supports
+native Responses configurations such as `sol` and `sol-flex`.
+
+Local records: `data/experiments/vqa-rad-test200-temp1-v1/`.
+Comparison SHA256 values:
+
+- Qwen3.6 temperature 1: `344c56fb728d22041d55e3935d8f32b743e8c3119fac84c598b9e50f66dbb0e0`.
+- GPT-6.1-Sol temperature 1: `691dd97949d5ee3e156f92a0a3ae5944d2a712c206eb47c0d532630baf2e74e5`.
+
+## Current commands and locks
+
+`bash scripts/run_vqa_rad.sh --help` lists import, verify, prepare, run,
+compare and export. Each command also accepts `--help`. Model aliases and API
+selection come from the supplied configuration.
+
+New cohorts use `vqa_rad_test_seeded_v2`, freezing `provenance.jsonl` with
+targets and evaluator metadata. Execution verifies visible inputs only.
+Batch code hashes include the Responses transport, VQA scorer and batch helpers.
+The earlier flag-style benchmark invocation remains supported.
+
+Historical v1 experiment locks and outputs retain their original bytes and hashes.
+Replay those experiments using their archived source, available at commit
+`3fa1191`. Prepare a new v2 cohort in a new directory for the current runner.
+The six results above were recomputed before this refactor.
+
 ## Verification evidence
 
+- Review update on 2026-11-17: **1,011 passed, 11 skipped**, including Responses
+  default/flex retry, resume, incomplete-output and quota tests. The real three-case
+  demo passed native CLI run/eval offline; the unified prepare/export commands
+  also passed on real source data. Full source QA/pixel validation passed again.
 - Offline suite after syncing SLAKE/main: **869 passed, 2 skipped** (optional upstream
   MedAgentBench checkout and Docker Compose). Includes synthetic import/scoring,
   answer isolation, frozen sampling, retry/resume and portable export tests.

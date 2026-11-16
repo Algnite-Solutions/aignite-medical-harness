@@ -171,7 +171,7 @@ def medagentbench(root, monkeypatch):
 
 
 def vqa_rad(root, monkeypatch):
-    from tests.test_vqa_rad import source_fixture
+    from tests.support.vqa_rad import source_fixture
     from ama.importers.vqa_rad import import_vqa_rad
     source = root / 'imported'
     import_vqa_rad(source_fixture(root / 'source'), source)

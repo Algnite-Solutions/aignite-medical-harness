@@ -14,7 +14,7 @@ from typing import Any
 
 from ..data import validate_dataset
 from ..dataset_card import write_dataset_cards
-from .vqa_rad_scoring import SCORER
+from ..vqa_rad_score import SCORER
 
 REPO = "flaviagiammarino/vqa-rad"
 REVISION = "bcf91e7654fb9d51c8ab6a5b82cacf3fafd2fae9"

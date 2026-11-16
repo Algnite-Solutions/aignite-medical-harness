@@ -11,7 +11,7 @@ import string
 from collections import Counter
 from typing import Any
 
-from ..data import Dataset
+from .data import Dataset
 
 SCORER = "vqa_rad_automedbench_v1"
 ABBREVIATIONS = {
@@ -62,7 +62,7 @@ def score_vqa_rad(dataset: Dataset, decisions: dict[str, list[dict[str, Any]]], 
 
     Missing, failed, empty and malformed answers remain in the denominator.
     """
-    from ..scorer import _rate, expected_rows
+    from .scorer import _rate, expected_rows
 
     if set(decisions) - {ep.id for ep in dataset.episodes}:
         raise ValueError("unexpected decision episodes")

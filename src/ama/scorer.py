@@ -143,7 +143,7 @@ from .importers.mimic_cdm import score_mimic_cdm
 from .importers.mimic_cdm_benchmark import score_mimic_cdm_open
 from .importers.medagentbench import score_medagentbench
 from .importers.symptom2disease import SCORER as SYMPTOM2DISEASE_SCORER, score_symptom2disease
-from .importers.vqa_rad_scoring import SCORER as VQA_RAD_SCORER, score_vqa_rad
+from .vqa_rad_score import SCORER as VQA_RAD_SCORER, score_vqa_rad
 from .cxr_report import SCORER as CXR_REPORT_SCORER, score_mimic_cxr_report
 from .pathvqa_score import score_pathvqa
 from .slake_score import score_slake

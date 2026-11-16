@@ -1,6 +1,6 @@
 """Fixed test-cohort VQA-RAD comparison using native AMA runs and evaluation.
 
-Reuses the existing transport retry/shard recovery helpers and batch merger.
+Uses transport-independent retry, shard recovery and native run assembly.
 Answers (including invalid ones) are frozen; only transport failures may retry.
 Preparation/evaluation may read targets; model execution verifies visible inputs.
 """
@@ -11,29 +11,32 @@ import fcntl
 import json
 import random
 import re
+import hashlib
+import shutil
+import tempfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from ama.cli import _eval_run, _load_dotenv
 from ama.data import load_dataset, validate_dataset
-from ama.importers.vqa_rad import REVISION, _sha
-from ama.importers.vqa_rad_scoring import SCORER
+from ama.importers.vqa_rad import REVISION, _sha, _json, _jsonl
+from ama.vqa_rad_score import SCORER
 from ama.model import content
 from ama.recorder import write_json
 from ama.runner import LEGACY_DECISION_PROMPT, execute, render
-from scripts.mimic_cdm_batch import merge_batch
-from scripts.symptom2disease_benchmark import (
+from scripts.vqa_rad_batch import (
+    merge_batch,
     RetryingModel, _frozen_attempt, _one_decision, _recover_shards,
 )
 
-PROTOCOL = "vqa_rad_test_seeded_pr12_v1"
+PROTOCOL = "vqa_rad_test_seeded_v2"
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CODE_FILES = (
-    "scripts/vqa_rad_benchmark.py", "scripts/symptom2disease_benchmark.py",
-    "scripts/mimic_cdm_batch.py", "src/ama/runner.py", "src/ama/agent.py",
+    "scripts/vqa_rad_benchmark.py", "scripts/vqa_rad_batch.py",
+    "src/ama/responses_model.py", "src/ama/runner.py", "src/ama/agent.py",
     "src/ama/model.py", "src/ama/data.py", "src/ama/recorder.py", "src/ama/cli.py",
-    "src/ama/decisions.py", "src/ama/scorer.py", "src/ama/importers/vqa_rad_scoring.py",
+    "src/ama/decisions.py", "src/ama/scorer.py", "src/ama/vqa_rad_score.py",
 )
 
 
@@ -82,7 +85,7 @@ def prepare(dataset_dir: Path, root: Path, *, count: int = 100, seed: int = 42) 
         "selected_test_indices": positions, "episode_ids": ids,
         "visible_sha256": {name: _sha(dataset_dir / name) for name in visible},
         "evaluator_sha256": {name: _sha(dataset_dir / name) for name in
-                             ("targets.jsonl", "eval.json", "import_report.json")},
+                             ("targets.jsonl", "eval.json", "import_report.json", "provenance.jsonl")},
         "scorer": SCORER,
         "question_type_counts": dict(Counter(dataset.targets[episode_id].turns["t1"]["question_type"]
                                              for episode_id in ids)),
@@ -97,6 +100,9 @@ def verify(root: Path, *, evaluator: bool = False) -> dict:
     cohort = read(root / "cohort.json")
     require(cohort["protocol"] == PROTOCOL and cohort["revision"] == REVISION
             and cohort["scorer"] == SCORER, "wrong cohort protocol")
+    require(set(cohort["evaluator_sha256"]) ==
+            {"targets.jsonl", "eval.json", "import_report.json", "provenance.jsonl"},
+            "cohort must freeze all evaluator files, including provenance")
     dataset_dir = Path(cohort["dataset_dir"])
     files = {**cohort["visible_sha256"], **(cohort["evaluator_sha256"] if evaluator else {})}
     for name, digest in files.items():
@@ -114,6 +120,97 @@ def verify(root: Path, *, evaluator: bool = False) -> dict:
                 and all(episode_id in dataset.targets for episode_id in cohort["episode_ids"]),
                 "invalid evaluation dataset")
     return cohort
+
+
+def export_cohort(root: Path, out: Path) -> dict:
+    """Copy the exact evaluated records; never resample or overwrite an output."""
+    root, out = Path(root), Path(out)
+    if out.exists() or out.is_symlink():
+        raise FileExistsError(out)
+    cohort = verify(root, evaluator=True)
+    source = Path(cohort['dataset_dir'])
+    ids = cohort['episode_ids']
+    selected = {}
+    for name in ('episodes.jsonl', 'targets.jsonl', 'provenance.jsonl'):
+        rows = [json.loads(line) for line in (source / name).read_text().splitlines()]
+        indexed = {row['id']: row for row in rows}
+        if len(indexed) != len(rows):
+            raise ValueError(f'duplicate IDs in {name}')
+        selected[name] = [indexed[eid] for eid in ids]
+    images = sorted({e['file'] for row in selected['episodes.jsonl']
+                     for turn in row['turns'] for e in turn['evidence'] if 'file' in e})
+    # verify() checks these paths against the frozen hashes before any copying.
+    if any(Path(name).is_absolute() or '..' in Path(name).parts for name in images):
+        raise ValueError('unsafe artifact path')
+    types = dict(Counter(row['turns']['t1']['question_type']
+                         for row in selected['targets.jsonl']))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.vqarad-export-', dir=out.parent) as temporary:
+        stage = Path(temporary) / 'dataset'
+        stage.mkdir()
+        for name, rows in selected.items():
+            _jsonl(stage / name, rows)
+        for name in ('instructions.txt', 'eval.json', *images):
+            target = stage / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source / name, target)
+            if _sha(target) != _sha(source / name):
+                raise ValueError(f'copy mismatch: {name}')
+        info = json.loads((source / 'dataset.json').read_text())
+        info.update(name=out.name, splits={'test': ids})
+        _json(stage / 'dataset.json', info)
+        # The original cohort remains byte-for-byte in its historical location.
+        # This receipt carries portable selection data without local absolute paths.
+        portable = {key: value for key, value in cohort.items() if key != 'dataset_dir'}
+        portable['original_cohort_sha256'] = _sha(root / 'cohort.json')
+        _json(stage / 'source_cohort.json', portable)
+        report = {
+            'source': {'revision': cohort['revision']}, 'scorer': cohort['scorer'],
+            'n_imported': len(ids), 'n_artifacts': len(images),
+            'question_type_counts': {'test': types},
+            'selection': {key: portable[key] for key in
+                          ('selection', 'seed', 'source_test_count', 'selected_test_indices')},
+            'original_cohort_sha256': portable['original_cohort_sha256'],
+            'source_import_report_sha256': _sha(source / 'import_report.json'),
+            'record_transform': 'Selected source JSON records unchanged; test split only.',
+        }
+        _json(stage / 'import_report.json', report)
+        for name in ('DATASET_CARD.md', 'DATASET_CARD.zh-CN.md'):
+            text = (source / name).read_text()
+            if name == 'DATASET_CARD.md':
+                note = (f'# {out.name}\n\nStandalone frozen test subset: {len(ids)} QA episodes, '
+                        f'{len(images)} images; no train split. Seed {cohort["seed"]}; '
+                        'exact IDs and source positions in source_cohort.json. This is our '
+                        'comparison subset, not an official AutoMedBench cohort. Answers remain '
+                        'evaluator-only. All artifact paths are relative.\n\n'
+                        'The following original full-dataset card describes the parent dataset; '
+                        'its counts/splits do not describe this subset.\n\n')
+            else:
+                note = (f'# {out.name}\n\n独立固定测试子集：{len(ids)}条问答、{len(images)}张图像，'
+                        f'无训练集；seed={cohort["seed"]}。准确选择位置及ID见source_cohort.json。'
+                        '这是本次比较自选子集，不是官方指定队列。答案仅供evaluator读取，图像使用相对路径。'
+                        '\n\n以下保留原全量数据卡，其数量和划分描述父数据集，不代表本子集。\n\n')
+            (stage / name).write_text(note + text, encoding='utf-8')
+        errors = validate_dataset(stage)
+        if errors:
+            raise ValueError(errors)
+        ds = load_dataset(stage, with_targets=True)
+        if ([e.id for e in ds.episodes] != ids or len(ds.targets) != len(ids)
+                or load_dataset(stage, with_targets=False).targets):
+            raise ValueError('export coverage or target isolation differs')
+        # Verify record equality after serialization, including answers/provenance.
+        for name, rows in selected.items():
+            if [json.loads(line) for line in (stage / name).read_text().splitlines()] != rows:
+                raise ValueError(f'records changed: {name}')
+        files = {p.relative_to(stage).as_posix(): _sha(p)
+                 for p in sorted(stage.rglob('*')) if p.is_file()}
+        aggregate = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+        _json(stage / 'checksums.json', {'files': files, 'overall_sha256': aggregate,
+              'algorithm': 'SHA256 of UTF-8 json.dumps(files, sort_keys=True); excludes checksums.json'})
+        if out.exists() or out.is_symlink():
+            raise FileExistsError(out)
+        stage.rename(out)
+    return {**report, 'overall_sha256': aggregate}
 
 
 def _settings(root: Path, cohort: dict, model, delay: float, max_attempts: int) -> dict:
@@ -283,10 +380,26 @@ def compare(root: Path, names: list[str], runs_root: Path) -> dict:
             "cohort_sha256": _sha(root / "cohort.json"), "results": results, "paired": paired,
             "shared_controls": {"timeout": shared[0], "max_calls": shared[1], "temperature": shared[2],
                                 "delay": shared[3], "max_attempts": shared[4]},
-            "caveat": "PR #12 configurations retained: GLM has no explicit max_tokens; Qwen/DeepSeek use 8192. Provider thinking defaults retained. Preliminary API comparison, not fully matched decoding."}
+            "request_controls_note": "Per-model decoding options are recorded in each model_config."}
 
 
 def main(argv=None) -> int:
+    import sys
+    argv = list(sys.argv[1:] if argv is None else argv)
+    command = argv.pop(0) if argv and argv[0] in {"prepare", "run", "compare", "export"} else None
+    if command == "export":
+        parser = argparse.ArgumentParser(description="Export a frozen cohort as a standalone dataset.")
+        parser.add_argument("--cohort", type=Path, required=True)
+        parser.add_argument("--out", type=Path, required=True)
+        args = parser.parse_args(argv)
+        result = export_cohort(args.cohort, args.out)
+        print(json.dumps({key: result[key] for key in
+                         ("n_imported", "n_artifacts", "question_type_counts", "overall_sha256")}, indent=2))
+        return 0
+    if command == "prepare":
+        argv.append("--prepare-only")
+    elif command == "compare":
+        argv.append("--compare-only")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path)
     parser.add_argument("--benchmark", type=Path, required=True)

@@ -12,7 +12,8 @@ import pytest
 from ama.cli import _eval_run, main
 from ama.data import load_dataset, validate_dataset
 from ama.importers.vqa_rad import REPO, REVISION, import_vqa_rad
-from ama.importers.vqa_rad_scoring import SCORER, answer_metrics, normalize_answer, score_vqa_rad
+from ama.vqa_rad_score import SCORER, answer_metrics, normalize_answer, score_vqa_rad
+from tests.support.vqa_rad import source_fixture
 from ama.runner import execute
 from ama.scorer import REGISTRY
 from tests.support.fakes import FakeModel
@@ -20,35 +21,6 @@ from tests.support.fakes import FakeModel
 pq = pytest.importorskip("pyarrow.parquet")
 pa = pytest.importorskip("pyarrow")
 Image = pytest.importorskip("PIL.Image")
-
-
-def source_fixture(root: Path, *, invalid=None):
-    """Mimic the pinned snapshot's layout, never download or redistribute real QA."""
-    rows = {}
-    for split, answers in {"train": ["privateorchid", "yes", "two lesions"],
-                           "test": ["no", "IVC", "yes", "positive"]}.items():
-        rows[split] = []
-        for i, answer in enumerate(answers):
-            stream = io.BytesIO()
-            Image.new("RGB", (6, 5), (i * 50, 100, 120)).save(stream, format="PNG")
-            rows[split].append({"image": {"bytes": stream.getvalue(), "path": "unused.png"},
-                                "question": f"Synthetic question {i}?", "answer": answer})
-    if invalid:
-        rows["test"][0].update(invalid)
-    snapshot = root / "snapshot" / "data"
-    snapshot.mkdir(parents=True)
-    files = []
-    for split, values in rows.items():
-        path = snapshot / f"{split}-00000-of-00001.parquet"
-        pq.write_table(pa.Table.from_pylist(values), path)
-        files.append({"path": f"data/{path.name}", "bytes": path.stat().st_size,
-                      "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
-    # A manifest is not proof of authenticity; these files are deliberately synthetic.
-    (root / "source-manifest.json").write_text(json.dumps({
-        "repo_id": REPO, "revision": REVISION, "files": files,
-        "fixture": "synthetic test data, not the upstream snapshot",
-    }))
-    return root
 
 
 def test_import_split_identity_and_answer_isolation(tmp_path):
@@ -214,7 +186,7 @@ def test_independent_verifier_checks_source_content_beyond_checksums(tmp_path):
     source = source_fixture(tmp_path / "source")
     out = tmp_path / "dataset"
     import_vqa_rad(source, out)
-    script = Path(__file__).resolve().parents[1] / "scripts/verify_vqa_rad.py"
+    script = Path(__file__).resolve().parents[2] / "scripts/verify_vqa_rad.py"
     command = [sys.executable, str(script), "--source", str(source), "--dataset", str(out)]
     result = subprocess.run(command, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
