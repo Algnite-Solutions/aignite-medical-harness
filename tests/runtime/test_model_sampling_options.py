@@ -30,6 +30,24 @@ def test_optional_fields_sent_exactly_and_defaults_absent(monkeypatch, options):
     assert seen[0]['max_tokens'] == 8096
     assert seen[0]['chat_template_kwargs'] == {'enable_thinking':True}
 
+
+def test_chat_completion_budget_and_storage_fields(monkeypatch):
+    seen = []
+
+    def respond(request, timeout):
+        seen.append(json.loads(request.data))
+        return Response()
+
+    monkeypatch.setattr(urllib.request, 'urlopen', respond)
+    client = model(monkeypatch, temperature=1, max_completion_tokens=4096,
+                   reasoning_effort='medium', store=False)
+    client.complete([{'role': 'user', 'content': 'synthetic'}])
+    assert seen[0]['temperature'] == 1
+    assert seen[0]['max_completion_tokens'] == 4096
+    assert seen[0]['reasoning_effort'] == 'medium'
+    assert seen[0]['store'] is False
+    assert 'max_tokens' not in seen[0]
+
 @pytest.mark.parametrize('key,value', [
     ('top_p',0),('top_p',1.01),('top_p',True),('top_p','0.95'),('top_p',float('nan')),
     ('min_p',-.1),('min_p',1.01),('min_p',False),

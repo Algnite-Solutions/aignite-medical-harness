@@ -13,7 +13,8 @@ from pathlib import Path
 
 from ama.data import load_dataset
 from ama.importers.medframeqa import cohort_identity
-from ama.importers.pathvqa import _sha_file, _write_json
+from ama.regression.inputs import digest as _sha_file
+from ama.recorder import write_json as _write_json
 from ama.model import content
 from ama.runner import render, run_protocol
 from ama.scorer import REGISTRY

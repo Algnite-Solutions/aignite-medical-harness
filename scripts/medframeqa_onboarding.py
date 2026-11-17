@@ -17,13 +17,14 @@ import time
 from ama.cli import _load_dotenv
 from ama.data import load_dataset, validate_dataset
 from ama.importers.medframeqa import cohort_identity, freeze_cohort
-from ama.importers.pathvqa import _sha_file, _write_json
+from ama.regression.inputs import digest as _sha_file
+from ama.recorder import write_json as _write_json
 from ama.model import Model
 from ama.regression.inputs import BASE_FILES
 from ama.regression.prepare import prepare_bundle
 from ama.regression.reporting import scorer_identity
 from ama.runner import execute
-from scripts.mimic_cdm_batch import merge_batch
+from scripts.medframeqa_batch import merge_batch
 
 
 def read(path):
@@ -85,8 +86,9 @@ def run_model(root: Path, alias: str, config: Path, *, pilot=False, timeout=180)
         settings = {'cohort_sha256': _sha_file(root / 'cohort.json'), 'episode_ids': ids,
             'model': alias, 'model_config': model.config, 'timeout': timeout, 'max_calls': 1,
             'output_contract_version': 3, 'automatic_retries': 0,
-            'code_sha256': {name: _sha_file(Path(name)) for name in (
-                'scripts/medframeqa_onboarding.py', 'scripts/mimic_cdm_batch.py',
+            'code_sha256': {name: _sha_file(Path(__file__).resolve().parents[1] / name) for name in (
+                'scripts/medframeqa.py', 'scripts/medframeqa_onboarding.py', 'scripts/medframeqa_batch.py',
+                'scripts/medframeqa_recovery.py', 'src/ama/responses_model.py', 'src/ama/recorder.py', 'src/ama/data.py',
                 'src/ama/runner.py', 'src/ama/model.py', 'src/ama/agent.py', 'src/ama/decisions.py')},
             'scorer_identity': scorer_identity(Path('src'))}
         record = out / 'batch.json'

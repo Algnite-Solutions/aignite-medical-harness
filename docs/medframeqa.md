@@ -34,7 +34,7 @@ It migrates QA semantics and label accuracy, not the five-stage agent research w
 search tooling, permissive parsing or official leaderboard score. The historical
 staged source revision and exact selected IDs are unverified; a current 500-row sample
 cannot establish equivalence. Real snapshot acquisition and byte validation were completed during the onboarding200
-experiment below; shared NAS preparation remains pending. Both catalog suites remain unprepared
+experiment below. NAS publication is documented in the dated section at the end. The catalog still declares both suites unavailable
 and default regression is disabled. Only CDM/CXR remain enabled.
 
 ## Clean environment and data preparation
@@ -66,7 +66,7 @@ the official full dataset. Path-only images are rejected; use embedded image byt
 
 ```sh
 ama import medframeqa --source "$MEDFRAMEQA_RAW" --out "$MEDFRAMEQA_AMA"
-python scripts/medframeqa.py --source "$MEDFRAMEQA_AMA" --suite sample \
+bash scripts/run_medframeqa.sh freeze --source "$MEDFRAMEQA_AMA" --suite sample \
   --out "$NAS_DATA_ROOT/medframeqa-sample.lock.json"
 ama regression prepare --benchmark medframeqa --suite sample \
   --source "$MEDFRAMEQA_AMA" --source-lock "$NAS_DATA_ROOT/medframeqa-sample.lock.json" \
@@ -116,7 +116,7 @@ submissions for a turn count zero without leaving the denominator. Text answers,
 substring guesses and lowercase labels are invalid. Valid-answer rate and strict
 output compliance (runtime output_validation.strict_compliance) are separate metrics;
 missing diagnostics are not strict compliance. A missing/invalid reference raises
-an evaluation failure. Scorer is under importers/, already covered by scorer_identity;
+an evaluation failure. The scorer is in `src/ama/medframeqa_score.py`, covered by scorer_identity;
 answer_accuracy is registered for generic reporting. New task registration does not
 enable real regression.
 
@@ -138,7 +138,7 @@ from hf-mirror.com and each byte SHA-256 matched its revision-tree LFS oid. Mirr
 metadata matching is an integrity check, not independent verification of a historical
 AutoMedBench snapshot. No rows were skipped during real import.
 
-`python -m scripts.medframeqa_onboarding prepare --source CONVERTED --root NEW_ROOT`
+`bash scripts/run_medframeqa.sh prepare --source CONVERTED --root NEW_ROOT`
 selects the first 200 ascending SHA256(question_id) IDs, saves the complete ordered
 candidate pool and source identity, and builds a named standalone subset. Images are
 hardlinked on the same filesystem; preparation needs that filesystem capability.
@@ -157,7 +157,7 @@ Example execution after reviewing private models.json and providing key environm
 variables through an existing authorized env file:
 
 ```sh
-python -m scripts.medframeqa_onboarding run --root ROOT --config PRIVATE_MODELS.json \
+bash scripts/run_medframeqa.sh run --root ROOT --config PRIVATE_MODELS.json \
   --env-file PRIVATE_ENV --model glm-5.3-flash --model qwen3.8-flash \
   --model deepseek-v4.1-flash-1017 --model dgx-qwen36 --pilot
 # Inspect pilot outcomes, then run the same command without --pilot.
@@ -189,3 +189,46 @@ protocol/run records stay under ignored local_data/medframeqa, never in Git.
 
 
 [四模型最终结果与老师要求的验收判断](medframeqa-onboarding-results.zh-CN.md)：已完成200题覆盖及离线评分复核，包含API失败、重试次数、论文参考值和适配分析。
+
+
+## Unified experiment entry point and reviewed code identity
+
+`bash scripts/run_medframeqa.sh --help` lists freeze, prepare, run, recover and
+report. The `import` subcommand delegates to `ama import medframeqa`. Set
+`PYTHON_BIN` to the Python executable in your environment. `prepare` exports a
+named fixed subset and its locks. `run --pilot` runs its first case, and a later
+`run` reuses that response. An explicit `recover` resumes a blocked run with the
+saved timeout and model settings. Completed or invalid replies are final.
+
+```sh
+bash scripts/run_medframeqa.sh recover --root NEW_ROOT --config PRIVATE_MODELS.json \
+  --env-file PRIVATE_ENV --model YOUR_ALIAS --max-attempts 3
+bash scripts/run_medframeqa.sh report --root ROOT --out NEW_REPORT.json
+```
+
+New runs bind both Chat Completions and Responses transport code, the runner,
+recorder, schema, native run assembler and recovery implementation. References,
+provenance, public metadata and all selected images are hashed in cohort locks.
+Historical source and experiment locks are preserved. Continue old experiments
+only with their archived implementation. A changed implementation must use a new
+experiment root, and saved historical runs can still be assessed without new calls.
+
+The November 10 Chat Completions Sol run uses `temperature=1`,
+`reasoning_effort=medium`, `max_completion_tokens=4096`, `store=false`. These
+optional model fields are now supported by the standard transport. Explicit
+Responses configurations use `api=responses`, `max_output_tokens` and optionally
+`service_tier=default` or `flex`; they define a separate inference configuration.
+The offline tests cover both tiers, timeout recovery, quota failures, incomplete
+responses and resume. No provider call is needed for those tests.
+
+On November 16, all 2,851 converted test questions were published under
+`/mnt/nas/data/processed/MedFrameQA/medframeqa-test2851-96083ae/`. Prepared
+sample100/full2851 projections are under
+`/mnt/nas/data/processed/ama-evaluation/medframeqa/{sample,full}/`, with the named
+onboarding200 root separate under `processed/MedFrameQA/onboarding200-v1`.
+All 9,179 transferred files passed remote SHA-256 verification and relative
+resource bindings were checked after publication. Remote AMA runtime validation
+is pending its Python dependencies. Catalog enablement remains a separate decision.
+
+See [all six measured runs](medframeqa-onboarding-results.zh-CN.md), including
+DGX temperature 1 (20.0%) and GPT-6.1 Sol temperature 1 (60.5%).

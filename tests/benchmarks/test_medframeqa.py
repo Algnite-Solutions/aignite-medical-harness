@@ -5,7 +5,8 @@ import shutil
 import pytest
 
 from ama.data import load_dataset
-from ama.importers.medframeqa import import_medframeqa, score_medframeqa
+from ama.importers.medframeqa import import_medframeqa
+from ama.medframeqa_score import score_medframeqa
 from tests.support.dataset_contracts import medframeqa
 
 
@@ -38,7 +39,7 @@ def test_order_secrecy_repeatability_and_denominator(tmp_path, monkeypatch):
 def test_rejects_corrupt_source_atomically(tmp_path, monkeypatch, mutation):
     import pyarrow as pa
     import pyarrow.parquet as pq
-    from ama.importers.pathvqa import _sha_file
+    from ama.regression.inputs import digest as _sha_file
     source, _, _ = medframeqa(tmp_path, monkeypatch)
     raw = tmp_path / 'raw'; path = raw / 'test.parquet'
     rows = pq.read_table(path).to_pylist()
@@ -80,7 +81,7 @@ def test_frozen_full_and_drift(tmp_path, monkeypatch):
 def test_real_release_six_options_and_f_reference(tmp_path, monkeypatch):
     import pyarrow as pa
     import pyarrow.parquet as pq
-    from ama.importers.pathvqa import _sha_file
+    from ama.regression.inputs import digest as _sha_file
     source, _, _ = medframeqa(tmp_path, monkeypatch)
     raw = tmp_path / 'raw'; path = raw / 'test.parquet'
     rows = pq.read_table(path).to_pylist()

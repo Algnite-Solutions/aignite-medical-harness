@@ -17,7 +17,7 @@ import shutil
 import time
 
 from ama.cli import _load_dotenv
-from ama.importers.pathvqa import _sha_file
+from ama.regression.inputs import digest as _sha_file
 from ama.model import Model
 from ama.recovery_run import retry_after_seconds
 from ama.regression.inputs import BASE_FILES
@@ -32,6 +32,17 @@ def write_atomic(path, value):
     pending.replace(path)
 
 
+def response_received(native):
+    """A Responses terminal result is returned output even without final text."""
+    native = Path(native)
+    histories = read(native / 'messages.json')
+    if any(message['role'] == 'assistant' for messages in histories.values() for message in messages):
+        return True
+    events = [json.loads(line) for line in (native / 'diagnostics.jsonl').read_text().splitlines() if line.strip()]
+    return any((event.get('response_metadata') or {}).get('status') in {'completed', 'incomplete', 'failed'}
+               for event in events if event.get('kind') == 'model_call')
+
+
 def inspect_failure(native):
     """Return a retry delay hint only for no-response transport/server errors."""
     native = Path(native)
@@ -40,19 +51,23 @@ def inspect_failure(native):
     if manifest['termination'] == 'running' or len(rows) != 1:
         raise ValueError('uncertain or malformed prior run; no replay')
     row = rows[0]
-    histories = read(native / 'messages.json')
-    if any(message['role'] == 'assistant' for messages in histories.values() for message in messages):
+    if response_received(native):
         return False, 0
     if row['termination'] != 'api_error' or row.get('decision') is not None:
         return False, 0
-    error = row.get('error') or ''
-    http = re.search(r'HTTP (\d+)', error)
-    retryable = (int(http[1]) in {408, 429} or 500 <= int(http[1]) <= 599) if http else error.startswith('model connection failed: ')
-    delay = 0
-    for line in (native / 'diagnostics.jsonl').read_text().splitlines():
-        event = json.loads(line)
-        hint = (event.get('rate_limit_headers') or {}).get('retry-after')
-        delay = max(delay, retry_after_seconds(hint))
+    calls = [json.loads(line) for line in (native / 'diagnostics.jsonl').read_text().splitlines()
+             if line.strip()]
+    calls = [event for event in calls if event.get('kind') == 'model_call']
+    call = calls[-1] if calls else {}
+    if 'retryable' in call:
+        retryable = call['retryable'] is True
+    else:
+        error = row.get('error') or ''
+        http = re.search(r'HTTP (\d+)', error)
+        retryable = (int(http[1]) in {408, 409, 429} or 500 <= int(http[1]) <= 599) if http else (
+            error.startswith(('model connection failed: ', 'Responses connection failed: ')))
+    delay = max((retry_after_seconds((event.get('rate_limit_headers') or {}).get('retry-after'))
+                 for event in calls), default=0)
     return retryable, delay
 
 
@@ -71,7 +86,7 @@ def recover_blocked(root, alias, config, *, max_attempts=6, cooldown=5):
         # inspection (e.g. authentication); do not spend the cohort on bad auth.
         row = json.loads((Path(current) / 'decisions.jsonl').read_text().strip())
         if not possible:
-            if row['termination'] == 'api_error':
+            if row['termination'] == 'api_error' and not response_received(current):
                 return False
             batch['status'] = 'returned_output_frozen'
             write_atomic(record, batch)
@@ -117,7 +132,7 @@ def recover_blocked(root, alias, config, *, max_attempts=6, cooldown=5):
                 stream.write(json.dumps({**event, 'status': 'returned', 'native_run': current,
                                          'termination': row['termination'], 'error': row.get('error')}) + '\n')
             if not possible:
-                if row['termination'] == 'api_error':
+                if row['termination'] == 'api_error' and not response_received(current):
                     return False
                 batch['status'] = 'transport_recovered'
                 write_atomic(record, batch)

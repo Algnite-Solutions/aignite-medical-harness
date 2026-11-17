@@ -147,7 +147,7 @@ from .cxr_report import SCORER as CXR_REPORT_SCORER, score_mimic_cxr_report
 from .pathvqa_score import score_pathvqa
 from .slake_score import score_slake
 
-from .importers.medframeqa import score_medframeqa
+from .medframeqa_score import score_medframeqa
 
 REGISTRY = {"medframeqa_v1": score_medframeqa, "rocov2": score_rocov2, "unscored": score_unscored,
             "mimic_cdm": score_mimic_cdm, "mimic_cdm_open": score_mimic_cdm_open,

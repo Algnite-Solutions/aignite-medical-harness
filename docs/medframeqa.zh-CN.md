@@ -16,8 +16,8 @@ AutoMedBench medframeqa-task 默认从 test 按 seed=42 抽取 500 题并按原�
 图片转 JPEG。它未固定 HF revision，所以历史 staged 的确切集合尚不能证明可重建。
 AMA 只迁移问答任务，不迁移五阶段研究流程，也不复用宽松解析或论文模型分数。
 完整官方来源链接、固定代码 revision、快照格式与从零复现命令见
-[英文数据卡及操作手册](medframeqa.md)。真实快照已在后续 onboarding200 实验中下载并校验；共享 NAS 尚未准备。catalog 的标准 sample/full
-均保持未准备，默认关闭真实回归。
+[英文数据卡及操作手册](medframeqa.md)。真实快照已在后续 onboarding200 实验中下载并校验；NAS 发布记录见英文卡末尾。catalog 的标准 sample/full
+尚未登记已发布 suite 的版本与执行配置，默认关闭真实回归。
 
 数据流：原始 Parquet 与带 revision/摘要的 manifest → import 校验每条记录 →
 AMA episodes/targets/私有 provenance → 显式 freeze 固定 suite → prepare 小型输入
@@ -46,3 +46,13 @@ score_medframeqa 接受 histories=，严格标签精确匹配。缺失、无效�
 
 
 [四模型最终结果与老师要求的验收判断](medframeqa-onboarding-results.zh-CN.md)：Qwen保留1题重试耗尽的API失败，所有分母均为200；包含论文参考值、可比性边界及多轮/工具任务适配分析。
+
+
+统一入口为 `bash scripts/run_medframeqa.sh --help`，包含 import、freeze、prepare、run、recover、report。
+评分实现位于 `src/ama/medframeqa_score.py`。新运行记录同时覆盖两类 API transport 的代码摘要。
+历史实验继续使用原锁和归档实现，新增配置使用新实验目录。
+
+11 月 10 日补测已完成同一批 200 题，DGX 温度 1 为 40/200（20.0%），Sol 温度 1 为
+121/200（60.5%）。完整六组结果及格式指标见结果文档。11 月 16 日已将 full2851、sample100
+及独立 onboarding200 数据发布到机器的 `/mnt/nas/data/processed`，逐文件摘要校验通过。
+远端 AMA 运行前检查仍需补齐 Python 依赖，默认真实模型回归继续关闭。
