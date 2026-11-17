@@ -1,0 +1,4 @@
+{"id":"slake-train-000029","turns":{"t1":{"answer":"Lung Cancer","answer_type":"OPEN","reference_status":"present","modality":"CT","content_type":"Abnormality","base_type":"vqa","location":"Abdomen"}}}
+{"id":"slake-train-000153","turns":{"t1":{"answer":"Yes","answer_type":"CLOSED","reference_status":"present","modality":"X-Ray","content_type":"Abnormality","base_type":"vqa","location":"Lung"}}}
+{"id":"slake-train-001806","turns":{"t1":{"answer":"Heart","answer_type":"OPEN","reference_status":"present","modality":"X-Ray","content_type":"KG","base_type":"kvqa","location":"Lung"}}}
+{"id":"slake-train-003002","turns":{"t1":{"answer":"Brain Edema, Brain Tumor","answer_type":"OPEN","reference_status":"present","modality":"MRI","content_type":"Abnormality","base_type":"vqa","location":"Brain"}}}

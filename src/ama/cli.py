@@ -93,8 +93,12 @@ def main(argv=None):
             command.add_argument('--max-run-seconds', type=float, help='shared wall-time budget; includes every model request')
             command.add_argument('--recovery-config', type=Path, help='explicit bounded serial episode recovery and pacing policy')
             command.add_argument('--resume-run', type=Path, action='append', default=[], help='read-only prior matching recovery run; completed episodes only')
+        if mode == 'chat':
+            command.add_argument('--research-display', choices=('basic', 'verbose', 'off'), default=None,
+                                 help='research progress display (requires --research-config; default basic)')
         command.add_argument("--runs-root", type=Path, default=Path("runs"))
         command.add_argument("--instruction-file", type=Path)
+        command.add_argument("--research-config", type=Path, help="optional isolated delegated research config (serial v3 only)")
         command.add_argument("--remote-tools", type=Path, help="explicit versioned remote tools client config")
         command.add_argument("--tools", type=Path, help="trusted Python file exporting TOOLS")
         command.add_argument("--max-calls", type=int, default=8, help="model calls per input")
@@ -111,6 +115,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command in ("run", "chat"):
+            if getattr(args, 'research_display', None) is not None and args.research_config is None:
+                raise ValueError('--research-display requires --research-config')
             model = Model.from_config(args.model, args.config, timeout=args.timeout)
             path = execute(args.dataset_dir, model, mode=args.command,
                            episode_ids=[args.episode] if args.command == "chat" else args.episode,
@@ -119,7 +125,7 @@ def main(argv=None):
                            remote_tools=args.remote_tools, concurrency=getattr(args, 'concurrency', 1),
                            max_run_seconds=getattr(args, 'max_run_seconds', None),
                            recovery=json.loads(args.recovery_config.read_text()) if getattr(args, 'recovery_config', None) else None,
-                           resume_runs=getattr(args, 'resume_run', ()))
+                           resume_runs=getattr(args, 'resume_run', ()), research_config=args.research_config, research_display=getattr(args, 'research_display', None))
             manifest = json.loads((path / "manifest.json").read_text())
             print(f"{args.command}: {manifest['termination']} — {path}")
             if args.command == "run":

@@ -8,7 +8,7 @@
 
 `slake_v1` 计算全部题的标准化 exact match、OPEN/CLOSED 分项 exact match，以及 OPEN 的 token F1。CLOSED 不一定是 yes/no。请求失败、缺答、答案类型错误都计入分母并记零分；词面评分不等于临床准确率。
 
-完整只读数据集在 `/mnt/nas/data/processed/SLAKE/slake-task`。原始数据、参考答案身份和逐题记录留在 NAS 的 incoming 区域；Git 不包含真实问题、图像、targets、密钥或逐题回复。NAS 的 649 个任务文件与实验读取的本地副本内容摘要一致，另外两份是数据卡。
+完整只读数据集在 `/mnt/nas/data/processed/SLAKE/slake-task`。原始数据、参考答案身份和逐题记录留在 NAS 的 incoming 区域；Git 仅包含用于 `ama chat` 的 [4 道 train 小样本](../slake_demo/DATASET_CARD.zh-CN.md)，不包含完整数据集、密钥或逐题运行记录。NAS 的 649 个任务文件与实验读取的本地副本内容摘要一致，另外两份是数据卡。
 
 ## 优化后 AMA 的三模型对照
 
