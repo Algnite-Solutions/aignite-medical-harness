@@ -114,3 +114,7 @@ API 错误或调用上限终止当前样本，继续下一例；Ctrl-C 保存后
 模型原文保留在 `decisions.jsonl`，参考原文在数据集的 `targets.jsonl`，按样本和轮次 ID 对照。
 词重合与 CUI 重合不是临床正确率。
 
+
+### MedXpertQA-MM
+
+单轮多模态医学选择问答。安装 `pip install -e ".[medxpertqa-mm]"` 后运行离线 demo：`python scripts/medxpertqa_mm_demo.py`。NAS `/mnt/nas/data/processed/ama-evaluation/medxpertqa-mm/{sample,full}/` 已准备并验证100/2000题；真实模型CI默认关闭。见[来源证据、数据位置与复现命令](docs/medxpertqa-mm.md)。

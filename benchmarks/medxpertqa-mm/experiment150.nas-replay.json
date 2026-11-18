@@ -1,0 +1,77 @@
+{
+  "schema": "medxpertqa-mm-test150-replay-v1",
+  "source": "/mnt/nas/data/processed/MedXpertQA-MM/mm-7e7c465",
+  "cohort_lock_sha256": "7937c13552f96834e1cfb9751b3ce81699f4bfd75c61aebd5edc727d51b751a2",
+  "source_identity_verified": true,
+  "model_calls_added": 0,
+  "http_requests_disabled": true,
+  "python": "3.12.3",
+  "models": {
+    "agents": {
+      "identical": true,
+      "metrics_sha256_original": "746086b821257d0e8c09c193cb44835e972f21e79fb6fb88e6f7d1d58593e0ee",
+      "accuracy": {
+        "num": 74,
+        "den": 150,
+        "value": 0.49333333333333335
+      },
+      "original_manifest_sha256": "435c89b3da68299d9e49728f75a0a31d6af75c254721f77c406b1cc63314c8ae",
+      "replay_manifest_sha256": "45d411e5d705e824ab0a7d311aef73d9df36b31b453f1879aadb81da128c3c49"
+    },
+    "glm": {
+      "identical": true,
+      "metrics_sha256_original": "873f704d0ec6c13882f6813a1d7a6ed1d837c6e0dd75d650e5d78078d11bf751",
+      "accuracy": {
+        "num": 99,
+        "den": 150,
+        "value": 0.66
+      },
+      "original_manifest_sha256": "93ebb9565863a5283959a23bd84158fb99c28f9743e9f0c29c3c187692a135a9",
+      "replay_manifest_sha256": "a6e1384185caab21491b649c4115a7873ddd96c99831cc93145ab6dfc8ea1837"
+    },
+    "qwen": {
+      "identical": true,
+      "metrics_sha256_original": "22619a3c89d0bf4d1f135824944e44474cbb3f8a3c1beeb5f4137b76de5c1783",
+      "accuracy": {
+        "num": 104,
+        "den": 150,
+        "value": 0.6933333333333334
+      },
+      "original_manifest_sha256": "1ddc0082573677503bbb674ae8361e35106086a42b2a26a3920f2783700a19a4",
+      "replay_manifest_sha256": "93ea3db468f0a2506a3176dbb50867dd0e873b5c12dad5926c37fc04c7d2bb8a"
+    },
+    "deepseek": {
+      "identical": true,
+      "metrics_sha256_original": "133a40a7b81ccae3ea76976620626753a9454228202eb5f786be7954a71ac319",
+      "accuracy": {
+        "num": 89,
+        "den": 150,
+        "value": 0.5933333333333334
+      },
+      "original_manifest_sha256": "c86dee93d35587d8146446a8cbcdd2716438c1b7eb2abd3fc3dd27d2acf60b2f",
+      "replay_manifest_sha256": "e70a6ac36f70efbb37fcdf52350ba7c421d401a5c17b29ff54423193f7730637"
+    },
+    "sol": {
+      "identical": true,
+      "metrics_sha256_original": "0207d025cf1fbe07ef2ba5b250aee0be63f4c7dc4a3acca9075dee6005b335fa",
+      "accuracy": {
+        "num": 132,
+        "den": 150,
+        "value": 0.88
+      },
+      "original_manifest_sha256": "d280c2fdba0b914f5519f11984a8478eb8d303a660bb59ef08311bf8e2c0956f",
+      "replay_manifest_sha256": "40336d143a9e6f4625051b2312e63b645345e1d24a9b5ea95d8c098ddd94ebef"
+    },
+    "antangel": {
+      "identical": true,
+      "metrics_sha256_original": "0513d87f30ba96b662660684e4b0aaea5ea6cda936da3a580c2a47c34626903c",
+      "accuracy": {
+        "num": 0,
+        "den": 150,
+        "value": 0.0
+      },
+      "original_manifest_sha256": "7c6fdfff40e47c9b0fc5eeb532598b347441db353b6cf953c39e232d55b1d921",
+      "replay_manifest_sha256": "9aa2eb58e10b62d0444b86a518b60790946fbf72816cd937bb9dbc3756dcadcf"
+    }
+  }
+}

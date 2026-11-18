@@ -1,0 +1,11 @@
+{
+  "schema": "ama-dataset",
+  "name": "medxpertqa-mm-demo",
+  "splits": {
+    "dev": [
+      "MM-2000",
+      "MM-2001",
+      "MM-2004"
+    ]
+  }
+}

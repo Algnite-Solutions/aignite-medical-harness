@@ -19,7 +19,7 @@ Replay the terminal recording with `asciinema play assets/ama-demo.cast`.
 ## Get started
 
 ```bash
-python3 -m pip install -e ".[dev,research]"
+python3 -m pip install -e ".[medxpertqa-mm]"
 python3 -m pytest -q
 # Put your API key in local .env (see .env.example).
 ama run datasets/rocov2_demo --model qwen36
@@ -180,3 +180,7 @@ AntAngelMed2 endpoints without a server tool parser can opt into
 is retained. It adds no prompts or model calls and does not alter final answers. This is an explicit
 endpoint compatibility mode, not a general fallback for providers that honor `none` by disabling tools.
 
+
+### MedXpertQA-MM
+
+Single-turn multimodal medical multiple choice; offline demo: `python scripts/medxpertqa_mm_demo.py` after `pip install -e ".[medxpertqa-mm]"`. NAS `/mnt/nas/data/processed/ama-evaluation/medxpertqa-mm/{sample,full}/`: 100/2000 questions, prepared and verified; default real-model CI remains disabled. See [source evidence, data locations and reproduction commands](docs/medxpertqa-mm.md).

@@ -1,0 +1,419 @@
+{
+  "schema": "ama-medxpertqa-mm-test150-results-v1",
+  "date": "2026-11-18",
+  "benchmark": "medxpertqa-mm",
+  "cohort": "test150",
+  "source_split": "test",
+  "source_revision": "7e7c465a68eb2b866926bfa59c8c9d17a8daba65",
+  "cohort_lock_sha256": "7937c13552f96834e1cfb9751b3ce81699f4bfd75c61aebd5edc727d51b751a2",
+  "questions": 150,
+  "images": 233,
+  "selection": "first150 of committed test200 SHA256(42:ID) ranking; source and final IDs locked",
+  "base_commit": "7132a3d90bf2cf393b68b0b2e03af6b7435bb84f",
+  "source_code_archive_sha256": "31791930135b9c504a7a8b180a8ec186ffbac358dd1435083dced565682f4560",
+  "environment": {
+    "python": "3.13.12 | packaged by Anaconda, Inc. | (main, Feb 24 2026, 16:07:20) [Clang 20.1.8 ]",
+    "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+    "packages": {
+      "pydantic": "2.12.4",
+      "Pillow": "11.3.0"
+    },
+    "recorded_at": "2026-11-17T17:03:38.729880+00:00"
+  },
+  "protocol": {
+    "max_output_tokens": 8192,
+    "request_timeout_seconds": 180,
+    "max_http_attempts_per_model": 150,
+    "max_calls_per_turn": 1,
+    "automatic_retries": 0,
+    "tools": false,
+    "chat_temperature_requested": 0,
+    "chat_thinking": "provider default",
+    "gpt_api": "responses",
+    "gpt_reasoning_effort_requested": "high",
+    "gpt_service_tier_requested": "default",
+    "image_detail": "provider default; original bytes, no client resizing",
+    "concurrency": "Agents/GPT 3; DeepSeek1; GLM Coding1; Qwen1 then2 after DeepSeek completed, same Token Plan total <=2"
+  },
+  "metrics": {
+    "accuracy": "exact legal choice accuracy over all150; bare letters may be content-valid",
+    "valid_answer_rate": "legal choice over all150",
+    "task_format_rate": "strict AMA envelope AND answer object with exactly choice field over all150",
+    "strict_envelope_rate": "standard AMA output_quality.strict_output_compliance over all150"
+  },
+  "models": {
+    "agents": {
+      "requested_model": "Agents-A1",
+      "status": "finished",
+      "actual_client_http_attempts": 150,
+      "http_responses_200": 149,
+      "accuracy": {
+        "num": 74,
+        "den": 150,
+        "value": 0.49333333333333335
+      },
+      "valid_answer_rate": {
+        "num": 128,
+        "den": 150,
+        "value": 0.8533333333333334
+      },
+      "task_format_rate": {
+        "num": 84,
+        "den": 150,
+        "value": 0.56
+      },
+      "strict_envelope_rate": {
+        "num": 128,
+        "den": 150,
+        "value": 0.8533333333333334
+      },
+      "finish_reasons": {
+        "stop": 130,
+        "length": 19
+      },
+      "failures": {
+        "HTTP 400 / invalid_media": 1
+      },
+      "returned_model_ids": [
+        "Agents-A1"
+      ],
+      "returned_system_fingerprints": [],
+      "token_usage": {
+        "known_input_tokens": 205443,
+        "known_output_tokens": 447652,
+        "known_cached_input_tokens": 7424,
+        "responses_without_usage": 1
+      },
+      "weight_identity": "unconfirmed; API name is not a weight snapshot"
+    },
+    "glm": {
+      "requested_model": "glm-5.3-flash",
+      "status": "finished",
+      "actual_client_http_attempts": 150,
+      "http_responses_200": 144,
+      "accuracy": {
+        "num": 99,
+        "den": 150,
+        "value": 0.66
+      },
+      "valid_answer_rate": {
+        "num": 122,
+        "den": 150,
+        "value": 0.8133333333333334
+      },
+      "task_format_rate": {
+        "num": 29,
+        "den": 150,
+        "value": 0.19333333333333333
+      },
+      "strict_envelope_rate": {
+        "num": 111,
+        "den": 150,
+        "value": 0.74
+      },
+      "finish_reasons": {
+        "stop": 129,
+        "length": 15
+      },
+      "failures": {
+        "HTTP 429 / 1113": 3,
+        "HTTP 400 / 1301": 3
+      },
+      "returned_model_ids": [
+        "glm-5.3-flash"
+      ],
+      "returned_system_fingerprints": [],
+      "token_usage": {
+        "known_input_tokens": 236476,
+        "known_output_tokens": 298522,
+        "known_cached_input_tokens": 25600,
+        "responses_without_usage": 6
+      },
+      "weight_identity": "unconfirmed; API name is not a weight snapshot"
+    },
+    "qwen": {
+      "requested_model": "qwen3.8-flash",
+      "status": "finished",
+      "actual_client_http_attempts": 150,
+      "http_responses_200": 138,
+      "accuracy": {
+        "num": 104,
+        "den": 150,
+        "value": 0.6933333333333334
+      },
+      "valid_answer_rate": {
+        "num": 138,
+        "den": 150,
+        "value": 0.92
+      },
+      "task_format_rate": {
+        "num": 137,
+        "den": 150,
+        "value": 0.9133333333333333
+      },
+      "strict_envelope_rate": {
+        "num": 138,
+        "den": 150,
+        "value": 0.92
+      },
+      "finish_reasons": {
+        "stop": 138
+      },
+      "failures": {
+        "TimeoutError": 12
+      },
+      "returned_model_ids": [
+        "qwen3.8-flash"
+      ],
+      "returned_system_fingerprints": [],
+      "token_usage": {
+        "known_input_tokens": 194640,
+        "known_output_tokens": 498903,
+        "known_cached_input_tokens": 35072,
+        "responses_without_usage": 12
+      },
+      "weight_identity": "unconfirmed; API name is not a weight snapshot"
+    },
+    "deepseek": {
+      "requested_model": "deepseek-v4.1-flash-1017",
+      "status": "finished",
+      "actual_client_http_attempts": 150,
+      "http_responses_200": 146,
+      "accuracy": {
+        "num": 89,
+        "den": 150,
+        "value": 0.5933333333333334
+      },
+      "valid_answer_rate": {
+        "num": 133,
+        "den": 150,
+        "value": 0.8866666666666667
+      },
+      "task_format_rate": {
+        "num": 119,
+        "den": 150,
+        "value": 0.7933333333333333
+      },
+      "strict_envelope_rate": {
+        "num": 131,
+        "den": 150,
+        "value": 0.8733333333333333
+      },
+      "finish_reasons": {
+        "stop": 133,
+        "length": 13
+      },
+      "failures": {
+        "HTTP 400 / data_inspection_failed": 4
+      },
+      "returned_model_ids": [
+        "deepseek-v4.1-flash-1017"
+      ],
+      "returned_system_fingerprints": [],
+      "token_usage": {
+        "known_input_tokens": 156769,
+        "known_output_tokens": 337147,
+        "known_cached_input_tokens": 36608,
+        "responses_without_usage": 4
+      },
+      "weight_identity": "unconfirmed; API name is not a weight snapshot"
+    },
+    "antangel": {
+      "requested_model": "AntAngelMed2.0-256k",
+      "status": "stopped_by_user",
+      "actual_client_http_attempts": 1,
+      "http_responses_200": 0,
+      "accuracy": {
+        "num": 0,
+        "den": 150,
+        "value": 0.0
+      },
+      "valid_answer_rate": {
+        "num": 0,
+        "den": 150,
+        "value": 0.0
+      },
+      "task_format_rate": {
+        "num": 0,
+        "den": 150,
+        "value": 0.0
+      },
+      "strict_envelope_rate": {
+        "num": 0,
+        "den": 150,
+        "value": 0.0
+      },
+      "finish_reasons": {},
+      "failures": {
+        "HTTP 401 / 401": 1
+      },
+      "returned_model_ids": [],
+      "returned_system_fingerprints": [],
+      "token_usage": {
+        "known_input_tokens": 0,
+        "known_output_tokens": 0,
+        "known_cached_input_tokens": 0,
+        "responses_without_usage": 1
+      },
+      "weight_identity": "unconfirmed; API name is not a weight snapshot"
+    },
+    "sol": {
+      "requested_model": "gpt-6.1-sol",
+      "status": "finished",
+      "actual_client_http_attempts": 150,
+      "http_responses_200": 150,
+      "accuracy": {
+        "num": 132,
+        "den": 150,
+        "value": 0.88
+      },
+      "valid_answer_rate": {
+        "num": 150,
+        "den": 150,
+        "value": 1.0
+      },
+      "task_format_rate": {
+        "num": 150,
+        "den": 150,
+        "value": 1.0
+      },
+      "strict_envelope_rate": {
+        "num": 150,
+        "den": 150,
+        "value": 1.0
+      },
+      "finish_reasons": {
+        "completed": 150
+      },
+      "failures": {},
+      "returned_model_ids": [
+        "gpt-6.1-sol"
+      ],
+      "returned_system_fingerprints": [],
+      "token_usage": {
+        "known_input_tokens": 233362,
+        "known_output_tokens": 54149,
+        "known_cached_input_tokens": 0,
+        "responses_without_usage": 0
+      },
+      "weight_identity": "unconfirmed; API name is not a weight snapshot"
+    }
+  },
+  "input_audit": {
+    "source_identity_unchanged": true,
+    "cohort_lock_sha256": "7937c13552f96834e1cfb9751b3ce81699f4bfd75c61aebd5edc727d51b751a2",
+    "questions": 150,
+    "images_per_full_cohort": 233,
+    "models": {
+      "agents": {
+        "unique_attempted_ids": 150,
+        "image_references_in_attempts": 233,
+        "duplicate_ids": 0,
+        "complete_ordered_image_bytes_verified": true,
+        "initial_mime_mismatch_references": 4,
+        "endpoints": {
+          "https://discovery-api.intern-ai.org.cn/v1/chat/completions": 150
+        },
+        "states": {
+          "returned": 149,
+          "http_error": 1
+        }
+      },
+      "glm": {
+        "unique_attempted_ids": 150,
+        "image_references_in_attempts": 233,
+        "duplicate_ids": 0,
+        "complete_ordered_image_bytes_verified": true,
+        "initial_mime_mismatch_references": 0,
+        "endpoints": {
+          "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions": 147,
+          "https://open.bigmodel.cn/api/paas/v4/chat/completions": 3
+        },
+        "states": {
+          "returned": 144,
+          "http_error": 6
+        }
+      },
+      "qwen": {
+        "unique_attempted_ids": 150,
+        "image_references_in_attempts": 233,
+        "duplicate_ids": 0,
+        "complete_ordered_image_bytes_verified": true,
+        "initial_mime_mismatch_references": 0,
+        "endpoints": {
+          "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions": 150
+        },
+        "states": {
+          "transport_error": 12,
+          "returned": 138
+        }
+      },
+      "deepseek": {
+        "unique_attempted_ids": 150,
+        "image_references_in_attempts": 233,
+        "duplicate_ids": 0,
+        "complete_ordered_image_bytes_verified": true,
+        "initial_mime_mismatch_references": 7,
+        "endpoints": {
+          "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions": 150
+        },
+        "states": {
+          "returned": 146,
+          "http_error": 4
+        }
+      },
+      "antangel": {
+        "unique_attempted_ids": 1,
+        "image_references_in_attempts": 1,
+        "duplicate_ids": 0,
+        "complete_ordered_image_bytes_verified": true,
+        "initial_mime_mismatch_references": 0,
+        "endpoints": {
+          "https://medaimodel.medicalaibase.cn:30000/v1/chat/completions": 1
+        },
+        "states": {
+          "http_error": 1
+        }
+      },
+      "sol": {
+        "unique_attempted_ids": 150,
+        "image_references_in_attempts": 233,
+        "duplicate_ids": 0,
+        "complete_ordered_image_bytes_verified": true,
+        "initial_mime_mismatch_references": 8,
+        "endpoints": {
+          "https://api.openai.com/v1/responses": 150
+        },
+        "states": {
+          "returned": 150
+        }
+      }
+    }
+  },
+  "interpretation": {
+    "full_AutoMedBench_reproduction": false,
+    "paired_native_comparison": false,
+    "AMA_capability_gap": "not established",
+    "clinical_diagnosis_validation": "not established",
+    "weight_identity": "provider aliases/returned IDs recorded; actual served weights and backend configuration unconfirmed"
+  },
+  "nas_archive": "/mnt/nas/data/processed/MedXpertQA-MM/onboarding150-v1/experiment-final.tar.gz",
+  "fixed_A_baseline": {
+    "accuracy": {
+      "num": 37,
+      "den": 150,
+      "value": 0.24666666666666667
+    },
+    "valid_answer_rate": {
+      "num": 150,
+      "den": 150,
+      "value": 1.0
+    },
+    "task_format_rate": {
+      "num": 150,
+      "den": 150,
+      "value": 1.0
+    },
+    "external_requests": 0
+  }
+}

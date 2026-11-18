@@ -172,3 +172,27 @@ def medagentbench(root, monkeypatch):
 
 BUILDERS = {'mimic-cdm': mimic_cdm, 'mimic-cxr': mimic_cxr, 'pathvqa': pathvqa, 'slake': slake,
             'rocov2': rocov2, 'symptom2disease': symptom2disease, 'medagentbench': medagentbench}
+
+
+def medxpertqa_mm(root, monkeypatch, *, test_count=100):
+    from PIL import Image
+    from ama.importers.medxpertqa_mm import import_medxpertqa_mm, REPOSITORY, REVISION, cohort_identity
+    raw = root / 'raw'; (raw / 'MM').mkdir(parents=True)
+    buffer = io.BytesIO(); Image.new('RGB', (4, 4), 'red').save(buffer, format='JPEG')
+    with zipfile.ZipFile(raw / 'images.zip', 'w') as archive:
+        for name in ('one.jpeg', 'two.jpeg'):
+            archive.writestr('images/' + name, buffer.getvalue())
+    for split, eid in [('dev', 'MM-dev'), ('test', 'MM-test')]:
+        (raw / 'MM' / (split + '.jsonl')).write_text(''.join(json.dumps({'id': eid + str(i), 'question': 'Synthetic question?',
+            'options': {'A': 'one', 'B': 'two'}, 'label': 'B', 'images': ['two.jpeg', 'one.jpeg']}) + '\n'
+            for i in range(test_count if split == 'test' else 1)))
+    lock = raw / 'source.lock.json'
+    write(lock, {'repository': REPOSITORY, 'revision': REVISION, 'files': [
+        {'path': n, 'sha256': digest(raw / n)} for n in ('MM/dev.jsonl', 'MM/test.jsonl', 'images.zip')]})
+    source = root / 'imported'
+    import_medxpertqa_mm(raw, source, source_lock=lock)
+    cohort = generic_lock(root, 'medxpertqa-mm', source, load_dataset(source).info.splits['test'])
+    data = json.loads(cohort.read_text()); data['source_identity'] = cohort_identity(source); write(cohort, data)
+    return source, cohort, {}
+
+BUILDERS['medxpertqa-mm'] = medxpertqa_mm

@@ -1,0 +1,41 @@
+{
+  "models": {
+    "agents": {
+      "base_url": "https://discovery-api.intern-ai.org.cn/v1",
+      "model": "Agents-A1",
+      "api_key_env": "AMA_EXP_DISCOVERY",
+      "max_tokens": 8192,
+      "temperature": 0
+    },
+    "glm": {
+      "base_url": "https://open.bigmodel.cn/api/coding/paas/v4",
+      "model": "glm-5.3-flash",
+      "api_key_env": "AMA_EXP_GLM",
+      "max_tokens": 8192,
+      "temperature": 0
+    },
+    "qwen": {
+      "base_url": "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+      "model": "qwen3.8-flash",
+      "api_key_env": "AMA_EXP_PLAN",
+      "max_tokens": 8192,
+      "temperature": 0
+    },
+    "deepseek": {
+      "base_url": "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+      "model": "deepseek-v4.1-flash-1017",
+      "api_key_env": "AMA_EXP_PLAN",
+      "max_tokens": 8192,
+      "temperature": 0
+    },
+    "sol": {
+      "api": "responses",
+      "base_url": "https://api.openai.com/v1",
+      "model": "gpt-6.1-sol",
+      "api_key_env": "AMA_EXP_OPENAI",
+      "max_output_tokens": 8192,
+      "reasoning_effort": "high",
+      "service_tier": "default"
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "repository": "TsinghuaC3I/MedXpertQA",
+  "revision": "7e7c465a68eb2b866926bfa59c8c9d17a8daba65",
+  "selection": "dev source indices 0,1,4 (zero-based); two single-image and one two-image question",
+  "episode_ids": [
+    "MM-2000",
+    "MM-2001",
+    "MM-2004"
+  ],
+  "source_import_report": [
+    {
+      "path": "MM/dev.jsonl",
+      "sha256": "ef6c792f7af1a0e7045adde3b13965c0d14c73375164ced446ffb97ad02e5292",
+      "size": 8254
+    },
+    {
+      "path": "MM/test.jsonl",
+      "sha256": "7cd16dcec75b07e8c68b3356057a1aa2ed538956df7b98e12e989c53d716030a",
+      "size": 2017059
+    },
+    {
+      "path": "images.zip",
+      "sha256": "ca5d539b9ee18861cc73cf1dc249916e3989de6810130ed68975b43809e25500",
+      "size": 517130457
+    }
+  ]
+}
