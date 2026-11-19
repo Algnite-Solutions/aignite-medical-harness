@@ -95,7 +95,7 @@
     $("run-case").disabled = !state.current || busy() || !!state.active;
     $("run-case").textContent = state.sending ? "正在提交…" : state.active ? "等待当前测试完成…" : "运行 Agent ↗";
     const vision = document.querySelector('#case-tools input[value$="_expert_with_confidence"]:checked');
-    $("image-policy").textContent = `主 Agent：全部图片 ID + ${state.selected.size} 张直接附图。工具环境：保留病例全部 ${state.current?.images.length || 0} 张原图。` + (vision ? "Agent 自主选择领域专家，按 ID 读图并获得答案与置信度。" : "没有启用领域专家；原图仍保留在环境中。");
+    $("image-policy").textContent = `主 Agent：全部图片 ID + ${state.selected.size} 张直接附图。工具环境：保留病例全部 ${state.current?.images.length || 0} 张原图。` + (vision ? "Agent 自主决定何时调用通用影像专家，按 ID 读图并获得答案与置信度。" : "通用影像专家未启用；原图仍保留在环境中。");
     $("case-run-history").disabled = busy();
     $("active-run-note").hidden = !state.active;
     $("active-run-text").textContent = state.active ? `病例 ${state.active.case_number} 正在后台运行，可以继续选择其他病例。` : "";

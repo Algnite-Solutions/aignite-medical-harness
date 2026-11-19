@@ -4,14 +4,14 @@ from unittest.mock import patch
 import pytest
 from ama.evidence_aggregation_tools import EvidenceRegistry, make_evidence_aggregator, EvidenceAggregationApp, NAME, GUIDANCE
 from ama.tools import Tool, ToolResult
-from ama.domain_expert_tools import EXPERT_TOOL_NAMES
+from ama.image_analysis_tools import SII_IMAGE_TOOL
 
 
 def make_tool():
     value={'request_id':'real-request','answer':'Observed mass.','analysis':'Image analysis.',
            'confidence':.8,'image_ids':['image-1'],'image_sha256':'0'*64,'model':'Qwen3.5-9B',
            'confidence_details':{'scope':'experimental_transfer'}}
-    return Tool('ct_expert_with_confidence','',{},
+    return Tool(SII_IMAGE_TOOL,'',{},
         lambda **kw:ToolResult(json.dumps(value),metadata={'status':'completed'}))
 
 
@@ -42,12 +42,12 @@ def test_app_does_not_mutate_shared_payload(tmp_path, monkeypatch):
     cfg.write_text(json.dumps({'models':{'qwen35':{'base_url':'http://localhost:9999/v1','model':'test','api_key_env':'AISTUDIO_API_KEY'}},
                               'image_analysis_service':{'base_url':'http://localhost:9999'},
                               'evidence_aggregation_service':{'base_url':'http://localhost:9998'}}))
-    payload={'model':'qwen35','tools':list(EXPERT_TOOL_NAMES),'system':DEFAULT_SYSTEM}
+    payload={'model':'qwen35','tools':[SII_IMAGE_TOOL],'system':DEFAULT_SYSTEM}
     app=EvidenceAggregationApp(cfg,tmp_path/'runs')
     a=app.create_session(payload);b=app.create_session(payload)
-    assert len(payload['tools'])==8 and NAME not in payload['tools']
+    assert len(payload['tools'])==1 and NAME not in payload['tools']
     for snap in (a,b):
         session=app.sessions[snap['id']]
-        assert len(session.agent.tools)==9 and session.config['tools'][-1]==NAME
+        assert len(session.agent.tools)==2 and session.config['tools'][-1]==NAME
         assert GUIDANCE in session.agent.history[0]['content']
         assert session.evidence_registry.snapshot()==[]

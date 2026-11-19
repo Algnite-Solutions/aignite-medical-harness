@@ -203,13 +203,17 @@ def test_supported_terminal_candidate_stops_with_its_actual_answer(monkeypatch):
     assert result['steps']==1 and len(result['checkpoints'])==1
 
 
-def test_current_step_retrieval_is_visible_to_both_state_and_terminal_probes(monkeypatch,tmp_path):
+def test_current_image_description_is_visible_to_both_state_and_terminal_probes(monkeypatch,tmp_path):
     import copy,json
     from types import SimpleNamespace
     run=importlib.import_module('run_metrics_v2');core=importlib.import_module('block_search_v2')
-    returned=SimpleNamespace(images=[],text='CURRENT_STEP_RETRIEVED_EVIDENCE',metadata={},evidence_ids=['paper-1'])
-    tool=SimpleNamespace(name='pubmed_search',on_images=None,definition=lambda:{'type':'function'},invoke=lambda args:returned)
-    monkeypatch.setattr(importlib.import_module('ama.tools'),'load_tools',lambda *args:[tool])
+    from ama.image_analysis_tools import ImageAnalyzer, SII_IMAGE_TOOL
+    from ama.tools import ToolResult
+
+    def caption(self, query, image_ids):
+        return ToolResult(text='CURRENT_STEP_IMAGE_DESCRIPTION', evidence_ids=image_ids)
+
+    monkeypatch.setattr(ImageAnalyzer, 'analyze', caption)
     requests=[]
     def complete(history,tools=None,**kwargs):
         requests.append(copy.deepcopy(history))
@@ -217,15 +221,15 @@ def test_current_step_retrieval_is_visible_to_both_state_and_terminal_probes(mon
     class Embeddings:
         def vectors(self,texts,*args):return [[1.,0.] for _ in texts]
     trace=SimpleNamespace(root=tmp_path,emit=lambda *args,**kwargs:None)
-    env=run.Environment(SimpleNamespace(complete=complete,trace=trace),{},['pubmed_search'],
+    env=run.Environment(SimpleNamespace(complete=complete,trace=trace),{},[SII_IMAGE_TOOL],
         [{'role':'user','content':'Case history'}],semantic_scorer=SemanticScorer(Embeddings(),trace))
     env.apply({'role':'assistant','content':None,'tool_calls':[{'id':'search-1','type':'function',
-        'function':{'name':'pubmed_search','arguments':'{"query":"test"}'}}]},'step-001')
+        'function':{'name':SII_IMAGE_TOOL,'arguments':'{"query":"test","image_ids":["image-1"]}'}}]},'step-001')
     config=core.SearchConfig(metric='semantic_concentration',eval_samples=8)
     state=core.assess(env,config,'state')
     env.apply({'role':'assistant','content':'Final diagnosis: TERMINAL_ANSWER_SECRET'},'step-002')
     terminal=core.assess(env,config,'terminal')
     assert len(requests)==16
-    assert all('CURRENT_STEP_RETRIEVED_EVIDENCE' in json.dumps(history) and 'paper-1' in json.dumps(history) for history in requests)
+    assert all('CURRENT_STEP_IMAGE_DESCRIPTION' in json.dumps(history) and 'image-1' in json.dumps(history) for history in requests)
     assert all('TERMINAL_ANSWER_SECRET' not in json.dumps(history) for history in requests)
     assert state['probe_context']=='current_history' and terminal['probe_context']=='before_terminal_answer'

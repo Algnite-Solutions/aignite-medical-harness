@@ -34,30 +34,21 @@ def configured_service(config_path=None):
         return None
 
 
-class CaseContextImageClient:
-    """Bind only the public original question and controlled modality metadata."""
-    def __init__(self, delegate, clinical_context, metadata):
-        self.delegate = delegate
-        self.base_url = delegate.base_url
-        self.clinical_context = clinical_context
-        self.metadata = metadata
-
-    def analyze(self, query, image_id, path, *, expert_domain=None):
-        from .image_catalog import safe_image_metadata
-        return self.delegate.analyze(query, image_id, path, expert_domain=expert_domain,
-            clinical_context=self.clinical_context,
-            image_metadata=safe_image_metadata(self.metadata.get(image_id, {})))
+SII_VERSION = "sii-confidence-v1.0.0"
+DESCRIPTION_QUALITY_TARGET = "reference_guided_image_description_quality"
+DEFAULT_SII_SERVICE_URL = "http://127.0.0.1:18210"
 
 
-class CaseImageMetadataClient:
-    """Supply only non-diagnostic image type labels to the caption-quality tools."""
-    def __init__(self, delegate, metadata):
-        self.delegate, self.base_url, self.metadata = delegate, delegate.base_url, metadata
-
-    def analyze(self, query, image_id, path, *, expert_domain=None):
-        from .image_catalog import safe_image_metadata
-        return self.delegate.analyze(query, image_id, path, expert_domain=expert_domain,
-            image_metadata=safe_image_metadata(self.metadata.get(image_id, {})))
+def sii_service_url(config_path=None):
+    env = os.environ.get("AMA_SII_IMAGE_SERVICE_URL")
+    if env:
+        return env
+    path = Path(config_path or os.environ.get("AMA_VISION_CONFIG", "ama.json"))
+    try:
+        settings = json.loads(path.read_text())
+    except FileNotFoundError:
+        return DEFAULT_SII_SERVICE_URL
+    return settings.get("sii_image_service", {}).get("base_url", DEFAULT_SII_SERVICE_URL)
 
 
 class ImageServiceClient:
@@ -68,41 +59,19 @@ class ImageServiceClient:
             raise ValueError('Image service requires an HTTP(S) origin')
         self.base_url, self.timeout = base_url.rstrip('/'), timeout
 
-    def analyze(self, query, image_id, path, *, expert_domain=None, clinical_context=None, image_metadata=None, context_images=None):
-        if expert_domain is not None and expert_domain not in {
-                'ct','mri','ultrasound','xray','pathology','nuclear_medicine','clinical_photo','endoscopy','postprocessing'}:
-            raise ValueError('Unknown domain expert')
-        path = Path(path)
-        primary_raw=path.read_bytes()
-        payload = dict(query=query, image_id=image_id, mime_type=image_mime_type(primary_raw),
-                       image_base64=base64.b64encode(primary_raw).decode('ascii'))
-        if clinical_context is not None:
-            payload['clinical_context'] = clinical_context
+    def analyze(self, query, image_id, path, *, image_metadata=None, require_sii=False):
+        raw = Path(path).read_bytes()
+        payload = dict(image_id=image_id, mime_type=image_mime_type(raw),
+                       image_base64=base64.b64encode(raw).decode("ascii"))
+        if not require_sii:
+            payload["query"] = query
         if image_metadata is not None:
-            payload['image_metadata'] = image_metadata
-        expected_context={}
-        if context_images is not None:
-            if not isinstance(context_images,list) or len(context_images)>48:
-                raise ValueError('At most48 original context images are supported')
-            encoded=[];total=len(primary_raw)
-            for row in context_images:
-                key=row['image_id']
-                if not isinstance(key,str) or key==image_id or key in expected_context:
-                    raise ValueError('Context image IDs must be unique')
-                metadata=row.get('image_metadata',{})
-                if not isinstance(metadata,dict) or set(metadata)-{'modality','sub_modality'}:
-                    raise ValueError('Only modality/sub_modality can accompany context images')
-                source=Path(row['file']);raw=source.read_bytes();total+=len(raw)
-                if total>24*1024*1024:raise ValueError('Combined original images exceed24MiB')
-                expected_context[key]=hashlib.sha256(raw).hexdigest()
-                encoded.append({'image_id':key,'image_base64':base64.b64encode(raw).decode('ascii'),
-                    'mime_type':image_mime_type(raw),'image_metadata':metadata})
-            payload['context_images']=encoded
+            payload["image_metadata"] = image_metadata
         key = uuid.uuid4().hex
-        # The same ID prevents a lost response from re-generating an answer.
-        for attempt in range(3):
-            endpoint = '/v1/experts/'+expert_domain+'/analyze-image' if expert_domain else '/v1/analyze-image'
-            request = urllib.request.Request(self.base_url+endpoint,
+        # SII live requests can be expensive and cannot be safely replayed after a lost reply.
+        attempts = 1 if require_sii else 3
+        for attempt in range(attempts):
+            request = urllib.request.Request(self.base_url + '/v1/analyze-image',
                 data=json.dumps(payload).encode(), headers={'Content-Type':'application/json',
                                                            'Idempotency-Key':key})
             try:
@@ -115,10 +84,10 @@ class ImageServiceClient:
                 try: details = json.loads(exc.read(8192))
                 except (ValueError,OSError): details = {}
                 retryable = exc.code in {408,429,502,503,504} and details.get('retryable', True)
-                if attempt == 2 or not retryable:
+                if attempt == attempts - 1 or not retryable:
                     raise ValueError(f'Image service HTTP {exc.code}: {details.get("error", "request failed")}') from None
             except (urllib.error.URLError,TimeoutError,OSError) as exc:
-                if attempt == 2:
+                if attempt == attempts - 1:
                     raise ValueError('Image service connection failed: '+type(exc).__name__) from None
             except (ValueError,UnicodeError):
                 raise ValueError('Image service returned invalid JSON') from None
@@ -128,12 +97,8 @@ class ImageServiceClient:
             raise ValueError('Image service omitted answer or analysis')
         if result.get('image_ids') != [image_id]:
             raise ValueError('Image service returned a different evidence ID')
-        if context_images is not None:
-            primary_sha=hashlib.sha256(primary_raw).hexdigest()
-            fingerprint=hashlib.sha256(json.dumps(sorted([primary_sha,*expected_context.values()]),separators=(',',':')).encode()).hexdigest()
-            if (result.get('image_sha256')!=primary_sha or result.get('context_image_ids')!=list(expected_context)
-                    or result.get('context_image_sha256')!=expected_context or result.get('image_context_sha256')!=fingerprint):
-                raise ValueError('Image service returned a different original context set')
+        if result.get("image_sha256") != hashlib.sha256(raw).hexdigest():
+            raise ValueError("Image service returned a different image SHA-256")
         score = result.get('confidence')
         if score is not None and (type(score) not in {float,int} or not math.isfinite(score) or not 0 <= score <= 1):
             raise ValueError('Image service returned invalid confidence')
@@ -145,9 +110,13 @@ class ImageServiceClient:
             raise ValueError('Image service omitted model identity')
         if result['confidence_details'].get('confidence') != score:
             raise ValueError('Image service returned conflicting confidence fields')
-        if expert_domain and (result['confidence_details'].get('modality') != expert_domain
-                              or result['confidence_details'].get('routing_source') != 'agent_selected_expert'):
-            raise ValueError('Image service returned a different domain expert')
+        if require_sii:
+            details = result["confidence_details"]
+            if (result.get("service_version") != SII_VERSION or details.get("version") != SII_VERSION
+                    or details.get("target") != DESCRIPTION_QUALITY_TARGET):
+                raise ValueError(f"Image service must return {SII_VERSION} description-quality provenance")
+            if score is None and not details.get("reason"):
+                raise ValueError("Image service omitted the reason the SII score is unavailable")
         trace = result['trace']
         if trace.get('finish_reason') != 'stop':
             raise ValueError('Image service returned an incomplete visual answer')

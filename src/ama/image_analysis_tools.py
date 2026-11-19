@@ -14,8 +14,10 @@ import time
 
 from ama.model import Model, ModelError, content, image
 from ama.tools import Tool, ToolResult
-from ama.image_service import ImageServiceClient, configured_service
+from ama.image_catalog import safe_image_metadata
+from ama.image_service import ImageServiceClient, configured_service, sii_service_url
 
+SII_IMAGE_TOOL = "image_expert_with_confidence"
 MAX_IMAGES = 49
 MAX_IMAGE_BYTES = 24 * 1024 * 1024  # Leaves room for base64 and text in a 48 MiB request.
 MAX_QUERY_CHARS = 4000
@@ -41,14 +43,15 @@ def _default_model():
 
 
 class ImageAnalyzer:
-    def __init__(self, model_factory=None, service_url=None, *, expert_domain=None):
+    def __init__(self, model_factory=None, service_url=None, *, require_sii=False):
         # Explicit service configuration (including the launcher environment) also
         # applies to pooled/search adapters. Injected test factories stay local
         # when no service was requested.
         if service_url is None and (model_factory is None or 'AMA_IMAGE_SERVICE_URL' in os.environ):
             service_url = configured_service()
         self.service = ImageServiceClient(service_url, float(os.environ.get('AMA_IMAGE_SERVICE_TIMEOUT','900'))) if service_url else None
-        self.expert_domain = expert_domain
+        self.require_sii = require_sii
+        self.image_metadata: dict[str, dict] = {}
         self.model_factory = model_factory or _default_model
         self.visible: dict[str, Path] = {}
         self.calls = 0
@@ -57,6 +60,9 @@ class ImageAnalyzer:
     def release_images(self, images: dict[str, Path]):
         self.visible.update({key: Path(path).resolve() for key, path in images.items()})
 
+    def release_metadata(self, metadata):
+        self.image_metadata.update({key: safe_image_metadata(value) for key, value in metadata.items()})
+
     def analyze(self, query: str, image_ids: list[str]) -> ToolResult:
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= MAX_QUERY_CHARS:
             raise ValueError(f"query must contain 1 to {MAX_QUERY_CHARS} characters")
@@ -64,8 +70,6 @@ class ImageAnalyzer:
                 or not isinstance(image_ids[0], str) or not image_ids[0].strip()):
             raise ValueError("image_ids must contain exactly one image evidence ID; "
                              "call this tool once per image")
-        if len(set(image_ids)) != len(image_ids):
-            raise ValueError("image_ids must not contain duplicates")
         if any(key not in self.visible for key in image_ids):
             raise ValueError("Requested image ID is unknown or has not been released in this episode")
         query = query.strip()
@@ -80,11 +84,12 @@ class ImageAnalyzer:
                 raise ValueError("Selected images exceed the combined 24 MiB upload limit")
             inputs.append({"image_id": key, "path": str(path),
                            "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
-        cache_key = (query, tuple((item["image_id"], item["sha256"]) for item in inputs))
+        labels = self.image_metadata.get(image_ids[0], {})
+        cache_key = (None if self.require_sii else query, image_ids[0], inputs[0]["sha256"], tuple(labels.items()))
         if cache_key in self.cache:
             cached = copy.deepcopy(self.cache[cache_key])
             cached["result"].update(cached=True, usage=None, duration_ms=0)
-            cached["metadata"].update(cached=True, usage=None, duration_ms=0)
+            cached["metadata"].update(cached=True, usage=None, duration_ms=0, query=query)
             return ToolResult(json.dumps(cached["result"], ensure_ascii=False),
                               evidence_ids=list(image_ids), metadata=cached["metadata"])
         limit = int(os.environ.get("AMA_VISION_MAX_CALLS", MAX_EXPERT_CALLS))
@@ -97,14 +102,12 @@ class ImageAnalyzer:
                     "reasoning_content": None, "finish_reason": None, "content": None,
                     "usage": None, "duration_ms": 0, "cached": False, "status": "error"}
         try:
-            if self.expert_domain and self.service is None:
-                raise ValueError('Domain experts require the configured remote confidence service')
+            if self.require_sii and self.service is None:
+                raise ValueError("The SII image service must be configured")
             if self.service is not None:
                 self.calls += 1
-                kwargs = {'expert_domain':self.expert_domain} if self.expert_domain else {}
-                reply = self.service.analyze(query, image_ids[0], inputs[0]['path'], **kwargs)
-                if reply.get('image_sha256') != inputs[0]['sha256']:
-                    raise ValueError('Image service returned a different image SHA-256')
+                reply = self.service.analyze(query, image_ids[0], inputs[0]['path'],
+                                             image_metadata=labels or None, require_sii=self.require_sii)
                 trace = reply['trace']
                 if trace.get('finish_reason') in {'length','max_tokens'}:
                     raise ValueError('Visual expert generation reached its token limit; analysis is incomplete')
@@ -119,12 +122,11 @@ class ImageAnalyzer:
                 # Sampling settings, raw score, weight hashes and masking details stay in trace metadata.
                 result['confidence_details'] = {k:v for k,v in reply['confidence_details'].items()
                     if k in {'status','modality','detected_modality','modality_mismatch','warnings',
-                             'routing_source','scope','target','calibration_scope','limitations','reason',
+                             'routing_source','scope','target','calibration_scope','limitations','reason','version',
                              'confidence_is_diagnosis_probability','query_policy','modality_source'}}
                 metadata['images'] = inputs
                 result.update(images=[{'image_id':p['image_id'],'sha256':p['sha256']} for p in inputs],
-                              cached=False, truncated=len(reply['analysis'])>MAX_ANALYSIS_CHARS)
-                result['analysis'] = reply['analysis'][:MAX_ANALYSIS_CHARS]
+                              cached=False, truncated=False)
                 self.cache[cache_key] = copy.deepcopy({'result':result, 'metadata':metadata})
                 return ToolResult(json.dumps(result,ensure_ascii=False), evidence_ids=list(image_ids),metadata=metadata)
             model = self.model_factory()
@@ -166,6 +168,8 @@ class ImageAnalyzer:
             result = {"error": f"Visual analysis failed: {exc}", "image_ids": list(image_ids),
                       "model": metadata["model"], "usage": metadata["usage"],
                       "duration_ms": metadata["duration_ms"]}
+            if self.require_sii:
+                return ToolResult(json.dumps(result, ensure_ascii=False), status="error", error=str(exc), metadata=metadata)
             return ToolResult(json.dumps(result, ensure_ascii=False), metadata=metadata)
         # The expert's reasoning is observable trace data, not input for the main model.
         self.cache[cache_key] = copy.deepcopy({"result": result, "metadata": metadata})
@@ -173,33 +177,41 @@ class ImageAnalyzer:
                           metadata=metadata)
 
 
+IMAGE_INPUT = {"type": "object", "properties": {
+    "query": {"type": "string", "minLength": 1, "maxLength": MAX_QUERY_CHARS,
+              "description": "Why this image is relevant to your investigation."},
+    "image_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 1,
+                  "description": "Exactly one released image ID, such as image-3."}},
+    "required": ["query", "image_ids"], "additionalProperties": False,
+}
+
+
+def make_sii_image_tool(*, service_url=None):
+    analyzer = ImageAnalyzer(service_url=service_url or sii_service_url(), require_sii=True)
+    return Tool(
+        name=SII_IMAGE_TOOL,
+        description=("Read one medical image, of any modality. Pass one released image ID and a focused "
+                     "query for the record. The visual model sees the image plus its modality labels and "
+                     "produces a general image description. Then the universal SII head scores the "
+                     "description from the visual model's reasoning. The 0–1 score estimates description "
+                     "quality. It can be null if the reasoning was unavailable. Use the description and "
+                     "its reliability to decide which evidence to gather or cite."),
+        parameters=copy.deepcopy(IMAGE_INPUT), handler=analyzer.analyze, on_images=analyzer.release_images,
+        image_delivery="tool_only",
+    )
+
+
 def make_image_analysis_tool(*, model_factory=None, service_url=None) -> Tool:
+    """Plain visual tool for controlled baselines."""
     analyzer = ImageAnalyzer(model_factory, service_url)
     return Tool(
         name="analyze_images",
-        description=("Read a SINGLE image using the remote Qwen visual expert. The main Agent receives "
-                     "an image ID catalog by default, without image pixels. Use this tool to observe "
-                     "an image; an ID alone is not a visual finding. It accepts exactly one image "
-                     "evidence ID per call; call separately for each relevant image. Supply a focused "
-                     "query with needed clinical context and that image's ID. Returns text with the source ID, "
-                     "model and usage; when configured, the remote service also returns an answer, "
-                     "a learned domain-specific confidence estimate (or null), and its scope and provenance. "
-                     "Confidence is fallible and free-form queries may be outside its calibration setting. "
-                     "Weigh the answer, evidence and confidence when deciding your own next action. "
-                     "Each request sees only its query and that image. Identical "
-                     "requests reuse cached results. This is a model prediction, not independently "
-                     "verified evidence. Failures return errors."),
-        parameters={"type": "object", "properties": {
-            "query": {"type": "string", "minLength": 1, "maxLength": MAX_QUERY_CHARS,
-                      "description": "Question or analysis instructions; include any necessary clinical context."},
-            "image_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 1,
-                          "description": "Exactly one released image evidence ID, e.g. [\"image-3\"]."}},
-                    "required": ["query", "image_ids"], "additionalProperties": False},
-        handler=analyzer.analyze, on_images=analyzer.release_images,
+        description=("Read one released image with a focused question. Returns the analysis and source "
+                     "image ID. Distinguish findings from uncertain interpretations."),
+        parameters=copy.deepcopy(IMAGE_INPUT), handler=analyzer.analyze, on_images=analyzer.release_images,
         image_delivery="tool_only",
     )
 
 
 def make_tools(dataset_dir=None, episode_id=None):
-    # Fresh state per episode even though load_tools caches this Python module.
     return [make_image_analysis_tool()]

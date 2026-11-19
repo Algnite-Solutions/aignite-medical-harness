@@ -108,14 +108,14 @@ def test_answer_text_is_not_shortened_or_replaced_with_a_synonym(modules):
     ('Final answer: \\boxed{\\text{A}}','A'),
     ('\\boxed{A}','A'),
     ('{"final_answer":"A"}','A'),
-    ('{"answer":"A"}\nFinal diagnosis: B',None),
+    ('{"answer":"A"}\nFinal diagnosis: B','B'),
     ('Final diagnosis: A\nFinal diagnosis: B',None),
-    ('The most likely diagnosis is A.',None),
+    ('The most likely diagnosis is A.','A'),
     ('<think>Final diagnosis: A</think>',None),
     ('<tool_call>Final diagnosis: A</tool_call>',None),
     ('Final diagnosis:',None),
 ])
-def test_agent_final_report_preserves_explicit_answer_and_rejects_conflicts(modules,text,expected):
+def test_agent_final_report_prefers_the_final_line_and_recognizes_diagnosis_statements(modules,text,expected):
     assert modules.metrics.extract_final_answer(text)==expected
     assert modules.core.final_diagnosis(text)==expected
 

@@ -12,14 +12,13 @@ import urllib.error
 import urllib.request
 
 from .confidence_guidance import TOOL_CONFIDENCE_GUIDANCE
-from .domain_expert_tools import is_domain_expert
+from .image_analysis_tools import SII_IMAGE_TOOL
 from .tools import Tool, ToolResult
 from .web import WebApp
 
 NAME = 'EvidenceAggregator'
 GUIDANCE = (
-    "Use the visual experts to build evidence for the clinical question. Their confidence estimates "
-    "the correctness of each answer for its query; it is not a disease probability or proof of relevance. "
+    "Use the image expert to build evidence for the clinical question. SII estimates the quality of each image description. "
     "Before your final diagnosis, organize the available results into alternative diagnostic hypotheses "
     "and consult the evidence fusion tool using the evidence IDs. "
     "Interpret its support, conflict and uncertainty alongside the original observations and missing "
@@ -49,7 +48,8 @@ class EvidenceRegistry:
                        'context_image_ids','context_image_sha256','image_context_sha256')}
             with self.lock:
                 key=self.request_ids.setdefault(request_id,f'E{len(self.request_ids)+1}')
-                record.update(evidence_id=key,source_request_id=request_id,expert=name,query=query.strip())
+                first_query = self.records.get(key, {}).get("query", query.strip())
+                record.update(evidence_id=key, source_request_id=request_id, expert=name, query=first_query)
                 if key in self.records and self.records[key] != record:
                     raise ValueError('Evidence ID was reused with a different result')
                 self.records[key] = record
@@ -145,7 +145,7 @@ class EvidenceAggregationApp(WebApp):
         session=self.sessions[initial['id']]
         registry=EvidenceRegistry()
         for name,tool in session.agent.tools.items():
-            if is_domain_expert(name):registry.wrap(tool)
+            if name == SII_IMAGE_TOOL:registry.wrap(tool)
         tool=make_evidence_aggregator(registry,self.aggregation_url)
         session.agent.tools[tool.name]=tool
         session.config['tools'].append(tool.name)

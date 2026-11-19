@@ -1,4 +1,4 @@
-"""Eight domain expert registration; all legacy tools stay disabled.
+"""Medical retrieval helpers and the registered universal SII image tool.
 
 Only the standard library is used. NCBI_EMAIL and NCBI_API_KEY are optional;
 AMA_GUIDELINES_PATH can point to a curated JSON list for offline searches.
@@ -496,12 +496,6 @@ RETRIEVAL_TOOLS = [
                  ["condition"]), clinical_trial_search),
 ]
 
-# Current user policy: expose only nine domain experts. Historical retrieval
-# implementations remain readable for old experiments, but are never registered.
-TOOLS: list[Tool] = []
-DISABLED_RETRIEVAL_TOOLS = list(RETRIEVAL_TOOLS)
-
-
 def make_tools(dataset_dir=None, episode_id=None):
-    from ama.domain_expert_tools import make_domain_expert_tools
-    return make_domain_expert_tools()
+    from ama.image_analysis_tools import make_sii_image_tool
+    return [make_sii_image_tool()]

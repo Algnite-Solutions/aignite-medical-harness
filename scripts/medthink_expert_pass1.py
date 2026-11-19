@@ -27,7 +27,8 @@ from ama.model import Model, ModelError, GENERATION_OPTIONS, wire_messages
 from ama.recorder import write_json
 from ama.web import WebApp
 from ama.web_medthink import MedThinkDataset, MEDTHINK_SYSTEM
-from ama.domain_expert_tools import EXPERT_TOOL_NAMES
+from ama.image_analysis_tools import SII_IMAGE_TOOL
+from ama.image_service import sii_service_url
 from ama.diagnosis_extraction import recover_diagnosis, VERSION as PARSER_VERSION
 
 
@@ -81,7 +82,7 @@ class BatchDataset(MedThinkDataset):
         return self.rows[case_id]
 
 
-def prepare(root, project, count, endpoint, workers):
+def prepare(root, project, count, endpoint, workers, image_service=None):
     root, project = Path(root).resolve(), Path(project).resolve()
     root.mkdir(parents=True, exist_ok=False)
     snapshot = root / 'snapshot'
@@ -90,7 +91,8 @@ def prepare(root, project, count, endpoint, workers):
     (snapshot / 'scripts').mkdir()
     for name in ['medthink_expert_pass1.py', 'medthink_llm_judge.py']:
         shutil.copy2(project / 'scripts' / name, snapshot / 'scripts' / name)
-    source = BatchDataset(project / 'datasets/MedThinkVQA/test.parquet', count)
+    source_path = Path(os.environ.get("AMA_MEDTHINK_TEST_PARQUET", project / "datasets/MedThinkVQA/test.parquet"))
+    source = BatchDataset(source_path.expanduser().resolve(), count)
     if source.fingerprint() != '0b513ac32496a36fa2a4319c0d88632e48a8411870b64b9098fd7f0265ab23eb':
         raise ValueError('Unexpected MedThinkVQA test data fingerprint')
     cases = []
@@ -105,28 +107,26 @@ def prepare(root, project, count, endpoint, workers):
         cases.append({'case_id': key, 'case': case, 'reference': reference, 'images': images})
     write_json(root / 'cases.json', cases)
     endpoints = [p.strip().rstrip('/') for p in endpoint.split(',')]
-    config = read(project / 'ama.confidence.json')
-    for model in config['models'].values():
-        model['base_url'] = endpoints[0] + '/v1'
-    config['image_analysis_service']['base_url'] = endpoints[0]
-    config['server_model_pool'] = {'model': 'Qwen3.5-9B', 'routing': 'server health checks, least in-flight then round-robin',
-                                 'replicas': 8, 'workflows': ['63450194', '63360322']}
+    config = read(project / 'ama.json')
+    config["models"] = {"qwen35": dict(config["models"]["qwen35"], base_url=endpoints[0] + "/v1")}
+    config.pop("web_pool", None)
+    config.pop("server_model_pool", None)
+    config["sii_image_service"] = {"base_url": image_service or sii_service_url(project / "ama.json")}
     write_json(root / 'ama.json', config)
     for i, origin in enumerate(endpoints):
         replica_config = json.loads(json.dumps(config))
         for model in replica_config['models'].values():
             model['base_url'] = origin + '/v1'
-        replica_config['image_analysis_service']['base_url'] = origin
         write_json(root / f'ama-{i}.json', replica_config)
     manifest = {'created_at': now(), 'dataset': 'MedThinkVQA', 'split': 'test',
                 'selection': 'First 500 cases in original Parquet row order' if count == 500 else 'Original row-order prefix',
                 'source_path': str(source.path.resolve()), 'source_sha256': source.fingerprint(),
                 'case_count': count, 'case_ids': list(source.rows), 'repeats': 1,
                 'agent_config': {'model': 'qwen35', 'system': MEDTHINK_SYSTEM, 'thinking': True,
-                                 'temperature': 1., 'max_calls': 32, 'tools': list(EXPERT_TOOL_NAMES)},
+                                 'temperature': 1., 'max_calls': 32, 'tools': [SII_IMAGE_TOOL]},
                 'input_config': {'agent_image_indices': [], 'include_findings': False, 'instruction': ''},
                 'workers': workers, 'endpoint': endpoints[0], 'endpoints': endpoints,
-                'gateway_routing': 'Least active cases, alternating ties; each gateway health-routes all main/expert/judge requests over its four identical replicas',
+                'gateway_routing': 'Least active cases, alternating ties; diagnosis and judge use the configured model endpoints; the single-image SII service is shared',
                 'generation_protocol': 'One autonomous Agent trajectory per case; no search, rollout or answer selection. Network-only retries reuse the same request ID; generated answers are never redrawn.',
                 'grading': {'primary': 'pass@1 = diagnosis-equivalent successful cases / fixed case count',
                             'correct_labels': ['equivalent', 'more_specific_supported'],
@@ -420,9 +420,10 @@ if __name__ == '__main__':
     parser.add_argument('--project', type=Path, default=Path.cwd())
     parser.add_argument('--count', type=int, default=500)
     parser.add_argument('--workers', type=int, default=32)
-    parser.add_argument('--endpoint', default='http://127.0.0.1:18201')
+    parser.add_argument('--endpoint', default='http://127.0.0.1:8000', help='Comma-separated model origins')
+    parser.add_argument('--image-service', help='SII service origin for this experiment')
     args = parser.parse_args()
     if args.action == 'prepare':
-        print(json.dumps(prepare(args.out, args.project, args.count, args.endpoint, args.workers), ensure_ascii=False))
+        print(json.dumps(prepare(args.out, args.project, args.count, args.endpoint, args.workers, args.image_service), ensure_ascii=False))
     else:
         run(args.out)

@@ -310,32 +310,6 @@ class MedThinkLab:
                 raise error("已有病例测试正在运行，请等待完成", 409)
             snapshot = self.app.create_session(config)
             session = self.app.sessions[snapshot["id"]]
-            contextual = task_type == 'multiple_choice' and getattr(self.app, 'context_image_service_url', None)
-            caption_quality = getattr(self.app, 'image_service_profile', '') == 'medthink_caption_quality_v1'
-            if caption_quality:
-                from .image_service import ImageServiceClient, CaseImageMetadataClient
-                from .domain_expert_tools import is_domain_expert
-                for name, tool in session.agent.tools.items():
-                    if is_domain_expert(name):
-                        tool.on_images.__self__.service = CaseImageMetadataClient(
-                            ImageServiceClient(self.app.image_service_url), image_metadata)
-            elif contextual:
-                from .image_service import ImageServiceClient, CaseContextImageClient
-                from .domain_expert_tools import is_domain_expert
-                for name, tool in session.agent.tools.items():
-                    if not is_domain_expert(name):
-                        continue
-                    analyzer = tool.on_images.__self__
-                    analyzer.service = CaseContextImageClient(ImageServiceClient(contextual), prompt, image_metadata)
-                    domain = name.removesuffix('_expert_with_confidence')
-                    tool.description = (f'Consult the {domain} visual expert. Pass exactly one released image ID '
-                        'and a focused question. The remote expert reads the original image and returns its answer '
-                        'and analysis. The original question, clinical history, answer options, and controlled '
-                        'image modality metadata are supplied automatically. Modality mismatch is advisory; '
-                        'this tool does not auto-route. Each call is independent. Identical requests reuse cached results.'
-                        ' It also returns confidence: the estimated probability that its answer '
-                        'is correct (0–1, or null if unavailable). This estimate can be wrong and its calibration '
-                        'may not transfer to the current question.')
             folder = self.root / session.id
             folder.mkdir()
             report = {"id": session.id, "schema_version": 4, "task_type": task_type, "prompt_language": "en",
@@ -350,8 +324,7 @@ class MedThinkLab:
                       "tool_policy": tool_policy, "model_timeout_seconds": session.agent.model.timeout,
                       "vision_tool_enabled": any(t.on_images for t in session.agent.tools.values()),
                       "image_delivery": "mixed" if selected else "tool_only",
-                      "visual_context_flow": 'single_image_caption_with_safe_modality_only' if caption_quality else
-                          'automatic_original_clinical_input_and_options' if contextual else 'caller_query',
+                      "visual_context_flow": "single_image_caption_with_safe_modality_only",
                       "agent_image_indices": selected,
                       "image_indices": tool_indices, "total_images": len(case["images"]),
                       "include_findings": include_findings, "instruction": instruction,

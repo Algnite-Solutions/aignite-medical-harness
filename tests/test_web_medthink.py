@@ -1,6 +1,7 @@
 """Dataset → browser HTTP → Agent/images → recorded, answer-isolated comparison."""
 from io import BytesIO
 import json
+from hashlib import sha256
 import re
 from pathlib import Path
 import threading
@@ -14,7 +15,7 @@ import pytest
 from ama.model import Model, ModelError, wire_messages
 from ama.web_medthink import short_answer_comparison
 from tests.support.fakes import FakeModel as BaseFakeModel, call, calls
-from tests.test_web import reasoning, serve  # noqa: F401
+from tests.test_web import reasoning, serve, SII_IMAGE_TOOL  # noqa: F401
 
 
 class FakeModel(BaseFakeModel):
@@ -28,7 +29,7 @@ class FakeModel(BaseFakeModel):
 
 
 def inspect(image_id="image-1"):
-    return calls(call("analyze_images", json.dumps({"query": "Inspect visible findings.", "image_ids": [image_id]}), "vision"))
+    return calls(call(SII_IMAGE_TOOL, json.dumps({"query": "Inspect visible findings.", "image_ids": [image_id]}), "vision"))
 
 
 @pytest.fixture
@@ -54,7 +55,7 @@ def dataset(tmp_path):
 
 def run_case(client, **overrides):
     status, run, _ = client.request('/api/medthink/runs', {'case_id': 'medthink-test-000001',
-        'config': {'model': 'qwen35', 'tools': ['analyze_images'], 'max_calls': 4}, **overrides})
+        'config': {'model': 'qwen35', 'tools': [SII_IMAGE_TOOL], 'max_calls': 4}, **overrides})
     assert status == 202, run
     return run
 
@@ -134,8 +135,7 @@ def test_six_image_ids_reach_agent_but_pixels_only_reach_tool_and_records_surviv
         assert secret not in serialized
     assert len([part for part in history[-1]['content'] if part['type'] == 'image']) == 0
     assert all(f'image-{i}' in serialized for i in range(1, 7))
-    assert serialized.count('analyze_images(query=') == 1
-    assert 'Image IDs: image-1, image-2, image-3, image-4, image-5, image-6.' in serialized
+    assert 'Image evidence catalog' in serialized
     for request_history, _ in model.requests:
         wire = json.dumps(wire_messages(request_history))
         assert 'image_url' not in wire and 'data:image/' not in wire
@@ -161,26 +161,27 @@ def test_direct_image_selection_does_not_restrict_tool_access(serve, dataset):
     model = FakeModel(inspect('image-5'), reasoning('最终诊断：Alpha'))
     expert = FakeModel(reasoning('Visible image five.'))
     client = serve({'qwen35': model, 'qwen35-b': expert})
-    run = settled(client, run_case(client, agent_image_indices=[6, 2], include_findings=True, instruction='Compare these views.'))
+    run = settled(client, run_case(client, agent_image_indices=[6, 2], instruction='Compare these views.'))
     assert run['comparison']['correct'] is None
     assert run['comparison']['predicted_diagnosis'] == 'Alpha'
     assert run['agent_image_indices'] == [2, 6] and run['image_indices'] == [1, 2, 3, 4, 5, 6]
     assert [row['source_image_index'] for row in run['image_mapping'] if row['sent_to_agent']] == [2, 6]
     history = model.requests[0][0]
-    assert 'FINDINGS_SECRET' in json.dumps(history) and 'Compare these views.' in json.dumps(history)
+    assert 'FINDINGS_SECRET' not in json.dumps(history) and 'Compare these views.' in json.dumps(history)
     direct = [Path(part['path']).read_bytes() for part in history[-1]['content'] if part['type'] == 'image']
     assert direct == [dataset[0][f'image_{slot:02d}']['bytes'] for slot in [2, 6]]
-    tool_image = next(part for part in expert.requests[0][0][-1]['content'] if part['type'] == 'image')
-    assert Path(tool_image['path']).read_bytes() == dataset[0]['image_05']['bytes']
+    export = client.request(f"/api/sessions/{run['id']}/export")[1]
+    result = next(event for event in export["trace"] if event["kind"] == "tool_result")
+    assert result["metadata"]["images"][0]["sha256"] == sha256(dataset[0]["image_05"]["bytes"]).hexdigest()
     assert run['images_read'] == ['image-5'] and run['unread_image_ids'] == ['image-1', 'image-3', 'image-4']
 
 
 def test_dataset_images_are_released_to_real_visual_tool_loop(serve, dataset):
-    main = FakeModel(calls(call('analyze_images', '{"query":"Check visible finding","image_ids":["image-2"]}', 'vision')),
+    main = FakeModel(calls(call(SII_IMAGE_TOOL, '{"query":"Check visible finding","image_ids":["image-2"]}', 'vision')),
                      reasoning('最终诊断：Beta'))
     expert = FakeModel(reasoning('A uniformly colored test image.'))
     client = serve({'qwen35': main, 'qwen35-b': expert})
-    run = settled(client, run_case(client, config={'model': 'qwen35', 'tools': ['analyze_images']}))
+    run = settled(client, run_case(client, config={'model': 'qwen35', 'tools': [SII_IMAGE_TOOL]}))
     assert run['status'] == 'completed' and len(main.requests) == 2 and len(expert.requests) == 1
     assert run['config']['max_calls'] == 32
     parts = expert.requests[0][0][-1]['content']
@@ -208,15 +209,15 @@ def test_clearing_previews_keeps_ids_and_tool_can_read_exact_image(serve, datase
     assert run['status'] == 'completed' and run['tool_policy'] == 'autonomous'
     assert run['tool_requirement_met'] is None and len(run['image_mapping']) == 6
     assert run['images_read'] == ['image-6'] and len(run['unread_image_ids']) == 5
-    assert model.choices == [None, None] and run['config']['tools'] == ['analyze_images']
+    assert model.choices == [None, None] and run['config']['tools'] == [SII_IMAGE_TOOL]
     history, definitions = model.requests[0]
-    assert definitions[0]['function']['name'] == 'analyze_images'
+    assert definitions[0]['function']['name'] == SII_IMAGE_TOOL
     assert all(f'image-{i}' in json.dumps(history) for i in range(1, 7))
     assert '首次响应必须调用' not in history[0]['content']
     assert 'image_url' not in json.dumps(wire_messages(history))
-    image = next(part for part in expert.requests[0][0][-1]['content'] if part['type'] == 'image')
-    assert Path(image['path']).read_bytes() == dataset[0]['image_06']['bytes']
-    assert Path(image['path']).read_bytes() != dataset[0]['image_01']['bytes']
+    export = client.request(f"/api/sessions/{run['id']}/export")[1]
+    result = next(event for event in export["trace"] if event["kind"] == "tool_result")
+    assert result["metadata"]["images"][0]["sha256"] == sha256(dataset[0]["image_06"]["bytes"]).hexdigest()
 
 
 @pytest.mark.parametrize('indices', [[], [1]])
@@ -321,7 +322,7 @@ def test_heading_support_does_not_guess_or_fill_missing_final_diagnosis(answer):
 @pytest.mark.parametrize('enabled', [True, False])
 def test_image_tool_can_be_disabled_and_reading_is_not_forced(serve, dataset, enabled):
     client = serve({'qwen35': FakeModel(reasoning('最终诊断：Beta'))})
-    report = settled(client, run_case(client, config={'tools': ['analyze_images'] if enabled else [], 'max_calls': 1}))
+    report = settled(client, run_case(client, config={'tools': [SII_IMAGE_TOOL] if enabled else [], 'max_calls': 1}))
     assert report['status'] == 'completed' and report['tool_requirement_met'] is None
     assert report['vision_tool_enabled'] is enabled and not report['vision_tool_called']
     assert report['images_read'] == [] and len(report['unread_image_ids']) == 6

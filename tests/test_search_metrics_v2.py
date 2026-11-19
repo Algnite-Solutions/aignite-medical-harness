@@ -359,7 +359,8 @@ def test_completed_attempt_is_recovered_without_resampling(modules, tmp_path):
 
 @pytest.mark.parametrize('depth', [0, 1, 2, 3])
 def test_real_runtime_loop_saves_full_trace_and_keeps_gold_out_of_requests(modules, tmp_path, monkeypatch, depth):
-    from ama.tools import Tool, ToolResult
+    from ama.tools import ToolResult
+    from ama.image_analysis_tools import ImageAnalyzer, SII_IMAGE_TOOL
     calls = []
     class Model:
         def __init__(self, name, cfg, timeout):
@@ -374,21 +375,22 @@ def test_real_runtime_loop_saves_full_trace_and_keeps_gold_out_of_requests(modul
             elif not any(m['role'] == 'tool' for m in history):
                 return {'role': 'assistant', 'content': None, 'reasoning_content': 'Synthetic test reasoning',
                         'tool_calls': [{'id': 'lookup', 'type': 'function', 'function': {
-                            'name': 'pubmed_search', 'arguments': '{"query":"test query"}'}}]}
+                            'name': SII_IMAGE_TOOL, 'arguments': '{"query":"test query","image_ids":["image-1"]}'}}]}
             else:
                 text = 'Final diagnosis: D'
             return {'role': 'assistant', 'content': text, 'reasoning_content': 'Synthetic test reasoning'}
-    tool = Tool('pubmed_search', 'Test-only read tool', {'type': 'object'},
-                lambda query: ToolResult(text='Synthetic evidence', metadata={'test': True}))
+    def caption(self, query, image_ids):
+        return ToolResult(text='Synthetic evidence', evidence_ids=image_ids, metadata={'test': True})
+
     monkeypatch.setattr(modules.run, 'Model', Model)
-    monkeypatch.setattr(importlib.import_module('ama.tools'), 'load_tools', lambda *a, **k: [tool])
+    monkeypatch.setattr(ImageAnalyzer, 'analyze', caption)
     config_value = modules.core.SearchConfig(metric='evidence_sufficiency', depth=1,
         candidates=2, rollouts=1, eval_samples=2, max_steps=3, branch_workers=1, eval_workers=1)
     from dataclasses import asdict
     plan = {'model': 'fake', 'generation_config': {}, 'base_urls': ['http://fake/v1'],
             'max_inflight': 2, 'max_api_calls': 200, 'timeout': 2, 'input_experiment': str(tmp_path),
             'metrics': ['evidence_sufficiency'], 'settings': {'evidence_sufficiency': asdict(config_value)},
-            'tools': ['pubmed_search']}
+            'tools': [SII_IMAGE_TOOL]}
     row = {'case': {'clinical_history': 'Clinical information', 'images': []},
            'images': {}, 'reference': {'correct_answer_text': 'SECRET_GOLD'}}
     job = {'case_id': 'case', 'repeat': 1, 'metric': 'baseline' if depth == 0 else 'evidence_sufficiency',

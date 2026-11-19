@@ -48,8 +48,8 @@ SYSTEM = with_tool_confidence(
 QUESTION = 'What is the most likely diagnosis based on the clinical history and available images?'
 FINAL_INSTRUCTION = ('Use tools as needed. When finished, end with a separate plain-text line: '
                      'Final diagnosis: <short diagnosis or insufficient evidence>.')
-from ama.domain_expert_tools import EXPERT_TOOL_NAMES
-AVAILABLE_TOOLS = EXPERT_TOOL_NAMES
+from ama.image_analysis_tools import SII_IMAGE_TOOL, make_sii_image_tool
+AVAILABLE_TOOLS = (SII_IMAGE_TOOL,)
 DEFAULT_INPUT = REPO / 'runs/experiments/medthink50_avg8_20261023_152853'
 TOOL_CONTEXT = ContextVar('search_v2_tool_context', default=None)
 
@@ -192,34 +192,23 @@ class Provider:
             time.sleep(2 ** attempt)
 
 
-class VisionModel:
-    def __init__(self, provider):
-        self.provider, self.name = provider, provider.name
-        self.config = dict(provider.config)
-        self.last_usage = self.last_finish_reason = None
-
-    def complete(self, history, tools=None):
-        response = self.provider.complete(history, tools, label=TOOL_CONTEXT.get() or 'vision',
-                                          role='vision', overrides=self.config)
-        self.last_usage, self.last_finish_reason = response['usage'], response['finish_reason']
-        return response['message']
-
-
 class Environment:
     def __init__(self, provider, image_paths, tool_names, history, *, label='initial',
-                 terminal=False, answer=None, terminal_context=None, oracle_scorer=None, semantic_scorer=None):
-        from ama.tools import load_tools
+                 terminal=False, answer=None, terminal_context=None, oracle_scorer=None, semantic_scorer=None,
+                 image_service_url=None, image_metadata=None):
         self.provider, self.image_paths, self.tool_names = provider, dict(image_paths), tuple(tool_names)
         self.history, self.label = copy.deepcopy(history), label
         self.terminal, self.answer = terminal, answer
         self.terminal_context = copy.deepcopy(terminal_context)
         self.oracle_scorer = oracle_scorer
         self.semantic_scorer = semantic_scorer
-        tools = [tool for tool in load_tools(REPO / 'src/ama/medical_tools.py') if tool.name in tool_names]
+        self.image_service_url = image_service_url
+        self.image_metadata = dict(image_metadata or {})
+        tools = [make_sii_image_tool(service_url=image_service_url)] if SII_IMAGE_TOOL in tool_names else []
         self.tools = {tool.name: tool for tool in tools}
         for tool in tools:
-            if tool.on_images:
-                tool.on_images(dict(image_paths))
+            tool.on_images(dict(image_paths))
+            tool.handler.__self__.release_metadata(self.image_metadata)
         self.definitions = [tool.definition() for tool in tools]
 
     def emit(self, kind, **fields):
@@ -230,7 +219,8 @@ class Environment:
         return Environment(self.provider, self.image_paths, self.tool_names, self.history,
                            label=label, terminal=self.terminal, answer=self.answer,
                            terminal_context=self.terminal_context, oracle_scorer=self.oracle_scorer,
-                           semantic_scorer=self.semantic_scorer)
+                           semantic_scorer=self.semantic_scorer, image_service_url=self.image_service_url,
+                           image_metadata=self.image_metadata)
 
     def score_oracle(self, samples, label):
         if self.oracle_scorer is None:
@@ -504,7 +494,9 @@ def run_job(root, job, plan, row, pool=None, embeddings=None):
             embeddings or EmbeddingCache(plan.get('embed_url', 'http://127.0.0.1:8100/v1/embeddings')), trace) if metric == 'oracle_similarity' else None
         semantic = SemanticScorer(EmbeddingCache(plan.get('embed_url', 'http://127.0.0.1:8100/v1/embeddings'),
                                   event_prefix='semantic'), trace) if metric == 'semantic_concentration' else None
-        env = Environment(provider, paths, plan['tools'], history, oracle_scorer=scorer, semantic_scorer=semantic)
+        metadata = {f"image-{i}": picture for i, picture in enumerate(row.get("images", []), 1)}
+        env = Environment(provider, paths, plan['tools'], history, oracle_scorer=scorer,
+                          semantic_scorer=semantic, image_metadata=metadata)
         if payload and env.definitions != payload['tools']:
             raise ValueError('Runtime tool definitions differ from the captured baseline')
         save(attempt / 'initial_input.json', {'history': history, 'tools': env.definitions,

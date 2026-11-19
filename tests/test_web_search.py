@@ -12,7 +12,7 @@ import pytest
 
 from ama.model import wire_messages
 from ama.web_search import LiveTrace, engine
-from tests.test_web import SECRET, serve  # noqa: F401
+from tests.test_web import SECRET, serve, SII_IMAGE_TOOL  # noqa: F401
 from tests.test_web_medthink import dataset  # noqa: F401
 
 
@@ -45,7 +45,7 @@ def models(monkeypatch):
             elif tools and history[-1]['role'] != 'tool':
                 return {'role': 'assistant', 'content': None, 'reasoning_content': 'Inspect the original by ID.',
                         'tool_calls': [{'id': 'read-1', 'type': 'function', 'function': {
-                            'name': 'analyze_images', 'arguments': json.dumps({'query':'Describe findings.', 'image_ids':['image-6']})}}]}
+                            'name': SII_IMAGE_TOOL, 'arguments': json.dumps({'query':'Describe findings.', 'image_ids':['image-6']})}}]}
             elif tools or not str(history[-1]['content']).startswith('Based only'):
                 text = 'Final diagnosis: Beta'
             else:
@@ -59,7 +59,7 @@ def models(monkeypatch):
 def start(client, **options):
     status, run, _ = client.request('/api/search/runs', {'case_id':'medthink-test-000001',
         'metric':'answer_concentration', 'depth':2, 'candidates':2, 'eval_samples':2, 'max_steps':2, 'max_inflight':4,
-        'tools':['analyze_images'], **options})
+        'tools':[SII_IMAGE_TOOL], **options})
     assert status == 202, run
     return run
 
@@ -84,8 +84,8 @@ def test_routes_config_and_navigation(serve, dataset):
     assert len(cfg['metrics']) == 4 and cfg['depth_range'] == [0,32]
     assert cfg['defaults']['eval_samples'] == 8 and cfg['defaults']['candidates'] == 8
     assert cfg['defaults']['metric'] == 'semantic_concentration'
-    assert cfg['defaults']['tools'] == ['pubmed_search', 'analyze_images']
-    assert [tool['name'] for tool in cfg['tools']] == ['pubmed_search', 'analyze_images']
+    assert cfg['defaults']['tools'] == [SII_IMAGE_TOOL]
+    assert [tool['name'] for tool in cfg['tools']] == [SII_IMAGE_TOOL]
 
 
 def test_live_search_selects_blocks_records_reasoning_and_keeps_gold_out_of_inputs(serve,dataset,models):
@@ -108,7 +108,9 @@ def test_live_search_selects_blocks_records_reasoning_and_keeps_gold_out_of_inpu
         image=any(isinstance(m.get('content'),list) for m in req['messages'])
         if image:pixels+=1
         else:assert 'image_url' not in text
-    assert pixels==2
+    assert pixels == 0
+    expert_results = [e for e in events if e["kind"] == "tool_result"]
+    assert expert_results
     response=next(e for e in events if e['kind']=='model_response')
     assert 'reasoning_content' not in json.dumps(response)
     exact=client.request(f"/api/search/runs/{run['id']}/events/{response['sequence']}")[1]
@@ -181,7 +183,7 @@ def test_depth_zero_has_no_scoring_probes_and_can_read_an_unattached_image(serve
     client=serve();run=start(client,depth=0,metric='oracle_similarity');value=settled(client,run)
     assert value['report']['status']=='completed'
     assert not any(e['kind'] in ['metric_sample','metric_evaluation','oracle_embedding_request'] for e in value['events'])
-    assert any(e['kind']=='tool_call' and e['name']=='analyze_images' for e in value['events'])
+    assert any(e['kind']=='tool_call' and e['name']==SII_IMAGE_TOOL for e in value['events'])
 
 
 @pytest.mark.parametrize('override',[{'depth':-1},{'depth':True},{'depth':33},{'eval_samples':1},
@@ -189,7 +191,7 @@ def test_depth_zero_has_no_scoring_probes_and_can_read_an_unattached_image(serve
     {'semantic_similarity_floor':True}, {'semantic_similarity_floor':-.1},
     {'max_inflight':0},{'metric':'bad'},{'metric':[]},{'model':[]},{'tools':['guideline_search']},
     {'tools':['paper_fulltext']},{'tools':['clinical_trial_search']},
-    {'tools':['analyze_images','analyze_images']},{'question':''}])
+    {'tools':[SII_IMAGE_TOOL,SII_IMAGE_TOOL]},{'question':''}])
 def test_invalid_settings_do_not_launch_models(serve,dataset,models,override):
     client=serve();assert client.request('/api/search/runs',{'case_id':'medthink-test-000001',**override})[0]==400
     assert not models[0]

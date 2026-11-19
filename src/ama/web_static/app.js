@@ -9,10 +9,7 @@
     duration: 0, lastFinal: null, pending: null, timer: null, healthTimer: null, networkError: false,
   };
   const labels = {
-    ct_expert_with_confidence: "CT 专家＋置信度", mri_expert_with_confidence: "MRI 专家＋置信度",
-    ultrasound_expert_with_confidence: "超声专家＋置信度", xray_expert_with_confidence: "X光专家＋置信度",
-    pathology_expert_with_confidence: "病理专家＋置信度", nuclear_medicine_expert_with_confidence: "核医学专家＋置信度",
-    clinical_photo_expert_with_confidence: "临床照片专家＋置信度", endoscopy_expert_with_confidence: "内镜专家＋置信度",
+    image_expert_with_confidence: "通用影像专家＋SII",
     pubmed_search: "PubMed 医学文献检索", guideline_search: "指南索引与在线检索",
     paper_fulltext: "开放论文全文与章节", clinical_trial_search: "临床试验注册信息",
     analyze_images: "Qwen 视觉专家分析",

@@ -25,7 +25,7 @@ def test_shared_defaults_explain_probability_and_evidence_reliability_once():
 
 def test_old_custom_prompt_is_augmented_in_actual_agent_input(tmp_path):
     model=FakeModel('Done.');web=app(tmp_path,model)
-    snapshot=web.create_session({'system':'An older custom system.','tools':['ct_expert_with_confidence']})
+    snapshot=web.create_session({'system':'An older custom system.','tools':['image_expert_with_confidence']})
     assert snapshot['config']['system'].startswith('An older custom system.')
     assert snapshot['effective_system'].count(TOOL_CONFIDENCE_GUIDANCE)==1
     session=web.sessions[snapshot['id']];session.submit('Review this case.',[])

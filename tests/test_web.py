@@ -13,6 +13,8 @@ from urllib.request import ProxyHandler, Request, build_opener
 from PIL import Image
 import pytest
 
+from ama.image_analysis_tools import SII_IMAGE_TOOL
+from ama.sii_image_service import SIIImageService, create_server as create_sii_server
 from ama.model import ModelError
 from ama.web import WebApp, create_server
 from tests.support.fakes import FakeModel, call, calls
@@ -92,7 +94,20 @@ def serve(tmp_path, monkeypatch):
             return model
 
         if app is None:
+            if "qwen35-b" in models:
+                vision = models["qwen35-b"]
+            else:
+                import itertools
+                vision = FakeModel()
+                vision.replies = itertools.repeat(reasoning("A round visible opacity is present."))
+            vision.config = {"model": "Qwen3.5-9B"}
+            vision.last_finish_reason = "stop"
+            sii_server = create_sii_server(SIIImageService(lambda: vision, lambda _: 0.73), port=0)
+            sii_thread = threading.Thread(target=sii_server.serve_forever, daemon=True)
+            sii_thread.start()
+            servers.append((sii_server, sii_thread))
             app = WebApp(config, runs_root or tmp_path / "runs", model_factory=factory)
+            app.image_service_url = f"http://127.0.0.1:{sii_server.server_port}"
         server = create_server(app, port=0)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -121,7 +136,7 @@ def test_http_config_static_page_and_session_settings_do_not_expose_keys(serve):
     status, config, _ = client.request("/api/config")
     assert status == 200
     assert {item["id"] for item in config["models"]} == {"qwen35", "qwen35-b"}
-    assert "analyze_images" in {item["name"] for item in config["tools"]}
+    assert [item["name"] for item in config["tools"]] == [SII_IMAGE_TOOL]
     session = client.new_session(thinking=False, temperature=0.3, system="Custom system.")
     assert session["status"] == "idle"
     assert session["config"]["thinking"] is False
@@ -170,14 +185,14 @@ def test_health_checks_expected_model_ids_without_external_requests(serve):
 
 
 def test_text_and_png_reach_agent_and_image_tool_with_durable_logs(serve):
-    tool_reply = calls(call("analyze_images", '{"query":"Inspect visible structures","image_ids":["image-1"]}', "vision-call"))
+    tool_reply = calls(call(SII_IMAGE_TOOL, '{"query":"Inspect visible structures","image_ids":["image-1"]}', "vision-call"))
     tool_reply["reasoning_content"] = "Ask the expert about the uploaded image."
     main = FakeModel(tool_reply, reasoning("image-1: The expert observed a uniform colored image."))
     expert_reasoning = "Inspect the colored field without inventing medical structures."
     expert = FakeModel(reasoning("image-1: A uniform blue field; no medical structure is visible.",
                                  reasoning_content=expert_reasoning))
     client = serve({"qwen35": main, "qwen35-b": expert})
-    session = client.new_session(tools=["analyze_images"])
+    session = client.new_session(tools=[SII_IMAGE_TOOL])
     status, accepted, _ = client.request(f"/api/sessions/{session['id']}/messages", {
         "text": "Inspect this image.", "images": [png_upload()],
     })
@@ -190,7 +205,7 @@ def test_text_and_png_reach_agent_and_image_tool_with_durable_logs(serve):
     assert "image-1" in json.dumps(parts)
     assert "Inspect this image." in json.dumps(parts)
     expert_parts = expert.requests[0][0][-1]["content"]
-    assert "image-1" in json.dumps(expert_parts)
+    assert "Describe this single image." in json.dumps(expert_parts)
     assert any(part.get("type") == "image" for part in expert_parts)
     kinds = [event["kind"] for event in snapshot["events"]]
     assert kinds == ["user_message", "model_start", "model_response", "tool_call", "tool_result",
@@ -313,5 +328,31 @@ def test_upload_without_reader_is_rejected_instead_of_sending_pixels(serve):
     client = serve({'qwen35': model})
     session = client.new_session(tools=[])
     status, error, _ = client.request(f"/api/sessions/{session['id']}/messages", {'text': 'inspect', 'images': [png_upload()]})
-    assert status == 400 and 'analyze_images' in error['error']
+    assert status == 400 and '影像专家' in error['error']
     assert not model.requests
+
+
+def test_tools_page_exercises_one_sii_call_and_grounded_final_response(serve):
+    from ama.tool_test_checks import CASES
+
+    case = CASES[0]
+    first = calls(call(SII_IMAGE_TOOL, json.dumps(case["arguments"]), "sii-read-1"))
+    first["reasoning_content"] = "Review the supplied image."
+    answer = ("image-1, SII score 0.73. "
+              "<evidence_quote>A round visible opacity is present.</evidence_quote>")
+    model = FakeModel(first, reasoning(answer))
+    model.last_finish_reason = "stop"
+    client = serve({"qwen35": model})
+    status, config, _ = client.request("/api/tool-tests/config")
+    assert status == 200 and [c["tool"] for c in config["cases"]] == [SII_IMAGE_TOOL]
+    status, report, _ = client.request("/api/tool-tests", {
+        "model": "qwen35", "cases": [{**case, "images": [png_upload()]}],
+    })
+    assert status == 202, report
+    for _ in range(200):
+        status, report, _ = client.request(f"/api/tool-tests/{report['id']}")
+        assert status == 200
+        if report["status"] != "running":
+            break
+        time.sleep(.01)
+    assert report["passed"] == 1, report["cases"][0]["checks"]

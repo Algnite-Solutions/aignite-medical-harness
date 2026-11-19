@@ -19,7 +19,7 @@ import zipfile
 
 from .model import GENERATION_OPTIONS
 from .confidence_guidance import TOOL_CONFIDENCE_GUIDANCE, with_tool_confidence
-from .domain_expert_tools import is_domain_expert
+from .image_analysis_tools import SII_IMAGE_TOOL
 from .recorder import write_json
 from .web_medthink import error, now
 
@@ -250,7 +250,7 @@ class SearchLab:
                 raise error(f"{key} 必须是 {maximum} 字以内的文本")
         if not isinstance(config["tools"], list) or any(not isinstance(t, str) or t not in module.AVAILABLE_TOOLS for t in config["tools"]) or len(set(config["tools"])) != len(config["tools"]):
             raise error("工具列表无效")
-        if any(is_domain_expert(name) for name in config['tools']):
+        if SII_IMAGE_TOOL in config['tools']:
             config['system'] = with_tool_confidence(config['system'])
             if len(config['system'])>20000:
                 raise error('系统提示词含置信度说明后不能超过20000字符')
@@ -401,7 +401,10 @@ class SearchLab:
                 embeddings = module.EmbeddingCache(event_prefix="semantic")
                 embeddings.vectors(["Search evaluator readiness check"], trace, "preflight")
                 semantic = module.SemanticScorer(embeddings, trace)
-            env = module.Environment(provider, paths, config["tools"], history, oracle_scorer=scorer, semantic_scorer=semantic)
+            metadata = {f"image-{i}": picture for i, picture in enumerate(case["images"], 1)}
+            env = module.Environment(provider, paths, config["tools"], history,
+                                     oracle_scorer=scorer, semantic_scorer=semantic,
+                                     image_service_url=self.app.image_service_url, image_metadata=metadata)
             initial = {"history": history, "tools": env.definitions, "generation_config": report["generation_config"],
                        "images": images, "image_delivery": "tool_only", "reference_visibility": "evaluator_only"}
             write_json(folder / "initial_input.json", initial)

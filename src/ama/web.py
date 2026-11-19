@@ -24,12 +24,12 @@ import urllib.request
 from urllib.parse import parse_qs, urlsplit
 
 from .agent import Agent
-from .domain_expert_tools import make_domain_expert_tools, is_domain_expert
+from .image_analysis_tools import SII_IMAGE_TOOL, make_sii_image_tool
+from .image_service import sii_service_url, SII_VERSION
 from .image_catalog import safe_image_metadata, format_image_catalog
 from .confidence_guidance import TOOL_CONFIDENCE_GUIDANCE, with_tool_confidence
 from .model import Model, image
 from .recorder import Recorder, write_json
-from .tools import load_tools
 
 STATIC = Path(__file__).with_name("web_static")
 TOOLS = Path(__file__).with_name("medical_tools.py")
@@ -160,7 +160,7 @@ class WebSession:
                 raise WebError("当前会话正在运行或已停止，请等待完成或新建会话", 409)
             image_reader = any(tool.on_images for tool in self.agent.tools.values())
             if prepared and not image_reader and not self.recorder.manifest.get("medthink_case"):
-                raise WebError("图片只通过工具读取，请启用至少一个领域专家工具")
+                raise WebError("图片只通过工具读取，请启用影像专家工具")
             if image_metadata is not None:
                 keys = {f'image-{len(self.images)+i+1}' for i in range(len(prepared))}
                 if not isinstance(image_metadata,dict) or set(image_metadata)-keys:
@@ -185,11 +185,13 @@ class WebSession:
                     catalog += "\nImage pixels are not included."
                 if image_reader:
                     first = next(iter(released))
-                    catalog += (f'\nUse an appropriate domain expert to obtain textual observations '
+                    catalog += (f'\nUse the image expert to obtain textual observations '
                                 f'and confidence, with a focused query and image_ids=["{first}"].')
                 else:
                     catalog += "\nImage inspection is unavailable in this run; do not guess unseen image contents."
                 parts.insert(0, catalog)
+            if image_metadata and SII_IMAGE_TOOL in self.agent.tools:
+                self.agent.tools[SII_IMAGE_TOOL].on_images.__self__.release_metadata(image_metadata)
             for tool in self.agent.tools.values():
                 if tool.on_images:
                     tool.on_images(released)
@@ -248,9 +250,7 @@ class WebApp:
         self.runs_root = Path(runs_root).resolve()
         self.runs_root.mkdir(parents=True, exist_ok=True)
         settings = json.loads(self.config_path.read_text(encoding="utf-8"))
-        self.image_service_url = settings.get('image_analysis_service', {}).get('base_url')
-        self.context_image_service_url = settings.get('image_analysis_service', {}).get('context_base_url')
-        self.image_service_profile = settings.get('image_analysis_service', {}).get('profile', 'legacy')
+        self.image_service_url = sii_service_url(self.config_path)
         self.server_model_pool = settings.get('server_model_pool')
         configs = settings["models"]
         self.models = {key: value for key, value in configs.items() if key in {"qwen35", "qwen35-b"}}
@@ -286,10 +286,10 @@ class WebApp:
                                {"base_url": value["base_url"]})} for key, value in public_models.items()],
                 "replica_pool": {"replicas": self.replicas.snapshot(), "max_inflight": self.replicas.limit,
                                  "per_endpoint": self.replicas.per_endpoint} if self.replicas else None,
-                "image_analysis_service": {"base_url": self.image_service_url, "remote_confidence": bool(self.image_service_url)},
+                "image_analysis_service": {"base_url": self.image_service_url, "remote_confidence": True, "version": SII_VERSION},
                 "server_model_pool": self.server_model_pool,
                 "tool_confidence_guidance": TOOL_CONFIDENCE_GUIDANCE,
-                "tools": [{"name": tool.name, "description": tool.description} for tool in load_tools(TOOLS)],
+                "tools": [{"name": tool.name, "description": tool.description} for tool in [make_sii_image_tool(service_url=self.image_service_url)]],
                 "defaults": {"model": next(iter(self.models)), "system": DEFAULT_SYSTEM,
                              "thinking": True, "temperature": 1.0, "max_calls": 8},
                 "medthink_defaults": {"system": MEDTHINK_SYSTEM, "question": QUESTION, "max_calls": 32},
@@ -337,13 +337,14 @@ class WebApp:
             raise WebError("temperature 必须在 0 到 2 之间")
         if type(max_calls) is not int or not 1 <= max_calls <= 32:
             raise WebError("每轮最大模型调用次数必须在 1 到 32 之间")
-        available = {tool.name: tool for tool in load_tools(TOOLS)}
+        expert = make_sii_image_tool(service_url=self.image_service_url)
+        available = {expert.name: expert}
         names = payload.get("tools", list(available))
         if (not isinstance(names, list) or not all(isinstance(key, str) and key in available for key in names)
                 or len(set(names)) != len(names)):
             raise WebError("工具列表无效")
         selected = [available[key] for key in names]
-        if any(is_domain_expert(key) for key in names):
+        if SII_IMAGE_TOOL in names:
             system = with_tool_confidence(system)
             if len(system)>20000:
                 raise WebError('系统提示词含置信度说明后不能超过20000字符')
@@ -356,9 +357,6 @@ class WebApp:
             result["chat_template_kwargs"] = {**result.get("chat_template_kwargs", {}), "enable_thinking": thinking}
             return result
 
-        if any(is_domain_expert(key) for key in names):
-            experts = {tool.name: tool for tool in make_domain_expert_tools(service_url=self.image_service_url)}
-            selected = [experts[tool.name] for tool in selected]
         model = self.model_factory(name, model_config(name), 600)
         session = WebSession(self, config, model, selected)
         with self.lock:

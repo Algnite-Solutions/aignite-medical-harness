@@ -207,7 +207,7 @@
     "model": "Qwen3.8-27B"
   },
   "search_max_active": 8,
-  "image_analysis_service": {
-    "base_url": "http://127.0.0.1:18200"
+  "sii_image_service": {
+    "base_url": "http://127.0.0.1:18210"
   }
 }

@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from .recorder import write_json
 from .tool_test_checks import CASES, SYSTEM, evaluate, make_prompt, validate_arguments
-from .domain_expert_tools import is_domain_expert
+from .image_analysis_tools import SII_IMAGE_TOOL
 
 
 def now():
@@ -104,9 +104,7 @@ class ToolTests:
                 raise WebError("工具参数过长")
             validate_arguments(tool, arguments)
             pictures = self.app.prepare_images(case)
-            if tool == "analyze_images" or is_domain_expert(tool):
-                if not is_domain_expert(tool) and "qwen35-b" not in self.app.models:
-                    raise WebError("图像工具需要配置 qwen35-b")
+            if tool == SII_IMAGE_TOOL:
                 if len(pictures) != 1:
                     raise WebError("图像工具测试需要上传一张图片或选择 ROCO 示例")
                 if arguments.get("image_ids") != ["image-1"]:

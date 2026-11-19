@@ -50,11 +50,10 @@ def strip_tool_confidence(result):
     visible={k:v for k,v in payload.items() if k in {
         'answer','analysis','image_ids','image_sha256','model','request_id','service_version',
         'prompt_version','usage','duration_ms','images','cached','truncated',
-        'context_image_ids','context_image_sha256','image_context_sha256'}}
+        }}
     detail=payload.get('confidence_details') or {}
-    if detail:
-        visible['image_applicability']={k:detail.get(k) for k in
-            ['modality','detected_modality','modality_mismatch']}
+    if detail.get('modality'):
+        visible['image_modality'] = detail['modality']
     metadata=copy.deepcopy(result.metadata)
     metadata['confidence_ablation']={'hidden_from_agent':True,'original_tool_text':result.text}
     return ToolResult(json.dumps(visible,ensure_ascii=False),images=result.images,
@@ -85,14 +84,10 @@ class NoConfidenceApp(ORIGINAL_WEBAPP):
         session=self.sessions[initial['id']]
         session.agent.history[0]['content']=session.agent.history[0]['content'].replace(TOOL_CONFIDENCE_GUIDANCE,'').strip()
         session.config['system']=session.config['system'].replace(TOOL_CONFIDENCE_GUIDANCE,'').strip()
-        for name,tool in session.agent.tools.items():
-            domain=name.removesuffix('_expert_with_confidence')
-            tool.description=(f'Consult the {domain} visual expert. Pass exactly one released image ID '
-                'and a focused question with any necessary clinical context. The remote expert reads '
-                'the original image and returns its answer and analysis. Modality mismatch is advisory; '
-                'the expert does not auto-route to another tool. Each call is independent; include '
-                'context needed for this question. Identical requests reuse cached results.')
-            tool.handler=wrap_handler(tool.handler)
+        for tool in session.agent.tools.values():
+            tool.description = ("Read one original image of any modality. Pass one released image ID and a "
+                                "focused query for the record. Returns a general image description and source ID.")
+            tool.handler = wrap_handler(tool.handler)
         session._save_manifest()
         session.recorder.history(session.agent,episode_id='session')
         return session.snapshot()
@@ -149,7 +144,7 @@ def prepare(parent,root,project,workers):
         'direct_system':DIRECT_SYSTEM,'judge_max_tokens':32768,
         'judge_revision':'Same frozen judge prompt, schema, labels and sampling; budget 8192 -> 32768 to reduce observed judge truncations. Only failed parent judgments are retried separately; parent answers/results unchanged.',
         'ablations':{'direct_vlm':'All original images + identical clinical question/history/answer format; one completion; no tools or Agent loop.',
-                     'agent_no_confidence':'Same eight named tools, answers/analysis and image IDs. Remove BERT score/provenance from model-visible tool JSON and remove score guidance. Full original result remains in trace metadata. Natural-language uncertainty in answer/analysis is preserved.'},
+                     'agent_no_confidence':'Same universal tool, descriptions and image IDs. Remove SII score/provenance from model-visible tool JSON and remove score guidance. Full original result remains in trace metadata. Natural-language uncertainty in answer/analysis is preserved.'},
         'snapshot_sha256':base.tree(root/'snapshot'),'cases_sha256':base.sha(root/'cases.json'),
         'arm_config_sha256':{str(p.relative_to(root)):base.sha(p) for p in (root/'arms').glob('*/*.json')}}
     base.write_json(root/'experiment.json',manifest)

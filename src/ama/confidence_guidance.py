@@ -12,8 +12,8 @@ LEGACY_PROBABILITY_GUIDANCE = (
 )
 
 TOOL_CONFIDENCE_GUIDANCE = (
-    "Read confidence_details.target before interpreting each tool's confidence. The visual experts' "
-    "confidence predicts the quality of their image description on a 0–1 grading scale; it is not an "
+    "Read confidence_details.target before interpreting each tool's confidence. The SII visual tool's "
+    "confidence predicts the quality of its image description on a 0–1 grading scale; it is not an "
     "estimated probability that a diagnosis is correct. During reasoning, explicitly consider this score, the supporting "
     "observations, and the tool's applicability. Base your final conclusion on the reliability of the "
     "evidence. Give less weight to uncertain claims, examine material conflicts, and preserve uncertainty "
