@@ -17,6 +17,7 @@ datasets/medagentbench_subset/
 _agent/
 
 local_data/
+datasets/MedThinkVQA/*.parquet
 
 # Local CXR onboarding plans and validation notes.
 docs/mimic-cxr-rexrank-radgraph-v1*

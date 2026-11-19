@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -132,7 +133,7 @@ def test_paired_comparison_separates_model_and_tool_effects(tmp_path):
         compare_runs(matrix)
 
 
-def test_batch_merge_preserves_one_case_transcripts_and_scores(tmp_path):
+def _batch_shards(tmp_path, tools_path=None):
     processed = tmp_path / "processed"
     import_mimic_cdm(_source(tmp_path / "source"), processed)
     out = tmp_path / "benchmark"
@@ -141,16 +142,88 @@ def test_batch_merge_preserves_one_case_transcripts_and_scores(tmp_path):
     folder = out / "mimic_cdm_open_hpi"
     shards = {}
     for case_id, diagnosis in (("1", "Acute appendicitis"), ("2", "Acute cholecystitis")):
-        model = FakeModel(json.dumps({"turn_id": "t1", "answer": diagnosis,
-                                      "citations": ["hpi"], "reasoning_summary": "Supported by HPI."}))
-        run = execute(folder, model, episode_ids=[case_id], runs_root=tmp_path / "shards")
+        answer = {"role": "assistant", "reasoning_content": f"Main reasoning for case {case_id}",
+                  "content": json.dumps({"turn_id": "t1", "answer": diagnosis,
+                                         "citations": ["hpi"], "reasoning_summary": "Supported by HPI."})}
+        model = FakeModel(*([calls(call("inspect", "{}"))] if tools_path else []), answer)
+        run = execute(folder, model, episode_ids=[case_id], runs_root=tmp_path / "shards",
+                      tools_path=tools_path)
         shards[case_id] = str(run)
-    merged = merge_batch(tmp_path, {"episode_ids": ["1", "2"], "runs": shards})
+    return {"episode_ids": ["1", "2"], "runs": shards}
+
+
+def test_batch_merge_preserves_one_case_transcripts_and_scores(tmp_path):
+    batch = _batch_shards(tmp_path)
+    merged = merge_batch(tmp_path, batch)
     assert set(json.loads((merged / "messages.json").read_text())) == {"1", "2"}
     assert len((merged / "decisions.jsonl").read_text().splitlines()) == 2
     aggregate = json.loads((merged / "metrics.json").read_text())["scored"]["aggregate"]
     assert aggregate["diagnosis_accuracy_auto"]["num"] == 2
     assert aggregate["answer_object_format"]["num"] == 0
+
+
+def test_batch_merge_preserves_reasoning_and_vision_metadata_with_source_sequences(tmp_path):
+    tools = tmp_path / "tools.py"
+    tools.write_text('from ama.tools import Tool, ToolResult\n'
+                     'TOOLS = [Tool("inspect", "Inspect", {}, lambda: ToolResult("Observation", '
+                     'metadata={"model": "vision-test", "reasoning_content": "Expert reasoning", '
+                     '"finish_reason": "stop"}))]\n')
+    batch = _batch_shards(tmp_path, tools_path=tools)
+    originals = {case_id: (Path(path) / "trace.jsonl").read_text()
+                 for case_id, path in batch["runs"].items()}
+    merged = merge_batch(tmp_path, batch)
+    traces = [json.loads(line) for line in (merged / "trace.jsonl").read_text().splitlines()]
+    assert [row["sequence"] for row in traces] == list(range(1, len(traces) + 1))
+    assert json.loads((merged / "manifest.json").read_text())["trace_schema_version"] == 1
+    expected = []
+    for case_id in batch["episode_ids"]:
+        path = Path(batch["runs"][case_id])
+        run_id = json.loads((path / "manifest.json").read_text())["run_id"]
+        for row in map(json.loads, originals[case_id].splitlines()):
+            expected.append({**row, "sequence": len(expected) + 1,
+                             "source_run_id": run_id, "source_sequence": row["sequence"]})
+        assert (path / "trace.jsonl").read_text() == originals[case_id]
+    assert traces == expected
+    assert [row["metadata"]["reasoning_content"] for row in traces if row["kind"] == "tool_result"] == [
+        "Expert reasoning", "Expert reasoning"]
+    assert [row["reasoning_content"] for row in traces
+            if row["kind"] == "model_response" and row["reasoning_content"]] == [
+        "Main reasoning for case 1", "Main reasoning for case 2"]
+
+
+def test_batch_merge_all_legacy_shards_does_not_claim_a_trace_or_keep_stale_file(tmp_path):
+    batch = _batch_shards(tmp_path)
+    merged = merge_batch(tmp_path, batch)
+    assert (merged / "trace.jsonl").exists()
+    for path in map(Path, batch["runs"].values()):
+        manifest = json.loads((path / "manifest.json").read_text())
+        manifest.pop("trace_schema_version")
+        (path / "manifest.json").write_text(json.dumps(manifest))
+        (path / "trace.jsonl").unlink()
+    assert merge_batch(tmp_path, batch) == merged
+    assert "trace_schema_version" not in json.loads((merged / "manifest.json").read_text())
+    assert not (merged / "trace.jsonl").exists()
+    assert len(json.loads((merged / "messages.json").read_text())) == 2
+
+
+@pytest.mark.parametrize("problem", ["legacy", "different_version", "missing_file"])
+def test_batch_merge_rejects_incomplete_or_inconsistent_traces_before_manifest(tmp_path, problem):
+    batch = _batch_shards(tmp_path)
+    path = Path(batch["runs"]["2"])
+    if problem == "missing_file":
+        (path / "trace.jsonl").unlink()
+        message = "missing trace.jsonl"
+    else:
+        manifest = json.loads((path / "manifest.json").read_text())
+        if problem == "legacy":
+            manifest.pop("trace_schema_version")
+        else:
+            manifest["trace_schema_version"] = 2
+        (path / "manifest.json").write_text(json.dumps(manifest))
+        message = "trace schemas differ"
+    with pytest.raises(ValueError, match=message):
+        merge_batch(tmp_path, batch)
+    assert not (tmp_path / "merged" / "manifest.json").exists()
 
 
 def test_paced_model_retries_only_rate_limits(tmp_path, monkeypatch):

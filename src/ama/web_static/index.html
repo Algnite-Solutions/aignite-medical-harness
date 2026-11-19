@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>AMA Lab · Agent 工作台</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="AMA Lab 首页"><span class="brand-mark" aria-hidden="true">a<span>·</span></span><span>AMA <strong>Lab</strong></span></a>
+    <nav class="topnav" aria-label="工作空间导航"><a href="/" aria-current="page">Agent 工作台</a><a href="/tools">工具测试</a><a href="/medthink">病例测试</a><a href="/search">Search 搜索</a><a href="/medagentbench">MedAgentBench</a></nav>
+    <div class="topbar-right"><span class="local-label"><span class="status-dot"></span>本地工作空间</span><button id="health-button" class="health-button" type="button" title="重新检查模型连接"><span id="health-dot" class="status-dot muted"></span><span id="health-label">检查模型连接</span></button></div>
+  </header>
+
+  <div id="notice" class="notice" role="status" hidden><span id="notice-text"></span><button id="notice-close" type="button" aria-label="关闭提示">×</button></div>
+
+  <main class="workspace">
+    <aside id="agent-config" class="config-panel panel" aria-label="Agent 配置">
+      <div class="panel-heading"><div><span class="eyebrow">CONFIGURATION</span><h1>配置 Agent</h1></div><span class="section-number">01</span></div>
+      <div class="config-scroll">
+        <label class="field-label" for="history-select">历史会话</label>
+        <select id="history-select" class="control"><option value="">新的会话</option></select>
+        <button id="new-session" class="button secondary new-session" type="button"><span aria-hidden="true">＋</span> 新会话</button>
+
+        <div class="separator"></div>
+        <fieldset id="config-fields" disabled>
+          <label class="field-label" for="model-select">推理模型</label>
+          <select id="model-select" class="control"></select>
+          <p id="model-endpoint" class="field-hint endpoint"></p>
+
+          <div class="thinking-row"><div><label class="field-label" for="thinking-toggle">Thinking</label><p class="field-hint">保留模型返回的推理过程</p></div><label class="switch"><input id="thinking-toggle" type="checkbox"><span class="switch-track"></span></label></div>
+
+          <div class="field-pair"><div><label class="field-label" for="temperature">Temperature</label><input id="temperature" class="control" type="number" min="0" max="2" step="0.1" value="1"></div><div><label class="field-label" for="max-calls">每轮调用上限</label><input id="max-calls" class="control" type="number" min="1" max="32" step="1" value="8"></div></div>
+
+          <details class="prompt-editor" open><summary>System prompt <span>可编辑</span></summary><label class="sr-only" for="system-prompt">系统提示词</label><textarea id="system-prompt" rows="6" placeholder="定义 Agent 的任务、行为和回答方式…"></textarea></details>
+
+          <div class="tools-heading"><span class="field-label">可用工具</span><span id="tool-count" class="tiny-label">0 个已启用</span></div>
+          <div id="tool-options" class="tool-options"></div>
+        </fieldset>
+        <p id="config-note" class="config-note">配置将在发送第一条消息时生效。</p>
+      </div>
+      <div class="config-footer"><span class="mini-mark" aria-hidden="true">↗</span><p>工具在本地执行<br><span>模型通过 AI Studio 连接</span></p></div>
+    </aside>
+
+    <section class="conversation-panel panel" aria-label="Agent 对话">
+      <div class="conversation-heading"><div class="conversation-title"><span class="eyebrow">PLAYGROUND</span><h2 id="session-title">新的会话</h2></div><div class="conversation-actions"><span id="session-status" class="badge">就绪</span><button id="export-button" class="icon-button" type="button" disabled aria-label="下载会话 JSON 记录" title="下载 JSON 记录"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg></button></div></div>
+
+      <div id="chat-scroll" class="chat-scroll">
+        <div id="welcome" class="welcome"><div class="welcome-emblem" aria-hidden="true"><span>✳</span></div><span class="eyebrow">ASK. OBSERVE. UNDERSTAND.</span><h2>从一个问题，<br>开始验证。</h2><p>与医学 Agent 对话，观察它如何思考、<br class="desktop-break">调用工具，以及形成回答。</p><div class="starter-list"><button type="button" class="starter" data-prompt="Explain how the available domain experts return image answers and confidence. Respond in English."><span class="starter-icon" aria-hidden="true">⌕</span><span>了解工具能力<small>九个领域专家与描述质量置信度</small></span><span class="starter-arrow" aria-hidden="true">↗</span></button><button type="button" class="starter" id="welcome-roco"><span class="starter-icon" aria-hidden="true">▧</span><span>试试 ROCO 影像示例<small>视觉专家 · 图像分析工具</small></span><span class="starter-arrow" aria-hidden="true">↗</span></button></div></div>
+        <div id="messages" class="messages" aria-live="polite" aria-relevant="additions"></div>
+        <div id="waiting" class="waiting" role="status" hidden><span class="thinking-dots"><i></i><i></i><i></i></span><span id="waiting-text">Agent 正在处理</span><time id="elapsed">0s</time></div>
+      </div>
+
+      <div class="composer-area" id="drop-zone">
+        <div id="readonly-note" class="readonly-note" hidden><span id="readonly-text"></span><button id="composer-new-session" class="button secondary" type="button">新建可输入的会话</button></div>
+        <div id="image-previews" class="image-previews"></div>
+        <div id="example-preview" class="example-preview" hidden><span>▧</span><div>ROCOv2 影像示例<small>ROCOv2_2023_test_000001</small></div><button id="remove-example" class="icon-button" type="button" aria-label="移除 ROCO 示例">×</button></div>
+        <form id="message-form" class="composer"><label class="sr-only" for="message-input">消息</label><textarea id="message-input" rows="2" placeholder="输入问题，或拖入医学图片…" disabled></textarea><div class="composer-toolbar"><div class="composer-tools"><button id="attach-button" class="icon-button" type="button" title="添加图片（也可拖放或粘贴）" aria-label="添加图片" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.4"/><path d="m5 17 5-5 4 4 3-3 3 3"/></svg></button><button id="example-button" class="text-button" type="button" disabled>ROCO 示例</button><input id="file-input" type="file" accept="image/png,image/jpeg" multiple hidden></div><div class="send-wrap"><span class="keyboard-hint">⌘ / Ctrl + Enter</span><button id="send-button" class="button primary" type="submit" disabled><span id="send-label">发送</span><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M10 15V5m-4 4 4-4 4 4"/></svg></button></div></div></form>
+        <div class="composer-caption"><span id="upload-hint">PNG / JPG · 最多 4 张 · 合计 24 MiB</span><span>仅用于研究与开发验证</span></div>
+        <div class="drop-overlay" aria-hidden="true"><span>＋</span>松开以添加图片</div>
+      </div>
+    </section>
+
+    <aside class="trace-panel panel" aria-label="逐步执行记录">
+      <div class="panel-heading"><div><span class="eyebrow">OBSERVABILITY</span><h2>执行轨迹</h2></div><span class="section-number">03</span></div>
+      <div class="trace-summary"><div><span id="step-count">0</span><small>模型步骤</small></div><div><span id="token-count">—</span><small>主模型 tokens</small></div><div><span id="duration-count">—</span><small>主模型耗时</small></div></div>
+      <div class="trace-caption"><span class="status-dot muted"></span>每次模型响应返回后，显示推理与工具事件。</div>
+      <div id="trace-scroll" class="trace-scroll"><div id="trace-empty" class="trace-empty"><div class="trace-empty-icon" aria-hidden="true">≋</div><strong>每一步，都有迹可循</strong><p>发送消息后，在这里查看 reasoning、<br>工具参数与结果。</p><span>当前展示不是逐 token 流式输出</span></div><div id="trace-timeline" class="trace-timeline"></div></div>
+      <div class="trace-footer"><span class="status-dot"></span><span id="record-label">会话记录将保存在本地</span></div>
+    </aside>
+  </main>
+</body>
+</html>

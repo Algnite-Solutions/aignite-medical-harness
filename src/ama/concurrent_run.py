@@ -113,7 +113,7 @@ def execute_concurrent(dataset_dir, model, *, concurrency, max_run_seconds=None,
             return execute(dataset.folder, independent, episode_ids=[episode.id],
                            runs_root=child_root, instruction_file=instruction_file,
                            tools_path=tools_path, max_calls=max_calls, remote_tools=independent_tools,
-                           _dataset=dataset, output_contract_version=output_contract_version)
+                           _dataset=dataset, output_contract_version=output_contract_version, trace_enabled=False)
         except Exception:
             children = list(child_root.glob('*/manifest.json'))
             if len(children) != 1:

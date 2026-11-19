@@ -1,6 +1,7 @@
 """工具是显式的 schema + Python 函数；不从模型文本执行代码。"""
 from __future__ import annotations
 
+import copy
 import importlib.util
 import ast
 import hashlib
@@ -80,6 +81,8 @@ class ToolResult:
     evidence_ids: list[str] = field(default_factory=list)
     status: str = "ok"
     error: str | None = None
+    # Research diagnostics stay separate from the observation returned to the model.
+    metadata: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -88,6 +91,8 @@ class Tool:
     description: str
     parameters: dict
     handler: Callable
+    on_images: Callable[[dict[str, Path]], None] | None = None
+    image_delivery: str = "tool_only"
 
     def definition(self) -> dict:
         return {"type": "function", "function": {
@@ -107,6 +112,9 @@ class Tool:
             result = ToolResult(result if isinstance(result, str) else json.dumps(result, ensure_ascii=False))
         if not isinstance(result.text, str):
             raise ValueError("ToolResult.text must be a string")
+        if not isinstance(result.metadata, dict):
+            raise ValueError("ToolResult.metadata must be a dict")
+        json.dumps(result.metadata)
         if not isinstance(result.evidence_ids, list) or not all(
                 isinstance(value, str) and value.strip() for value in result.evidence_ids):
             raise ValueError("tool evidence IDs must be non-empty strings")
@@ -117,7 +125,8 @@ class Tool:
             except (ValueError, TypeError):
                 payload = None
             if isinstance(payload, dict) and (payload.get("error") or payload.get("status") == "error"):
-                result = ToolResult(result.text, status="error", error="tool_reported_error")
+                result = ToolResult(result.text, status="error", error="tool_reported_error",
+                                    metadata=result.metadata)
         if result.status not in {"ok", "partial", "error"}:
             raise ValueError("invalid tool result status")
         if result.status != "ok" and not result.error:
@@ -128,7 +137,8 @@ class Tool:
             raise ValueError("failed tool result cannot release evidence")
         # 在记为成功工具结果之前检查图像路径；错误可回传模型修正。
         return ToolResult(result.text, [image(path)["path"] for path in result.images],
-                          list(dict.fromkeys(result.evidence_ids)), result.status, result.error)
+                          list(dict.fromkeys(result.evidence_ids)), result.status, result.error,
+                          copy.deepcopy(result.metadata))
 
 
 def load_tools(path: str | Path | None, *, dataset_dir: Path | None = None,

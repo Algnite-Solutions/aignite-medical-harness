@@ -21,7 +21,7 @@ def write_json(path: Path, value) -> None:
 class Recorder:
     def __init__(self, root: Path, *, dataset, episodes, mode, model,
                  max_calls, tools_path=None, output_contract_version=CURRENT_OUTPUT_CONTRACT_VERSION,
-                 output_protocol=None):
+                 output_protocol=None, trace_enabled=False):
         run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid4().hex[:8]
         self.run_dir = Path(root).resolve() / run_id
         self.run_dir.mkdir(parents=True)
@@ -39,10 +39,16 @@ class Recorder:
             if output_protocol is not None:
                 self.manifest["output_protocol"] = output_protocol
         self.manifest["log_schema_version"] = 3
+        self.trace_enabled = trace_enabled
+        if trace_enabled:
+            self.manifest["trace_schema_version"] = 1
         write_json(self.run_dir / "manifest.json", self.manifest)
         self.messages: dict[str, list[dict]] = {}
         write_json(self.run_dir / "messages.json", self.messages)
         (self.run_dir / "diagnostics.jsonl").touch()
+        if trace_enabled:
+            (self.run_dir / "trace.jsonl").touch()
+            self.trace_sequence = 0
         if mode == "run":
             (self.run_dir / "decisions.jsonl").touch()
 
@@ -52,6 +58,12 @@ class Recorder:
 
     def event(self, kind, **fields):
         self.append("diagnostics.jsonl", {"kind": kind, **fields})
+
+    def trace(self, kind, **fields):
+        self.trace_sequence += 1
+        self.append("trace.jsonl", {"sequence": self.trace_sequence,
+                                   "time": datetime.now(timezone.utc).isoformat(),
+                                   "kind": kind, **fields})
 
     def history(self, agent, *, episode_id):
         self.messages[episode_id] = agent.history

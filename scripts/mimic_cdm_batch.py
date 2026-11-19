@@ -70,6 +70,25 @@ def merge_batch(root: Path, batch: dict) -> Path:
     if any(any(manifest[key] != manifests[0][key] for key in keys)
            for manifest in manifests[1:]):
         raise ValueError("shard configurations differ")
+    trace_version = manifests[0].get("trace_schema_version")
+    if any(manifest.get("trace_schema_version") != trace_version for manifest in manifests[1:]):
+        raise ValueError("shard trace schemas differ; legacy and traced runs cannot be merged")
+    trace_rows = []
+    if trace_version is not None:
+        for case_id, source_manifest in zip(ids, manifests):
+            trace_path = paths[case_id] / "trace.jsonl"
+            if not trace_path.is_file():
+                raise ValueError(f"missing trace.jsonl for traced shard: {paths[case_id]}")
+            for line in trace_path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                if (not isinstance(row, dict) or row.get("episode_id") != case_id
+                        or type(row.get("sequence")) is not int or row["sequence"] < 1):
+                    raise ValueError(f"invalid trace record in {trace_path}")
+                trace_rows.append({**row, "sequence": len(trace_rows) + 1,
+                                   "source_run_id": source_manifest["run_id"],
+                                   "source_sequence": row["sequence"]})
     merged = root / "merged"
     merged.mkdir(exist_ok=True)
     manifest = dict(manifests[0])
@@ -77,7 +96,8 @@ def merge_batch(root: Path, batch: dict) -> Path:
                     expected_turns={case_id: ["t1"] for case_id in ids},
                     termination="completed" if all(row["termination"] == "completed" for row in rows)
                     else "completed_with_errors")
-    write_json(merged / "manifest.json", manifest)
+    if trace_version is None:
+        manifest.pop("trace_schema_version", None)
     histories = {}
     for case_id in ids:
         one = _read(paths[case_id] / "messages.json")
@@ -91,6 +111,13 @@ def merge_batch(root: Path, batch: dict) -> Path:
     with (merged / "diagnostics.jsonl").open("w", encoding="utf-8") as stream:
         for case_id in ids:
             stream.write((paths[case_id] / "diagnostics.jsonl").read_text(encoding="utf-8"))
+    if trace_version is None:
+        (merged / "trace.jsonl").unlink(missing_ok=True)
+    else:
+        with (merged / "trace.jsonl").open("w", encoding="utf-8") as stream:
+            for row in trace_rows:
+                stream.write(json.dumps(row, ensure_ascii=False) + "\n")
+    write_json(merged / "manifest.json", manifest)
     _eval_run(merged)
     return merged
 

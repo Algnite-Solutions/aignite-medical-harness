@@ -59,8 +59,18 @@ def run_protocol(dataset, instruction_file=None, version=CURRENT_OUTPUT_CONTRACT
                     "prompt_sha256": hashes}
 
 
-def render(turn, folder: Path) -> list:
+def delivery_mode(tools, model_sees_images: bool = True) -> str:
+    if not model_sees_images:
+        return "tool_only"
+    return "tool_only" if any(tool.on_images is not None and tool.image_delivery == "tool_only"
+                              for tool in tools) else "direct"
+
+
+def render(turn, folder: Path, *, tools=(), model_sees_images: bool = True) -> list:
     parts = [f"Turn: {turn.id}"]
+    image_readers = [tool for tool in tools if tool.on_images is not None]
+    withheld = delivery_mode(image_readers, model_sees_images) == "tool_only"
+    released_images = {}
     if turn.available_at:
         parts.append(f"Available at: {turn.available_at.isoformat()}")
     if turn.observation:
@@ -72,10 +82,22 @@ def render(turn, folder: Path) -> list:
         if evidence.file:
             path = folder / evidence.file
             if mimetypes.guess_type(path.name)[0] in IMAGE_TYPES:
-                parts.append(image(path))
+                if image_readers:
+                    released_images[evidence.id] = Path(image(path)["path"])
+                    readers = ", ".join(tool.name for tool in image_readers)
+                    if withheld:
+                        parts.append(f"{evidence.id} is NOT visible to you. You must call "
+                                     f'{readers} with image_ids=["{evidence.id}"] to obtain '
+                                     f"its description.")
+                    else:
+                        parts.append(f"Image available via {readers}: {evidence.id}")
+                if not withheld:
+                    parts.append(image(path))
             else:
                 # Unsupported binary files must not silently become invisible evidence.
                 parts.append(path.read_text(encoding="utf-8"))
+    for tool in image_readers:
+        tool.on_images(dict(released_images))
     return parts
 
 
@@ -90,12 +112,50 @@ def parse_decision(reply: str, turn_id: str, visible: set[str]) -> dict:
     return decision.model_dump(mode="json")
 
 
+def show_activity(kind, value):
+    step = value.get("step", "?")
+    if kind == "model_start":
+        print(f"\n[step {step}]\n[model] waiting for response...", flush=True)
+    elif kind == "model_response":
+        print(f"\n[reasoning step {step}]", flush=True)
+        print(value.get("reasoning_content") or "(API 未返回 reasoning_content)", flush=True)
+        if value.get("content"):
+            label = ("assistant partial" if value.get("finish_reason") in {"length", "max_tokens"}
+                     else "assistant before tools" if value.get("tool_calls") else "assistant")
+            print(f"\n[{label}]\n{value['content']}", flush=True)
+    elif kind == "tool_call":
+        print(f"\n[tool call] {value.get('name', '?')} {value.get('arguments', '{}')} "
+              f"(step {step}, id={value['tool_call_id']})", flush=True)
+    elif kind == "tool_result":
+        metadata = value.get("metadata") or {}
+        if "reasoning_content" in metadata:
+            source = "cached" if metadata.get("cached") else "model"
+            print(f"\n[tool reasoning step {step}] {metadata.get('model', '?')} "
+                  f"({source}, id={value['tool_call_id']})", flush=True)
+            print(metadata.get("reasoning_content") or "(API 未返回 reasoning_content)", flush=True)
+        print(f"[tool result] {value['content']}", flush=True)
+    elif kind == "agent_error":
+        print(f"\n[step {step} error] {value['error']}", flush=True)
+
+
 def exchange(agent, recorder, message, *, episode_id, turn_id):
     """Always persist the history produced so far, including on API error or Ctrl-C."""
     start, calls = len(agent.history), len(agent.calls)
     releases = len(agent.evidence_releases)
     tool_events = len(agent.tool_events)
     reply, reason, error = None, "completed", None
+    previous_trace = agent.on_trace
+
+    def record_activity(kind, value):
+        recorder.trace(kind, episode_id=episode_id, turn_id=turn_id, **value)
+        if kind in {"model_start", "model_response", "tool_result"}:
+            recorder.history(agent, episode_id=episode_id)
+        show_activity(kind, value)
+        if previous_trace is not None:
+            previous_trace(kind, value)
+
+    if recorder.trace_enabled:
+        agent.on_trace = record_activity
     try:
         reply = agent.chat(message)
     except KeyboardInterrupt:
@@ -107,6 +167,7 @@ def exchange(agent, recorder, message, *, episode_id, turn_id):
     except Exception as exc:
         reason, error = "error", f"{type(exc).__name__}: {exc}"
     finally:
+        agent.on_trace = previous_trace
         recorder.history(agent, episode_id=episode_id)
         for release in agent.evidence_releases[releases:]:
             recorder.event("evidence_release", episode_id=episode_id, turn_id=turn_id, **release)
@@ -133,7 +194,8 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
             instruction_file=None, tools_path=None, max_calls=8, input_fn=None, remote_tools=None,
             concurrency=1, max_run_seconds=None, recovery=None, resume_runs=(), _dataset=None,
             output_contract_version=CURRENT_OUTPUT_CONTRACT_VERSION,
-            decision_prompt: str | None = None, research_config=None, research_display=None) -> Path:
+            decision_prompt: str | None = None, research_config=None, research_display=None,
+            trace_enabled=True) -> Path:
     if research_display is not None and (mode != 'chat' or research_config is None or
                                          research_display not in {'basic', 'verbose', 'off'}):
         raise ValueError('research_display requires chat with research_config and basic, verbose, or off')
@@ -212,7 +274,8 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
             "Use only observations released so far; a follow-up is not a new dataset turn.")
     recorder = Recorder(runs_root, dataset=dataset, episodes=episodes, mode=mode, model=model,
                         max_calls=max_calls, tools_path=tools_path,
-                        output_contract_version=output_contract_version, output_protocol=protocol)
+                        output_contract_version=output_contract_version, output_protocol=protocol,
+                        trace_enabled=trace_enabled and research_options is None and remote_client is None)
     print(f"records: {recorder.run_dir}", flush=True)
     termination = "completed"
     interrupted = False
@@ -260,15 +323,31 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                     diagnostic_tools = research.compose(diagnostic_tools)
                     if research.deadline is not None:
                         episode_model = DeadlineModel(model, research.deadline)
-                agent = Agent(episode_model, system=system, tools=diagnostic_tools, max_calls=max_calls,
+                agent_system = system
+                if mode == "chat" and recorder.trace_enabled:
+                    inventory = json.dumps([tool.name for tool in diagnostic_tools], ensure_ascii=False)
+                    agent_system += (
+                        "\n\nYou are the assistant in the AMA agent harness. "
+                        f"The exact tools registered in this session are: {inventory}. "
+                        "Only those tools can be invoked. Use their documented capabilities. "
+                        "Report an action as executed only if a tool result supports it. "
+                        "Respond in English by default."
+                    )
+                agent = Agent(episode_model, system=agent_system, tools=diagnostic_tools, max_calls=max_calls,
                               stop_after_tool=research.should_stop if research else None)
                 parent_agents.append(agent)
                 if remote_client:
                     remote_agent_events.append(agent.tool_events)
+                sees_images = getattr(episode_model, "vision", True)
+                delegated = delivery_mode(agent.tools.values(), sees_images) == "tool_only"
                 recorder.event("episode_start", episode_id=episode.id,
+                               image_delivery="tool_only" if delegated else "direct",
                                tools=[tool.definition() for tool in agent.tools.values()])
                 recorder.history(agent, episode_id=episode.id)
                 if mode == "chat":
+                    if recorder.trace_enabled:
+                        print("[tools] " + (", ".join(agent.tools) if agent.tools else
+                                             "none — no external tools are loaded"), flush=True)
                     termination = explore(dataset, episode, agent, recorder, input_fn or input, remote_session, research)
                     break
                 visible = set()
@@ -279,17 +358,20 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                                "decision": None, "termination": "not_executed", "error": stopped,
                                "model_calls": 0, "duration_ms": 0, "usage": None}
                     else:
-                        visible.update(e.id for e in turn.evidence)
+                        released = [e.id for e in turn.evidence if not (
+                            delegated and e.file and mimetypes.guess_type(e.file)[0] in IMAGE_TYPES)]
+                        visible.update(released)
                         if research:
                             research.provider.release(turn)
                         if remote_session:
                             remote_session.release(turn, dataset.folder)
-                        message = render(turn, dataset.folder)
+                        message = render(turn, dataset.folder, tools=agent.tools.values(),
+                                         model_sees_images=sees_images)
                         anchor = (f"Final Decision turn_id: {turn.id}. " if output_contract_version == 2 else "")
                         message.append(anchor + "Currently citeable evidence IDs: "
                                        + json.dumps(sorted(visible | agent.evidence_ids)))
                         recorder.event("evidence_release", episode_id=episode.id, turn_id=turn.id,
-                                       source="observation", evidence_ids=[e.id for e in turn.evidence])
+                                       source="observation", evidence_ids=released)
                         row = exchange(agent, recorder, message,
                                        episode_id=episode.id, turn_id=turn.id)
                         if research and research.annotate_stop(row):
@@ -370,10 +452,13 @@ def explore(dataset, episode, agent, recorder, input_fn, remote_session=None, re
         elif kind == "tool_result":
             print(f"[tool result] {value}", flush=True)
 
-    agent.on_event = show_activity
+    if not recorder.trace_enabled:
+        agent.on_event = show_activity
+    sees_images = getattr(agent.model, "vision", True)
     index = 0
     source = "dataset"
-    message = render(episode.turns[index], dataset.folder)
+    message = render(episode.turns[index], dataset.folder, tools=agent.tools.values(),
+                     model_sees_images=sees_images)
     while True:
         turn = episode.turns[index]
         if source == "dataset":
@@ -392,7 +477,8 @@ def explore(dataset, episode, agent, recorder, input_fn, remote_session=None, re
         if row["termination"] != "completed":
             print(f"Stopped: {row['termination']}: {row['error']}")
             return row["termination"]
-        print(f"\n[assistant]\n{row['reply']}")
+        if not recorder.trace_enabled:
+            print(f"\n[assistant]\n{row['reply']}")
         while True:
             try:
                 text = input_fn("\n[human] (/next, /quit) > ").strip()
@@ -405,7 +491,9 @@ def explore(dataset, episode, agent, recorder, input_fn, remote_session=None, re
                     print("没有后续材料；仍可继续追问。")
                     continue
                 index += 1
-                message, source = render(episode.turns[index], dataset.folder), "dataset"
+                message = render(episode.turns[index], dataset.folder, tools=agent.tools.values(),
+                                 model_sees_images=sees_images)
+                source = "dataset"
                 break
             if text:
                 message, source = text, "human"

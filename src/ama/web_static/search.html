@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light"><title>AMA Lab · Search 搜索实验室</title>
+  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/search.css">
+  <script src="/search.js" defer></script>
+</head>
+<body class="search-page">
+  <header class="topbar"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true">a<span>·</span></span><span>AMA <strong>Lab</strong></span></a><nav class="topnav" aria-label="工作空间导航"><a href="/">Agent 工作台</a><a href="/tools">工具测试</a><a href="/medthink">病例测试</a><a href="/search" aria-current="page">Search 搜索</a><a href="/medagentbench">MedAgentBench</a></nav><div class="topbar-right"><button id="health" class="health-button" type="button"><span class="status-dot muted"></span><span id="health-text">检查模型</span></button></div></header>
+  <div id="notice" class="notice" role="status" hidden><span id="notice-text"></span><button id="notice-close" type="button" aria-label="关闭提示">×</button></div>
+  <main class="search-workspace">
+    <div class="search-intro"><div><span class="eyebrow">LOOK AHEAD, THEN CHOOSE</span><h1>看见搜索如何做出选择。</h1><p>比较候选路径、末端评分与采样分布，跟随每一次真实提交。</p></div><span class="intro-chip">MedThinkVQA · <strong id="case-count">—</strong> 例</span></div>
+    <aside class="search-config panel" aria-label="搜索配置">
+      <div class="panel-heading"><div><span class="eyebrow">SEARCH SETUP</span><h2>配置一次搜索</h2></div><span class="section-number">01</span></div>
+      <div class="search-config-scroll">
+        <fieldset id="setup" disabled>
+          <label class="field-label" for="case-search">搜索病例</label><input id="case-search" class="control" type="search" placeholder="病例编号、标题或病史">
+          <label class="field-label space" for="case-select">MedThinkVQA 测试病例</label><select id="case-select" class="control"></select>
+          <div class="case-switch"><button id="previous-case" class="text-button" type="button">← 上一例</button><span id="case-position">—</span><button id="next-case" class="text-button" type="button">下一例 →</button></div>
+          <details class="case-preview"><summary>病例病史与原图 <span id="image-count"></span></summary><p id="clinical-history" class="case-history"></p><div id="case-images" class="search-images"></div><p class="field-hint">原图保存在工具环境。Agent 只接收图片 ID，通过工具获取文字观察。</p></details>
+          <div class="config-divider"></div>
+          <label class="field-label" for="metric">选择 Metric</label><select id="metric" class="control"></select><p id="metric-description" class="metric-description"></p>
+          <div class="field-label depth-heading"><label for="depth">搜索深度</label><span id="depth-type">一步贪心</span></div>
+          <div class="depth-picker"><div class="depth-presets" aria-label="常用深度"><button type="button" data-depth="0">0</button><button type="button" data-depth="1">1</button><button type="button" data-depth="2">2</button><button type="button" data-depth="3">3</button></div><input id="depth" class="control" type="number" min="0" max="32" step="1" value="1" aria-label="搜索深度"></div><p id="depth-description" class="field-hint"></p>
+          <details class="search-advanced"><summary>候选、评分与预算 <span id="budget-summary">8 候选 · 每末端 8 个答案</span></summary><div class="config-grid">
+            <label class="field-label" for="candidates">每轮候选数<input id="candidates" class="control" type="number" min="1" max="8" value="8"></label>
+            <label class="field-label" for="rollouts">每候选后续路径数<input id="rollouts" class="control" type="number" min="1" max="4" value="1"></label>
+            <label class="field-label" for="eval-samples">每状态评分答案数<input id="eval-samples" class="control" type="number" min="1" max="64" value="8"></label>
+            <label class="field-label" id="semantic-floor-field" for="semantic-similarity-floor">语义相似度下限<input id="semantic-similarity-floor" class="control" type="number" min="0" max="0.99" step="0.01" value="0.8"></label>
+            <label class="field-label" for="max-steps">最大提交步数<input id="max-steps" class="control" type="number" min="1" max="64" value="32"></label>
+            <label class="field-label" for="max-inflight">请求并发上限<input id="max-inflight" class="control" type="number" min="1" max="32" value="32"></label>
+            <label class="field-label" for="max-api-calls">总请求预算<input id="max-api-calls" class="control" type="number" min="1" max="20000" value="20000"></label>
+          </div><p id="scoring-cost" class="field-hint"></p><p class="field-hint">候选是工具行动轨迹；评分答案只直接作答，不调用工具、不写入主历史。depth&gt;1 时后续路径可分叉。一步为一次 Agent 响应，可包含多个工具调用。评分保留 Thinking。</p></details>
+          <details class="search-advanced"><summary>模型、Prompt 与工具 <span>Thinking 开启</span></summary>
+            <label class="field-label space" for="model">模型配置</label><select id="model" class="control"></select>
+            <p id="replica-pool" class="field-hint"></p>
+            <label class="field-label space" for="system">System prompt</label><textarea id="system" class="control" rows="5" maxlength="20000" spellcheck="false"></textarea>
+            <label class="field-label space" for="question">问题</label><textarea id="question" class="control" rows="3" maxlength="10000"></textarea>
+            <label class="field-label space" for="instruction">附加要求</label><textarea id="instruction" class="control" rows="3" maxlength="10000" placeholder="Optional additional instructions in English"></textarea>
+            <div class="field-label space">开放的工具</div><div id="tools" class="search-tools"></div>
+            <p class="field-hint">沿用模型配置的官方 Thinking 参数。标准答案不进入 Agent 与评分探针的输入。</p>
+          </details>
+        </fieldset>
+      </div>
+      <div class="search-config-actions"><button id="start" class="button primary" type="button" disabled>开始搜索 ↗</button><p id="setup-note">深度 1 每步选择；更大深度在块末尾选择。</p></div>
+    </aside>
+    <section class="search-stage panel" aria-label="实时搜索选择">
+      <div class="panel-heading"><div><span class="eyebrow">LIVE SEARCH</span><h2>候选路径与选择 <span id="run-status" class="badge">待开始</span></h2></div><button id="stop" class="button secondary danger" type="button" disabled>停止</button></div>
+      <div class="search-run-toolbar"><label for="history" class="sr-only">历史搜索</label><select id="history" class="control"><option value="">新的搜索</option></select><button id="view-active" class="text-button" type="button" hidden>返回运行</button><a id="export" class="button secondary" hidden>导出完整记录 ↓</a></div>
+      <div id="run-caption" class="run-caption">选一个病例与 Metric，观察搜索如何改变下一步行动。</div>
+      <div class="search-stats"><div><strong id="stat-checkpoints">0</strong><span>已完成选择</span></div><div><strong id="stat-steps">0</strong><span>已提交步数</span></div><div><strong id="stat-requests">0</strong><span>模型请求</span></div><div><strong id="stat-time">—</strong><span>已用时间</span></div></div>
+      <div id="live-line" class="live-line" role="status"><span class="status-dot muted" id="live-dot"></span><span id="live-stage">等待开始</span><small id="sync-time"></small></div>
+      <details id="initial-input" class="search-input" hidden><summary>Agent 初始输入 · 完整拼接</summary><pre id="input-text" class="trace-code"></pre><details><summary>工具定义</summary><pre id="input-tools" class="trace-code"></pre></details><details><summary>API 生成参数 · 不属于 Prompt</summary><pre id="input-config" class="trace-code"></pre></details></details>
+      <div class="tree-toolbar"><div class="tree-legend"><span><i class="legend-selected"></i>已提交</span><span><i class="legend-pending"></i>探索中</span><span><i></i>未选中</span></div><label><input id="follow" type="checkbox" checked>跟随最新选择</label></div>
+      <div id="tree" class="search-tree"><div class="search-empty"><div class="empty-tree" aria-hidden="true">◇<span>↙　↓　↘</span>○　○　○</div><h3>先探索，再提交。</h3><p>每个候选会执行真实工具与模型调用。<br>评分最高的末端决定整段提交的路径。</p><div class="empty-tags"><span>实时分支</span><span>采样分布</span><span>完整 Reasoning</span></div></div></div>
+      <div id="final-result" class="final-result" hidden><span class="eyebrow">SEARCH RESULT</span><h3 id="final-diagnosis"></h3><p id="final-meta"></p><details><summary>对照标准诊断</summary><p id="reference-answer"></p></details></div>
+      <div class="record-footer"><span class="status-dot"></span><span id="record-path">每次搜索独立保存，刷新页面可恢复查看。</span></div>
+    </section>
+    <aside class="search-inspector panel" aria-label="分支详情">
+      <div class="panel-heading"><div><span class="eyebrow">BRANCH INSPECTOR</span><h2 id="inspector-title">分支详情</h2></div><span class="section-number">03</span></div>
+      <div id="inspector-note" class="inspector-note">点击候选路径，查看它如何行动、如何评分。</div>
+      <div class="inspector-tabs" role="group" aria-label="详情类型"><button data-tab="actions" class="active" type="button">动作与工具</button><button data-tab="scores" type="button">评分采样</button></div>
+      <div id="inspector-body" class="inspector-body"><p class="inspector-placeholder">尚未选择分支。</p></div>
+    </aside>
+  </main>
+  <dialog id="event-viewer" class="event-viewer"><div class="dialog-heading"><div><span class="eyebrow">RECORDED EVENT</span><h2 id="event-title">完整记录</h2></div><button id="close-event" class="button secondary" type="button">关闭 ×</button></div><div id="event-body"></div></dialog>
+  <dialog id="image-viewer" class="image-viewer"><button id="close-image" class="button secondary" type="button">关闭 ×</button><img id="full-image" alt="病例原图"></dialog>
+</body>
+</html>

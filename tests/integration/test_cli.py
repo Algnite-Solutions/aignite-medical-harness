@@ -67,7 +67,10 @@ def test_chat_followups_next_and_unscorable_without_hidden_reads(tmp_path, monke
     assert [r["role"] for r in history] == ["system"] + ["user", "assistant"] * 4
     assert history[3]["content"] == "why?"
     assert history[7]["content"] == "explain again"
+    assert 'exact tools registered in this session are: []' in history[0]["content"]
+    assert all(request[1] is None for request in model.requests)
     output = capsys.readouterr().out
+    assert "[tools] none" in output
     assert "没有后续材料" in output
     assert output.count("[dataset] Observation") == 2
     assert output.count("[assistant]") == 4
@@ -250,6 +253,7 @@ def test_tool_image_source_and_log_has_no_base64(tmp_path, capsys):
     assert [r["role"] for r in history] == ["system", "user", "assistant", "tool", "user", "assistant"]
     assert history[3]["tool_call_id"] == "image-call"
     assert history[2]["tool_calls"][0]["function"]["name"] == "scan"
+    assert 'exact tools registered in this session are: ["scan"]' in history[0]["content"]
     assert all("kind" not in row and "message" not in row for row in history)
     assert "base64" not in (path / "messages.json").read_text()
     output = capsys.readouterr().out

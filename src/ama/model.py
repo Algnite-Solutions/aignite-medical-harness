@@ -13,6 +13,10 @@ import urllib.request
 from pathlib import Path
 
 IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+GENERATION_OPTIONS = (
+    "temperature", "top_p", "top_k", "min_p", "presence_penalty", "frequency_penalty",
+    "repetition_penalty", "max_tokens", "chat_template_kwargs",
+)
 
 
 class ModelError(RuntimeError):
@@ -109,13 +113,12 @@ def wire_messages(history: list[dict]) -> list[dict]:
 
 class Model:
     def __init__(self, name: str, config: dict, timeout: float = 60):
-        allowed = {"base_url", "model", "api_key_env", "temperature", "max_tokens", "chat_template_kwargs", "tool_call_parser",
-                   "top_p", "top_k", "min_p", "presence_penalty", "repetition_penalty"}
+        allowed = {"base_url", "model", "api_key_env", "tool_call_parser", *GENERATION_OPTIONS}
         if set(config) - allowed:
             raise ValueError(f"unsupported model options: {sorted(set(config) - allowed)}")
         for key, lower, upper, lower_open in (
                 ("top_p", 0, 1, True), ("min_p", 0, 1, False),
-                ("presence_penalty", -2, 2, False),
+                ("presence_penalty", -2, 2, False), ("frequency_penalty", -2, 2, False),
                 ("repetition_penalty", 0, None, True)):
             if key not in config:
                 continue
@@ -139,6 +142,8 @@ class Model:
         self.name, self.config, self.timeout = name, dict(config), timeout
         self.last_usage = None
         self.last_response_metadata = None
+        self.last_finish_reason = None
+        self.on_request = None
         self._key = os.environ.get(config["api_key_env"])
         if not self._key:
             raise ValueError(f"missing API key environment variable: {config['api_key_env']}")
@@ -159,24 +164,41 @@ class Model:
     def _on_http_error(self, status):
         """Allow bounded schedulers to stop peers before episode cleanup."""
 
-    def complete(self, history: list[dict], tools: list[dict] | None = None) -> dict:
+    def complete(self, history: list[dict], tools: list[dict] | None = None, *, tool_choice=None) -> dict:
         self.last_usage = None
         self.last_response_metadata = None
+        self.last_finish_reason = None
         payload = {"model": self.config["model"], "messages": wire_messages(history),
                    "temperature": self.config.get("temperature", 0)}
-        for key in ("max_tokens", "chat_template_kwargs", "top_p", "top_k", "min_p",
-                    "presence_penalty", "repetition_penalty"):
+        for key in GENERATION_OPTIONS:
             if key in self.config:
                 payload[key] = self.config[key]
         if tools:
             payload["tools"] = tools
             if self.config.get("tool_call_parser") == "antangel":
+                if tool_choice is not None:
+                    raise ModelError("explicit tool_choice is not supported by the AntAngel parser")
                 payload["tool_choice"] = "none"
+            elif tool_choice is not None:
+                if isinstance(tool_choice, dict):
+                    function = tool_choice.get("function")
+                    named = isinstance(function, dict) and bool(function.get("name"))
+                    if (tool_choice.get("type") != "function" or not named
+                            or not any((tool.get("function") or {}).get("name") == function["name"]
+                                       for tool in tools)):
+                        raise ValueError("unsupported tool_choice")
+                elif not isinstance(tool_choice, str) or tool_choice not in {"auto", "none", "required"}:
+                    raise ValueError("unsupported tool_choice")
+                payload["tool_choice"] = tool_choice
+        elif tool_choice is not None:
+            raise ValueError("tool_choice requires tools")
         request = urllib.request.Request(
             self.config["base_url"].rstrip("/") + "/chat/completions",
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {self._key}"},
             method="POST")
+        if self.on_request is not None:
+            self.on_request({"endpoint": request.full_url, "payload": json.loads(request.data)})
         self._before_request()
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
@@ -199,12 +221,16 @@ class Model:
             self.last_usage = data.get("usage")
             choice = data["choices"][0]
             message = choice["message"]
+            if not isinstance(message, dict):
+                raise ValueError()
+            finish_reason = choice.get("finish_reason")
+            self.last_finish_reason = finish_reason if isinstance(finish_reason, str) else None
             reasoning = message.get('reasoning_content')
             if not isinstance(reasoning, str) or not reasoning:
                 reasoning = message.get('reasoning')
             self.last_response_metadata = {
-                'finish_reason': choice.get('finish_reason') if choice.get('finish_reason') in
-                    {'stop', 'length', 'tool_calls', 'content_filter', 'function_call'} else 'other',
+                'finish_reason': self.last_finish_reason if self.last_finish_reason in
+                    {'stop', 'length', 'max_tokens', 'tool_calls', 'content_filter', 'function_call'} else 'other',
                 'text_content_present': isinstance(message.get('content'), str) and bool(message['content']),
                 'reasoning_characters': len(reasoning) if isinstance(reasoning, str) else 0,
                 'tool_call_count': len(message.get('tool_calls') or []),
@@ -212,8 +238,6 @@ class Model:
             if (isinstance(data.get('model'), str) and 0 < len(data['model']) <= 256
                     and all(c.isalnum() or c in '._:/-' for c in data['model'])):
                 self.last_response_metadata['model'] = data['model']
-            if not isinstance(message, dict):
-                raise ValueError()
             if tools and self.config.get("tool_call_parser") == "antangel":
                 from .antangel import parse_tool_calls
                 try:

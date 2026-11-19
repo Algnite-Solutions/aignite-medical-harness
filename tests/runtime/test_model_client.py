@@ -58,6 +58,58 @@ def test_tools_and_images_preserve_roles_and_ids(monkeypatch, tmp_path):
     assert "base64" not in json.dumps(history)
 
 
+def test_thinking_sampling_and_reasoning_survive_tool_roundtrip(monkeypatch):
+    options = {
+        "temperature": 0.7, "top_p": 0.95, "top_k": 20, "min_p": 0.0,
+        "presence_penalty": 1.5, "frequency_penalty": 0.0, "repetition_penalty": 1.05,
+        "max_tokens": 8192, "chat_template_kwargs": {"enable_thinking": True},
+    }
+    reply = {"role": "assistant", "content": None, "reasoning_content": "Use lookup for this request.",
+             "tool_calls": [{"id": "lookup-1", "type": "function", "function": {
+                 "name": "lookup", "arguments": '{"key":"alpha"}'}}]}
+    requests = []
+
+    def respond(request, timeout):
+        requests.append(json.loads(request.data))
+        return Response(json.dumps({"choices": [{"message": reply, "finish_reason": "tool_calls"}],
+                                    "usage": {"reasoning_tokens": 7, "total_tokens": 25}}).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", respond)
+    client = model(monkeypatch, **options)
+    history = [{"role": "user", "content": "Look up alpha."}]
+    returned = client.complete(history, tools=[{"type": "function"}])
+    assert returned == reply
+    assert client.last_finish_reason == "tool_calls"
+    assert client.last_usage["reasoning_tokens"] == 7
+    assert all(requests[0][key] == value for key, value in options.items())
+    assert "extra_body" not in requests[0]
+    history.extend([returned, {"role": "tool", "tool_call_id": "lookup-1", "content": "found"}])
+    client.complete(history, tools=[{"type": "function"}])
+    assert requests[1]["messages"][1] == reply
+    assert history[1] == reply
+
+
+def test_finish_reason_and_usage_are_reset_after_failure_or_missing_metadata(monkeypatch):
+    client = model(monkeypatch)
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: Response(json.dumps({
+        "choices": [{"message": {"content": "partial", "reasoning_content": "Still considering."},
+                     "finish_reason": "length"}], "usage": {"total_tokens": 32}}).encode()))
+    assert client.complete([])["content"] == "partial"
+    assert client.last_finish_reason == "length" and client.last_usage == {"total_tokens": 32}
+
+    def fail(*args, **kwargs):
+        raise urllib.error.URLError("offline")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fail)
+    with pytest.raises(ModelError):
+        client.complete([])
+    assert client.last_finish_reason is None and client.last_usage is None
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: Response(
+        b'{"choices":[{"message":{"content":"done"}}]}'))
+    assert client.complete([]) == {"content": "done"}
+    assert client.last_finish_reason is None and client.last_usage is None
+
+
 @pytest.mark.parametrize("body", [b"invalid", b"{}", b"null", b'{"choices":[]}'])
 def test_bad_api_responses_raise(monkeypatch, body):
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: Response(body))
@@ -141,3 +193,19 @@ def test_reasoning_cap_metadata_has_finish_reason_without_reasoning_text(
     assert client.last_response_metadata=={'finish_reason':'length','text_content_present':False,
         'reasoning_characters':expected_characters,'tool_call_count':0}
     assert 'private reasoning' not in json.dumps(client.last_response_metadata)
+
+
+def test_named_tool_choice_is_explicit_and_not_sticky(monkeypatch):
+    requests = []
+    def respond(request, timeout):
+        requests.append(json.loads(request.data))
+        return Response(b'{"choices":[{"message":{"role":"assistant","content":"ok"}}]}')
+    monkeypatch.setattr(urllib.request, 'urlopen', respond)
+    client = model(monkeypatch)
+    tools = [{'type': 'function', 'function': {'name': 'analyze_images', 'parameters': {'type': 'object'}}}]
+    named = {'type': 'function', 'function': {'name': 'analyze_images'}}
+    client.complete([{'role': 'user', 'content': 'image-1'}], tools=tools, tool_choice=named)
+    client.complete([{'role': 'user', 'content': 'image-1'}], tools=tools)
+    assert requests[0]['tool_choice'] == named
+    assert 'tool_choice' not in requests[1]
+    assert all('image_url' not in json.dumps(request['messages']) for request in requests)

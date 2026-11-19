@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>AMA Lab · 工具测试</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/tools.css">
+  <script src="/tools.js" defer></script>
+</head>
+<body class="tools-page">
+  <header class="topbar"><a class="brand" href="/" aria-label="AMA Lab 首页"><span class="brand-mark" aria-hidden="true">a<span>·</span></span><span>AMA <strong>Lab</strong></span></a><nav class="topnav" aria-label="工作空间导航"><a href="/">Agent 工作台</a><a href="/tools" aria-current="page">工具测试</a><a href="/medthink">病例测试</a><a href="/search">Search 搜索</a><a href="/medagentbench">MedAgentBench</a></nav><div class="topbar-right"><span class="local-label"><span class="status-dot"></span>真实服务 · 本地记录</span></div></header>
+  <div id="test-notice" class="notice" role="status" hidden><span id="test-notice-text"></span><button id="test-notice-close" type="button" aria-label="关闭提示">×</button></div>
+
+  <main class="test-workspace">
+    <section class="test-intro"><div><span class="eyebrow">REAL TOOL EVALUATION</span><h1>从调用到回答，验证整条链路。</h1><p>通过真实模型与真实服务，观察一次完整的工具执行。</p></div><div class="test-flow" aria-label="测试流程"><span>Agent</span><i>→</i><span>医学工具</span><i>→</i><span>Agent</span></div></section>
+
+    <aside class="test-config panel" aria-label="工具测试配置">
+      <div class="panel-heading"><div><span class="eyebrow">TEST SETUP</span><h2>选择与配置</h2></div><span class="section-number">01</span></div>
+      <div class="test-config-body"><fieldset id="test-fields" disabled>
+        <label class="field-label" for="test-model">推理模型</label><select id="test-model" class="control"></select><p id="test-endpoint" class="field-hint endpoint"></p>
+        <div class="test-section-label"><span class="field-label">选择工具</span><span class="tiny-label">逐项执行 · 独立会话</span></div><div id="test-case-options" class="test-case-options"></div>
+        <div class="test-section-label"><label class="field-label" for="test-arguments">调用参数 <span>JSON</span></label><button id="reset-arguments" class="text-button" type="button">恢复默认</button></div>
+        <p id="test-case-description" class="test-description"></p><textarea id="test-arguments" class="argument-editor" rows="9" spellcheck="false" aria-describedby="arguments-note"></textarea><p id="arguments-note" class="field-hint">参数原样交给 Agent；测试会核对实际调用。</p>
+
+        <div id="test-image-settings" class="test-image-settings" hidden><div class="test-section-label"><span class="field-label">图像输入</span><span class="tiny-label">单张测试 · 最大 24 MiB</span></div><div class="image-mode"><label><input type="radio" name="image-mode" value="roco" id="image-roco" checked>默认 ROCO 示例</label><label><input type="radio" name="image-mode" value="upload" id="image-upload">上传图片</label></div><p id="roco-note" class="field-hint">使用本地 ROCOv2 示例，证据 ID 为 image-1。</p><div id="test-upload-area" class="test-upload-area" hidden><button id="test-choose-images" class="button secondary" type="button">＋ 选择 PNG / JPG</button><span>或拖放 / 粘贴图片到这里</span><input id="test-file-input" type="file" accept="image/png,image/jpeg" hidden><div id="test-image-previews" class="test-image-previews"></div></div><p id="image-ids-note" class="image-ids-note"></p></div>
+        <details class="test-expectation"><summary>最终回答要求</summary><p id="test-summary-instruction"></p></details>
+      </fieldset></div>
+      <div class="test-config-actions"><button id="run-selected" class="button primary" type="button" disabled>运行当前工具 <span aria-hidden="true">↗</span></button><button id="run-all" class="button secondary" type="button" disabled>运行全部</button><p>使用真实服务，不替换响应。执行中请等待当前任务完成。</p></div>
+    </aside>
+
+    <section class="test-results panel" aria-label="测试报告">
+      <div class="report-heading"><div><span class="eyebrow">TEST REPORT</span><h2>执行报告 <span id="job-status" class="badge">待开始</span></h2></div><div class="report-actions"><button id="new-report" class="text-button" type="button">新测试</button><button id="download-report" class="icon-button" type="button" title="下载完整 JSON 报告" aria-label="下载完整 JSON 报告" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg></button></div></div>
+      <div class="report-history"><label for="report-select">历史报告</label><select id="report-select" class="control"><option value="">新的测试</option></select></div>
+      <div class="report-metrics"><div><span id="report-passed">—</span><small>已通过 / 测试总数</small></div><div><span id="report-model">—</span><small>主 Agent 模型</small></div><div><span id="report-duration">—</span><small>执行耗时</small></div></div>
+      <div class="test-scope"><span class="status-dot"></span><p>通过表示真实功能链路及检查项通过，<strong>不代表医学内容正确</strong>。Reasoning 在每次模型响应返回后显示。</p></div>
+      <div id="report-empty" class="report-empty"><div class="report-empty-mark" aria-hidden="true">✓</div><h3>让结果说话</h3><p>选择一个工具调整参数，或一次运行全部已启用工具。<br>检查结果、推理过程与原始返回都会留在这里。</p><div class="empty-checks"><span>真实调用</span><span>参数核对</span><span>回答回传</span></div></div>
+      <div id="test-reports" class="test-reports" aria-live="polite" aria-relevant="additions"></div>
+      <div class="report-footer"><span class="status-dot"></span><span id="test-record-path">测试记录将保存在本地，可下载完整报告。</span></div>
+    </section>
+  </main>
+</body>
+</html>

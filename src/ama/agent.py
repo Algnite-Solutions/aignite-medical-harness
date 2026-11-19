@@ -15,7 +15,7 @@ class CallLimitExceeded(RuntimeError):
 
 class Agent:
     def __init__(self, model, system: str = "", tools: list[Tool] | None = None, max_calls: int = 8,
-                 on_event=None, stop_after_tool=None, on_response=None, on_model_error=None):
+                 on_event=None, stop_after_tool=None, on_response=None, on_model_error=None, *, on_trace=None):
         if max_calls < 1:
             raise ValueError("max_calls must be positive")
         self.model, self.max_calls = model, max_calls
@@ -26,6 +26,7 @@ class Agent:
         self.calls: list[dict] = []
         self.failed = False
         self.on_event = on_event
+        self.on_trace = on_trace
         self.on_response = on_response
         # Opt-in request recovery, after the failed attempt is accounted for.
         # The callback receives (error, consecutive_failures, calls_remaining).
@@ -41,6 +42,11 @@ class Agent:
         if self.on_event is not None:
             self.on_event(kind, value)
 
+    def _trace(self, kind: str, value: dict) -> None:
+        # Local research capture is separate from public progress observers.
+        if self.on_trace is not None:
+            self.on_trace(kind, value)
+
     def chat(self, message: str | list) -> str:
         if self.failed or self.terminated:
             raise RuntimeError("session has stopped; create a new Agent")
@@ -51,10 +57,12 @@ class Agent:
             for attempt in range(self.max_calls):
                 # 1. 原样发出历史；记录每次调用，包括失败和中断。
                 started = time.monotonic()
+                step = len(self.calls) + 1
                 call = {"message_index": len(self.history), "usage": None, "error": None}
                 request_error = None
                 try:
                     self._emit("model_start")
+                    self._trace("model_start", {"step": step, "message_index": call["message_index"]})
                     reply = self.model.complete(self.history, tools=definitions or None)
                     if not isinstance(reply, dict):
                         raise ModelError("assistant message must be an object")
@@ -79,6 +87,10 @@ class Agent:
                     metadata = getattr(self.model, 'last_response_metadata', None)
                     if metadata is not None:
                         call['response_metadata'] = metadata
+                    finish_reason = getattr(self.model, "last_finish_reason", None)
+                    if self.on_trace is not None:
+                        call["step"] = step
+                        call["finish_reason"] = finish_reason
                     self.calls.append(call)
 
                 if request_error is not None:
@@ -90,6 +102,17 @@ class Agent:
                             continue
                     raise request_error
                 consecutive_failures = 0
+                if self.on_trace is not None:
+                    reasoning = reply.get("reasoning_content")
+                    self._trace("model_response", {
+                        **call, "model": getattr(self.model, "name", None),
+                        "reasoning_content": reasoning,
+                        "reasoning_status": ("provided" if isinstance(reasoning, str) and reasoning.strip()
+                                             else "not_returned"),
+                        "content": reply.get("content"), "tool_calls": reply.get("tool_calls") or [],
+                    })
+                    if finish_reason in {"length", "max_tokens"}:
+                        raise ModelError("model output was truncated at the token limit; partial reasoning/output recorded")
 
                 # 2. 没有工具调用，就是本次 chat 的最终回答。
                 if reply["role"] != "assistant":
@@ -104,7 +127,11 @@ class Agent:
                 requests = reply.get("tool_calls") or []
                 if not requests:
                     if not isinstance(reply.get("content"), str):
-                        raise ModelError("final reply must contain text")
+                        if self.on_trace is None:
+                            raise ModelError("final reply must contain text")
+                        raise ModelError("final reply must contain nonempty text; reasoning alone is not a final answer")
+                    if self.on_trace is not None and not reply["content"].strip():
+                        raise ModelError("final reply must contain nonempty text; reasoning alone is not a final answer")
                     return reply["content"]
                 if not isinstance(requests, list):
                     raise ModelError("tool_calls must be a list")
@@ -120,6 +147,9 @@ class Agent:
                     function = request.get("function") or {}
                     self._emit("tool_call", function)
                     event = {"tool_call_id": request["id"], "name": function.get("name"), "status": "error"}
+                    self._trace("tool_call", {**function, "step": step, "tool_call_id": request["id"]})
+                    tool_started = time.monotonic()
+                    tool_metadata = {}
                     pending = None
                     try:
                         if request.get("type") != "function":
@@ -128,6 +158,7 @@ class Agent:
                         if name not in self.tools:
                             raise ValueError(f"unknown tool: {name}")
                         result = self.tools[name].invoke_call(function.get("arguments", "{}"), request["id"])
+                        tool_metadata = result.metadata
                         text = result.text or "Image result attached."
                         if result.status != "ok":
                             text = json.dumps({"status": result.status, "error": result.error, "text": text}, ensure_ascii=False)
@@ -149,6 +180,11 @@ class Agent:
                     self.history.append({"role": "tool", "tool_call_id": request["id"], "content": text})
                     self.tool_events.append(event)
                     self._emit("tool_result", text)
+                    self._trace("tool_result", {
+                        **event, "step": step, "content": text, "metadata": tool_metadata,
+                        "status": "returned" if event["status"] == "ok" else event["status"],
+                        "duration_ms": int((time.monotonic() - tool_started) * 1000),
+                    })
                     if pending is not None:
                         raise pending
                     if self.stop_after_tool is not None and self.stop_after_tool():
@@ -165,6 +201,11 @@ class Agent:
                 if attachments:
                     self.history.append({"role": "user", "content": content(attachments)})
             raise CallLimitExceeded(f"maximum model calls per chat reached: {self.max_calls}")
-        except BaseException:
+        except BaseException as exc:
             self.failed = True
+            if self.on_trace is not None:
+                error = f"{type(exc).__name__}: {exc}"
+                if isinstance(exc, ModelError) and self.calls and self.calls[-1]["error"] is None:
+                    self.calls[-1]["error"] = error
+                self._trace("agent_error", {"step": len(self.calls), "error": error})
             raise

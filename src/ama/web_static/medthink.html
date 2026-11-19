@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light"><title>AMA Lab · MedThinkVQA 病例测试</title>
+  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/medthink.css">
+  <script src="/medthink.js" defer></script>
+</head>
+<body class="medthink-page">
+  <header class="topbar"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true">a<span>·</span></span><span>AMA <strong>Lab</strong></span></a><nav class="topnav" aria-label="工作空间导航"><a href="/">Agent 工作台</a><a href="/tools">工具测试</a><a href="/medthink" aria-current="page">病例测试</a><a href="/search">Search 搜索</a><a href="/medagentbench">MedAgentBench</a></nav><div class="topbar-right"><span class="local-label"><span class="status-dot"></span>MedThinkVQA · TEST</span></div></header>
+  <div id="notice" class="notice" role="status" hidden><span id="notice-text"></span><button id="notice-close" type="button" aria-label="关闭提示">×</button></div>
+  <main class="case-workspace">
+    <section class="case-intro"><div><span class="eyebrow">CASE EVALUATION</span><h1>读一例影像，验证一次推断。</h1><p>选择病例与原图，通过真实 Agent 推理，再对照数据集答案。</p></div><div class="dataset-chip"><strong id="dataset-count">—</strong><span>病例 · 本地测试集</span></div></section>
+    <section class="case-panel panel" aria-label="病例与测试配置">
+      <div class="panel-heading"><div><span class="eyebrow">CASE INPUT</span><h2>选择病例</h2></div><span id="case-position" class="tiny-label"></span></div>
+      <div class="case-input-body">
+        <fieldset id="case-fields" disabled>
+          <label class="field-label" for="case-search">按编号、标题或病史搜索</label><input id="case-search" class="control" placeholder="例如 10017、cough 或 headache" type="search">
+          <label class="field-label case-select-label" for="case-select">病例</label><select id="case-select" class="control"></select>
+          <div class="case-navigation"><button id="previous-case" class="button secondary" type="button">← 上一例</button><button id="random-case" class="text-button" type="button">随机选择</button><button id="next-case" class="button secondary" type="button">下一例 →</button></div>
+          <div id="active-run-note" class="policy-note field-hint" role="status" hidden><span id="active-run-text"></span> <button id="view-active-run" class="text-button" type="button">查看运行</button></div>
+          <div id="case-loading" class="case-empty">正在读取本地病例…</div>
+          <div id="case-content" hidden>
+            <div class="case-section"><h3>临床病史 <span>CLINICAL HISTORY</span></h3><p id="clinical-history" class="case-prose"></p><p id="longitudinal-note" class="field-hint" hidden></p></div>
+            <div class="case-section"><label class="field-label" for="case-task-type">题型</label><select id="case-task-type" class="control"><option value="multiple_choice">选择题 · 提供原始 A–E 选项</option><option value="short_answer">简答题 · 不提供选项</option></select><h3>诊断问题</h3><p id="case-question" class="case-prose"></p><div id="case-answer-options" class="case-prose" hidden></div></div>
+            <div class="case-section"><div class="image-heading"><h3>病例影像 <span id="selected-count"></span></h3><button id="select-all-images" class="text-button" type="button">全选 / 清空直接附图</button></div><p class="field-hint">勾选仅控制直接附给主 Agent 的图片，默认不附图。全部图片 ID 始终进入输入，全部原图始终保存在工具环境；清空不影响工具按 ID 读图。</p><div id="case-images" class="case-image-grid"></div></div>
+            <details class="findings-detail"><summary>数据集影像描述 <span>可选输入</span></summary><p id="imaging-findings" class="case-prose"></p></details>
+            <input id="include-findings" type="checkbox" hidden disabled><p class="field-hint">图片目录仅附模态和子模态，不附部位、图注、标题或标准诊断。</p>
+            <div class="case-section"><label class="field-label" for="case-instruction">附加要求 <span>可编辑</span></label><textarea id="case-instruction" class="control" rows="3" maxlength="10000" placeholder="例如：先逐图比较，再解释鉴别诊断。"></textarea></div>
+            <p id="image-policy" class="policy-note field-hint">主 Agent 仅接收图片 ID，自主选择领域专家读取原图并获得答案与置信度。</p><details class="agent-settings" open><summary>Agent 配置 <span id="config-summary"></span></summary><div class="settings-content"><label class="field-label" for="case-model">推理模型</label><select id="case-model" class="control"></select><div class="case-config-pair"><label class="field-label">Temperature<input id="case-temperature" class="control" type="number" min="0" max="2" step="0.1" value="1"></label><label class="field-label">模型调用上限<input id="case-max-calls" class="control" type="number" min="1" max="32" value="32"></label></div><label class="thinking-config"><input id="case-thinking" type="checkbox" checked>开启 Thinking</label><label class="field-label" for="case-system">System prompt</label><textarea id="case-system" class="control" rows="4" maxlength="20000"></textarea><div class="field-label tools-label">启用的工具</div><div id="case-tools" class="case-tools"></div></div></details>
+          </div>
+        </fieldset>
+      </div>
+      <div class="case-run-bar"><p>主 Agent 输入：问题、病史、图片 ID 与附加要求；选择题另含全部候选项。<br>正确选项标记、标准解释和图注不发送给模型。</p><button id="run-case" class="button primary" type="button" disabled>运行 Agent <span aria-hidden="true">↗</span></button></div>
+    </section>
+    <section class="case-results panel" aria-label="执行结果与答案对照">
+      <div class="panel-heading"><div><span class="eyebrow">RESULT & REFERENCE</span><h2>结果与对照 <span id="run-status" class="badge">待运行</span></h2></div><button id="export-run" class="button secondary" type="button" disabled>导出记录 ↓</button></div>
+      <div class="case-result-body">
+        <label class="field-label" for="case-run-history">历史测试</label><select id="case-run-history" class="control"><option value="">新的测试</option></select>
+        <div id="run-meta" class="run-meta">每次运行使用独立 Agent 会话。</div>
+        <details id="raw-input" class="input-preview raw-input" open hidden><summary>Agent 原始输入 · 完整拼接</summary><p id="raw-input-meta" class="field-hint">请求构造完成后立即显示，无需等待模型回答。</p><pre id="raw-input-text" class="trace-code">正在等待首个模型请求…</pre><details class="tool-schema-detail"><summary>原始 API 请求 JSON · 完整结构</summary><pre id="raw-input-json" class="trace-code"></pre></details></details>
+        <div id="live-progress" class="live-progress" role="status" hidden><div><strong id="live-stage">等待模型响应</strong><span id="live-wait"></span><button id="sync-run" class="text-button" type="button">重新同步</button></div><p id="live-description"></p></div><div class="comparison-grid"><article class="comparison-card"><span class="eyebrow">PREDICTION</span><div id="predicted-choice" class="choice-value">—</div><h3>Agent 诊断</h3><p id="prediction-note">等待本例运行。</p></article><article class="comparison-card reference-card"><span class="eyebrow">GROUND TRUTH</span><div id="expected-choice" class="choice-value">?</div><h3>标准答案</h3><button id="reveal-reference" class="text-button" type="button" disabled>展开标准答案</button><p id="expected-text" hidden></p></article></div>
+        <div id="verdict" class="case-verdict">简答题对照标准诊断与解释，诊断及推理质量由人工评阅。</div>
+        <details id="reference-detail" class="reference-detail" hidden><summary>标准解释与分类 <span>不发送给模型</span></summary><div id="reference-content"></div></details>
+        <section class="agent-answer-section"><div class="result-section-heading"><h3>Agent 最终回答</h3><span id="elapsed-label" class="tiny-label"></span></div><div id="agent-answer" class="agent-answer">选择左侧病例，点击「运行 Agent」。</div></section>
+        <details id="input-preview" class="input-preview" hidden><summary>实际发送的文字与图片清单</summary><pre id="sent-prompt" class="trace-code"></pre><div id="sent-images" class="field-hint"></div></details>
+        <details id="system-preview" class="input-preview"><summary>实际 System prompt · 完整内容</summary><pre id="effective-system" class="trace-code"></pre><details class="tool-schema-detail"><summary>实际工具定义</summary><pre id="effective-tools" class="trace-code"></pre></details></details><section class="case-trace-section"><div class="result-section-heading"><h3>执行过程</h3><span id="trace-count" class="tiny-label">0 步 · 0 次工具调用</span></div><p class="field-hint">每次模型响应返回后显示实际 Reasoning、工具参数与结果。</p><div id="case-trace" class="case-trace"><p class="trace-placeholder">执行记录将在这里逐步出现。</p></div></section>
+        <p id="case-record-path" class="case-record-path">完整记录保存在本地，可导出 JSON。</p>
+      </div>
+    </section>
+  </main>
+  <dialog id="image-viewer"><button id="close-viewer" class="button secondary" type="button">关闭 ×</button><img id="viewer-image" alt="病例影像原图"></dialog>
+</body>
+</html>

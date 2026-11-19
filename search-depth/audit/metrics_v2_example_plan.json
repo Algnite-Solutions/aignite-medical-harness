@@ -1,0 +1,46 @@
+{
+  "mode": "plan_only",
+  "case_count": 50,
+  "metrics": [
+    "answer_concentration",
+    "evidence_sufficiency"
+  ],
+  "depths": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "repeats": 1,
+  "expected_jobs": 350,
+  "settings": {
+    "answer_concentration": {
+      "metric": "answer_concentration",
+      "depth": 1,
+      "candidates": 4,
+      "rollouts": 1,
+      "eval_samples": 32,
+      "max_steps": 32,
+      "branch_workers": 4,
+      "eval_workers": 8
+    },
+    "evidence_sufficiency": {
+      "metric": "evidence_sufficiency",
+      "depth": 1,
+      "candidates": 4,
+      "rollouts": 1,
+      "eval_samples": 32,
+      "max_steps": 32,
+      "branch_workers": 4,
+      "eval_workers": 8
+    }
+  },
+  "shared_depth0_baseline": true,
+  "base_urls": [
+    "http://127.0.0.1:8000/v1",
+    "http://127.0.0.1:8001/v1",
+    "http://127.0.0.1:8002/v1",
+    "http://127.0.0.1:8003/v1"
+  ],
+  "image_delivery": "tool_only"
+}

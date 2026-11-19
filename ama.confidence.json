@@ -1,0 +1,49 @@
+{
+  "models": {
+    "qwen35": {
+      "base_url": "http://127.0.0.1:18200/v1",
+      "model": "Qwen3.5-9B",
+      "api_key_env": "AISTUDIO_API_KEY",
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 1.5,
+      "repetition_penalty": 1.0,
+      "max_tokens": 32768,
+      "chat_template_kwargs": {
+        "enable_thinking": true
+      }
+    },
+    "qwen35-b": {
+      "base_url": "http://127.0.0.1:18200/v1",
+      "model": "Qwen3.5-9B",
+      "api_key_env": "AISTUDIO_API_KEY",
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 1.5,
+      "repetition_penalty": 1.0,
+      "max_tokens": 32768,
+      "chat_template_kwargs": {
+        "enable_thinking": true
+      }
+    }
+  },
+  "image_analysis_service": {
+    "base_url": "http://127.0.0.1:18200",
+    "context_base_url": "http://127.0.0.1:18208"
+  },
+  "server_model_pool": {
+    "workflows": [
+      "63430098",
+      "63450194"
+    ],
+    "model": "Qwen3.5-9B",
+    "replicas": 8,
+    "routing": "Two matching server confidence gateways, health checks, least in-flight and round-robin; stable request affinity across retries/restarts",
+    "local_gateway": "http://127.0.0.1:18200",
+    "configuration": "local_data/aistudio/current_confidence_hosts.json"
+  }
+}

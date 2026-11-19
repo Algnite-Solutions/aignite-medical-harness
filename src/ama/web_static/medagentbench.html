@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AMA Lab · MedAgentBench</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/medagentbench.css"><script src="/medagentbench.js" defer></script></head>
+<body class="bench-page">
+<header class="topbar"><a class="brand" href="/"><span class="brand-mark">a<span>·</span></span><span>AMA <strong>Lab</strong></span></a><nav class="topnav" aria-label="工作空间导航"><a href="/">Agent 工作台</a><a href="/tools">工具测试</a><a href="/medthink">病例测试</a><a href="/search">Search 搜索</a><a href="/medagentbench" aria-current="page">MedAgentBench</a><a href="/medagentbench/search">任务 Search</a></nav><button id="refresh-health" class="health-button"><span class="status-dot muted" id="health-dot"></span><span id="health-label">检查 FHIR</span></button></header>
+<div id="notice" class="bench-notice" role="status" hidden></div>
+<main class="bench-layout">
+ <section class="bench-intro"><div><span class="eyebrow">MEDAGENTBENCH / EHR PLAYGROUND</span><h1>从临床任务，到每一次行动。</h1><p>查询病历、检查决策、对照官方评分。在同一个环境里观察 Agent 工作。</p><a class="text-button" href="/medagentbench/search">进入 MedAgentBench 搜索：选择 metric 与 depth →</a></div><div class="intro-facts"><span><b>300</b> 测试任务</span><span><b>10</b> 任务类型</span><span><b>9</b> 工具定义</span></div></section>
+ <section class="env-strip" aria-label="环境信息"><div><span class="env-indicator" id="env-indicator"></span><strong id="environment">正在检查病历库…</strong><span id="env-detail"></span></div><div class="mode-note">GET 真实查询 <span>·</span> POST 官方模拟写入 <span>·</span> 固定时间 2023-11-13</div></section>
+ <nav class="section-jumps" aria-label="页面区域"><a href="#setup-section">选择任务</a><a href="#live-section">Agent 执行</a><a href="#tools-section">工具测试</a></nav>
+ <aside id="setup-section" class="panel setup-panel"><div class="panel-heading"><div><span class="eyebrow">01 / TASK SETUP</span><h2>选择测试任务</h2></div></div><div class="panel-content">
+  <label for="task-type">任务类型</label><select id="task-type" class="control"><option value="">全部 10 类</option></select>
+  <label for="case-query">搜索任务</label><input id="case-query" class="control" type="search" placeholder="编号、姓名或任务内容">
+  <label for="case-select">测试集 v2 <span id="case-count"></span></label><select id="case-select" class="control"></select>
+  <div class="case-nav"><button id="prev" class="text-button">← 上一例</button><button id="next" class="text-button">下一例 →</button></div>
+  <div class="task-preview"><span id="task-kind" class="eyebrow"></span><h3 id="task-id">—</h3><p id="task-question">加载任务…</p><details><summary>任务上下文</summary><pre id="task-context"></pre></details></div>
+  <details class="settings"><summary>模型与运行设置</summary><label for="model">模型池</label><select id="model" class="control"></select><p class="hint" id="model-pool"></p><label for="max-rounds">最大轮数（包含 FINISH）</label><input id="max-rounds" class="control" type="number" value="8" min="1" max="32"><label for="instruction">附加指令（可选）</label><textarea id="instruction" class="control" rows="3" placeholder="Optional instructions in English"></textarea><p class="hint">默认使用官方任务 Prompt、8 轮和 Thinking。增加指令或改轮数会标注为自定义协议。</p></details>
+  <details class="settings"><summary>批量测试数据集</summary><label for="batch-count">从当前筛选列表的开头运行 N 例</label><input id="batch-count" class="control" type="number" min="1" max="300" value="10"><p class="hint">每例 1 次、独立上下文，顺序执行。保留每例的状态、答案和官方规则评分。</p><button id="batch" class="button secondary">运行筛选子集</button></details>
+  <div class="setup-actions"><button id="start" class="button primary">自动运行 ↗</button><button id="prepare" class="button secondary">逐步调试</button></div><p class="hint">浏览任务不会改变正在运行的任务。标准答案及评测字段不进入模型输入。</p>
+ </div></aside>
+ <section id="live-section" class="panel live-panel"><div class="panel-heading"><div><span class="eyebrow">02 / LIVE AGENT</span><h2>任务执行 <span id="run-status" class="badge">待开始</span></h2></div><button id="stop" class="button secondary" disabled>停止</button></div>
+  <div class="run-toolbar"><select id="history" class="control" aria-label="历史运行"><option value="">新的运行</option></select><a id="export" class="text-button" hidden>导出 ZIP</a></div>
+  <div class="run-stats"><div><strong id="stat-round">0 / 8</strong><span>当前轮次</span></div><div><strong id="stat-done">0</strong><span>完成任务</span></div><div><strong id="stat-pass">—</strong><span>通过 / 已评分</span></div><div><strong id="stat-time">—</strong><span>运行时长</span></div></div>
+  <div class="stage-line"><span class="status-dot muted"></span><span id="stage">选择任务开始，或先测试右侧工具</span></div>
+  <div id="protocol-note" class="protocol-note" hidden>自定义协议：包含额外指令或非默认轮数；不与官方设置混称。</div>
+  <button id="preview-input" class="input-button">查看当前选中任务的完整输入 →</button>
+  <div id="timeline" class="timeline"><div class="empty-state"><div class="empty-icon">↳</div><h3>让行动变得可见</h3><p>每轮模型思考、FHIR 查询与返回、模拟写入和终止判断都会出现在这里。</p><span>GET → Observation → FINISH</span></div></div>
+  <div id="results" class="results" hidden></div>
+  <div class="interactive"><label for="human-input">交互指令 <small>逐步模式暂停时可发送，运行将标注为自定义协议</small></label><textarea id="human-input" class="control" rows="2" placeholder="例如：Please verify the observation timestamp before answering."></textarea><div><button id="step" class="button secondary" disabled>执行下一步</button><button id="continue" class="button primary" disabled>继续到结束</button></div></div>
+  <footer id="record-path" class="record-path">每次运行隔离保存 · 原始输入 / Reasoning / 工具结果 / 官方评分</footer>
+ </section>
+ <aside id="tools-section" class="panel inspect-panel"><div class="panel-heading"><div><span class="eyebrow">03 / INSPECT & TEST</span><h2>工具与执行细节</h2></div></div><div class="inspector-tabs" role="tablist"><button id="tab-tools" role="tab" aria-selected="true">端到端工具测试</button><button id="tab-detail" role="tab" aria-selected="false">步骤详情</button></div>
+  <div id="tools-pane" class="panel-content"><label for="tool-select">官方工具</label><select id="tool-select" class="control"></select><p id="tool-description" class="hint"></p><details class="schema"><summary>工具定义与参数</summary><pre id="tool-schema"></pre></details><label for="tool-action">请求（可编辑）</label><textarea id="tool-action" class="control code" rows="8" spellcheck="false"></textarea><button id="test-tool" class="button primary">执行工具请求</button><p class="hint">GET 访问同一真实病历库。POST 仅检验 JSON 语法并模拟接受，不校验 FHIR schema、不写入病历。</p><div id="tool-feedback" role="status"></div><pre id="tool-result" class="json-output" hidden></pre><p id="tool-record" class="hint"></p><details class="settings"><summary>环境与评分边界</summary><p class="hint">官方任务 5 / 9 的 route 定义与评分器存在 object / string 不一致。这里保留官方规则，并单独提示；评分错误与回答错误分开记录。</p><p class="hint">每次仅执行一个 GET、POST 或 FINISH。原图与文献检索不属于这个环境。操作对象为 MedAgentBench 提供的去标识病历。</p><pre id="source-info"></pre></details></div>
+  <div id="detail-pane" class="panel-content" hidden><h3 id="detail-title">选择一条记录</h3><p id="detail-note" class="hint">点击中间的步骤，查看原始请求、模型返回的 reasoning、工具数据或评分证据。</p><div id="detail-body"></div></div>
+ </aside>
+</main></body></html>

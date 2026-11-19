@@ -105,6 +105,7 @@ python3 -m pytest tests/test_rocov2.py -k import_run_eval -q
 - manifest.json：模式、模型配置、数据集、预算、工具路径、预期轮次和运行状态。
 - messages.json：以 episode ID 为 key 的有序消息数组，包含实际 system 提示及完整对话。
 - diagnostics.jsonl：工具定义、调用统计、证据释放及错误；历史运行仍使用旧版 events.jsonl。
+- trace.jsonl：按时间追加每一步的模型响应、原始 reasoning、工具调用与结果；图像专家 reasoning 位于工具结果事件的 metadata，不进入主模型对话。
 - decisions.jsonl：只在 run 中存在，保留解析结果、验证、轮次统计和 message_range；未执行轮次也有记录。
 - metrics.json：只在独立 eval 后生成；逐例结果与汇总分数均保存在这里，不再生成报告文件。
 

@@ -194,7 +194,8 @@ def execute_recovering(dataset_dir, model, *, policy, max_run_seconds, episode_i
                 try:
                     child = execute(dataset.folder, independent, episode_ids=[eid], runs_root=child_root,
                         instruction_file=instruction_file, tools_path=tools_path, max_calls=max_calls,
-                        remote_tools=client, _dataset=dataset, output_contract_version=output_contract_version)
+                        remote_tools=client, _dataset=dataset, output_contract_version=output_contract_version,
+                        trace_enabled=False)
                 except Exception:
                     found = list(child_root.glob('*/manifest.json'))
                     if len(found) != 1:

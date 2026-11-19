@@ -5,6 +5,17 @@
 [![CI](https://github.com/Algnite-Solutions/aignite-medical-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/Algnite-Solutions/aignite-medical-harness/actions/workflows/ci.yml)
 
 The Agent owns conversation history and optional tools. It knows nothing about datasets or scoring.
+
+The local AI Studio launcher (`scripts/run_aistudio.sh`) uses Qwen3.5-9B with thinking enabled
+for both the main agent (port 8000) and the image expert (port 8001). It follows the
+[official general Thinking sampling preset](https://huggingface.co/Qwen/Qwen3.5-9B#best-practices):
+temperature 1.0, top_p 0.95, top_k 20, min_p 0.0, presence_penalty 1.5, repetition_penalty 1.0,
+with a 32768-token output budget. Each completed model response displays its returned reasoning
+before tool execution. `trace.jsonl` records numbered steps, raw reasoning, tool arguments/results,
+finish reasons and usage as the run progresses. Visual-expert reasoning is displayed and recorded
+in tool-result metadata, separately from the text observation sent to the main agent.
+Responses cut off by the token limit remain recorded but are treated as errors.
+See [the local setup instructions](README.zh-CN.md#本地-ai-studio-模型) for launch commands.
 The experiment layer feeds observations to it: automatically with `run`, interactively with `chat`.
 
 ![Recorded single-sample run and Chinese follow-up chat](assets/ama-demo.gif)
