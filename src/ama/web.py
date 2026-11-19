@@ -184,8 +184,11 @@ class WebSession:
                 if not direct_image_ids:
                     catalog += "\nImage pixels are not included."
                 if image_reader:
+                    first_image_number = len(self.images) - len(released) + 1
                     catalog += ("\nUse the image expert to obtain textual observations and confidence, "
-                                "with a focused query. Pass one image ID from the catalog per call.")
+                                'with a focused query and image_ids=["image-N"]. '
+                                f"Replace N with an integer from {first_image_number} to {len(self.images)} "
+                                "(inclusive) to select one image from this catalog per call.")
                     if len(released) > 1:
                         catalog += ("\nChoose views based on the question. Before answering, consider whether "
                                     "another view could resolve an important uncertainty. If the evidence so far "

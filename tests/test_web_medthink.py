@@ -187,7 +187,8 @@ def test_dataset_images_are_released_to_real_visual_tool_loop(serve, dataset):
     assert run['images_read'] == ['image-2', 'image-5']
     initial_prompt = '\n'.join(part['text'] for part in main.requests[0][0][-1]['content'] if part['type'] == 'text')
     assert 'Choose views based on the question' in initial_prompt
-    assert 'image_ids=' not in initial_prompt
+    assert re.findall(r'image_ids=\["([^"]+)"\]', initial_prompt) == ['image-N']
+    assert 'Replace N with an integer from 1 to 6 (inclusive)' in initial_prompt
     for history, _ in expert.requests:
         assert any(part['type'] == 'image' for part in history[-1]['content'])
     for history, _ in main.requests:

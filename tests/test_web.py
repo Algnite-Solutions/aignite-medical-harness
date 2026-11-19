@@ -187,7 +187,8 @@ def test_health_checks_expected_model_ids_without_external_requests(serve):
 def test_text_and_png_reach_agent_and_image_tool_with_durable_logs(serve):
     tool_reply = calls(call(SII_IMAGE_TOOL, '{"query":"Inspect visible structures","image_ids":["image-1"]}', "vision-call"))
     tool_reply["reasoning_content"] = "Ask the expert about the uploaded image."
-    main = FakeModel(tool_reply, reasoning("image-1: The expert observed a uniform colored image."))
+    main = FakeModel(tool_reply, reasoning("image-1: The expert observed a uniform colored image."),
+                     reasoning("A second image was uploaded."))
     expert_reasoning = "Inspect the colored field without inventing medical structures."
     expert = FakeModel(reasoning("image-1: A uniform blue field; no medical structure is visible.",
                                  reasoning_content=expert_reasoning))
@@ -231,6 +232,13 @@ def test_text_and_png_reach_agent_and_image_tool_with_durable_logs(serve):
     assert status == 200
     assert incremental["events"] == [event for event in trace if event["sequence"] > cursor]
     assert incremental["last_sequence"] == snapshot["last_sequence"]
+
+    status, accepted, _ = client.request(f"/api/sessions/{session['id']}/messages", {"images": [png_upload()]})
+    assert status in {200, 202}, accepted
+    client.settled(session["id"])
+    next_prompt = '\n'.join(part['text'] for part in main.requests[-1][0][-1]['content'] if part['type'] == 'text')
+    assert 'Image IDs: image-2.' in next_prompt
+    assert 'Replace N with an integer from 2 to 2 (inclusive)' in next_prompt
 
 
 def test_busy_session_rejects_second_message_without_corrupting_history(serve):
