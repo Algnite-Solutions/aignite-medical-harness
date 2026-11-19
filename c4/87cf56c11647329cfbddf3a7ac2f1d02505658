@@ -1,0 +1,547 @@
+.env.example
+  s_6aeb37034e35cd::t_da337fbd39fd3e 22
+  s_6aeb37034e35cd::t_020050966d9c17 14-20,23-24
+  s_6aeb37034e35cd::t_a5dec9faaefba9 21
+README.md
+  s_6aeb37034e35cd::t_58b9b74382d2b1 8-18
+tests/test_medical_tools.py
+  s_6aeb37034e35cd::t_b3301a63eae570 1-452
+ama.json
+  s_6aeb37034e35cd::t_020050966d9c17 92-151,153-211
+src/ama/tools.py
+  s_6aeb37034e35cd::t_020050966d9c17 4,84-85,94-95,115-117,128-129,140-141
+pyproject.toml
+  s_6aeb37034e35cd::t_020050966d9c17 14,29
+  s_6aeb37034e35cd::t_8fd1ad28076eb2 13
+tests/runtime/test_model_client.py
+  s_6aeb37034e35cd::t_020050966d9c17 61-112,196-211
+tests/test_web_replicas.py
+  s_6aeb37034e35cd::t_b3301a63eae570 1-417
+src/ama/web.py
+  s_6aeb37034e35cd::t_086790dc49bfc5 1-743
+tests/test_web_medagentbench_search.py
+  s_6aeb37034e35cd::t_ad8cd90622c226 103
+  s_6aeb37034e35cd::t_b3301a63eae570 1-102,104-190
+tests/test_caption_quality_integration.py
+  s_6aeb37034e35cd::t_b3301a63eae570 1-42
+tests/test_confidence_guidance.py
+  s_6aeb37034e35cd::t_b3301a63eae570 1-51
+src/ama/web_medthink.py
+  s_6aeb37034e35cd::t_b3301a63eae570 1-418
+tests/test_image_analysis_tools.py
+  s_6aeb37034e35cd::t_b3301a63eae570 1-337
+tests/integration/test_cli.py
+  s_6aeb37034e35cd::t_58b9b74382d2b1 70-71,73,256
+.gitignore
+  s_6aeb37034e35cd::t_58b9b74382d2b1 20
+scripts/mimic_cdm_batch.py
+  s_6aeb37034e35cd::t_58b9b74382d2b1 73-91,99-100,114-120
+src/ama/model.py
+  s_6aeb37034e35cd::t_020050966d9c17 16-19,116,121,145-146,167,170,173,179-180,182-194,200-201,224-227,232-233
+tests/test_medical_tools_e2e.py
+  s_6aeb37034e35cd::t_b3301a63eae570 1-207
+tests/test_search_answer_parser.py
+  s_6aeb37034e35cd::t_b3301a63eae570 1-142
+tests/test_web.py
+  s_6aeb37034e35cd::t_b3301a63eae570 1-317
+tests/test_web_medthink.py
+  s_6aeb37034e35cd::t_b3301a63eae570 1-357
+src/ama/web_medagentbench.py
+  s_6aeb37034e35cd::t_da337fbd39fd3e 1-490
+src/ama/recovery_run.py
+  s_6aeb37034e35cd::t_086790dc49bfc5 197-198
+tests/test_search_semantic_metric.py
+  s_6aeb37034e35cd::t_086790dc49bfc5 1-231
+tests/test_web_medagentbench.py
+  s_6aeb37034e35cd::t_ad8cd90622c226 176
+  s_6aeb37034e35cd::t_da337fbd39fd3e 1-175,177-201
+tests/test_domain_expert_tools.py
+  s_6aeb37034e35cd::t_b3301a63eae570 1-144
+README.zh-CN.md
+  s_6aeb37034e35cd::t_020050966d9c17 55-199,262-265,269-297
+  s_6aeb37034e35cd::t_da337fbd39fd3e 266
+  s_6aeb37034e35cd::t_0c79d49c59794c 267-268
+docs/minimal-agent.zh-CN.md
+  s_6aeb37034e35cd::t_58b9b74382d2b1 108
+tests/benchmarks/test_mimic_cdm_benchmark.py
+  s_6aeb37034e35cd::t_58b9b74382d2b1 2,136,145-150,152-157,165-226
+  s_6aeb37034e35cd::t_ba1f9d7c515ae9 227-228
+tests/test_image_catalog.py
+  s_6aeb37034e35cd::t_b3301a63eae570 1-77
+tests/test_medthink_batch.py
+  s_6aeb37034e35cd::t_b3301a63eae570 1-98
+tests/test_reasoning_trace.py
+  s_6aeb37034e35cd::t_b3301a63eae570 1-185
+tests/test_web_search.py
+  s_6aeb37034e35cd::t_b3301a63eae570 1-300
+tests/test_medagentbench_search.py
+  s_6aeb37034e35cd::t_da337fbd39fd3e 1-209
+docs/research-weekly-2026-10-26.zh-CN.md
+  s_6aeb37034e35cd::t_2d6e0688b5e34f 1-301
+tests/test_image_service.py
+  s_6aeb37034e35cd::t_b3301a63eae570 1-147
+src/ama/runner.py
+  s_6aeb37034e35cd::t_b3301a63eae570 348-350
+  s_6aeb37034e35cd::t_d1ddbf0e81032e 62-69,71-73,85-95,99-100,115-140,147-158,170,277,326-336,341-342,344,361-363,368-369,374,455-457,460-461,480-481,494-496
+  s_6aeb37034e35cd::t_086790dc49bfc5 197-198,278
+tests/test_web_tool_tests.py
+  s_6aeb37034e35cd::t_b3301a63eae570 1-274
+src/ama/recorder.py
+  s_6aeb37034e35cd::t_58b9b74382d2b1 62-66
+  s_6aeb37034e35cd::t_b3301a63eae570 24,42-44,49-51
+  s_6aeb37034e35cd::t_a9c0d37b52c3d3 67
+src/ama/agent.py
+  s_6aeb37034e35cd::t_fd79899a69fb79 18,29,45-49,60,65,90-93,105-115,130-134,150-152,161,183-187,204,206-210
+src/ama/concurrent_run.py
+  s_6aeb37034e35cd::t_086790dc49bfc5 116
+ama.caption-confidence.json
+  s_6aeb37034e35cd::t_2107f6d4070789 1-50
+ama.confidence.json
+  s_6aeb37034e35cd::t_7539d3c74bebbc 1-49
+ama.l20-case-study.json
+  s_6aeb37034e35cd::t_f0da71340acfbf 1-129
+docs/caption-quality-experts.zh-CN.md
+  s_6aeb37034e35cd::t_79fc946c752430 1-34
+docs/gpu-idle-guard.zh-CN.md
+  s_6aeb37034e35cd::t_e01b8a92b27cd7 1-42
+docs/image-confidence-service.zh-CN.md
+  s_6aeb37034e35cd::t_6bf1d2456aaffe 1-185
+docs/medagentbench-ui.zh-CN.md
+  s_6aeb37034e35cd::t_0774ee994c1878 1-62
+docs/qwen35-aistudio-deployment.zh-CN.md
+  s_6aeb37034e35cd::t_6a3bd03494e267 1-255
+docs/research-experiment-record-2026-10-27.zh-CN.md
+  s_6aeb37034e35cd::t_295507c11e9531 1-246
+docs/storage-policy.zh-CN.md
+  s_6aeb37034e35cd::t_068f8ee67dafe2 1-35
+scripts/analyze_development_hypotheses.py
+  s_6aeb37034e35cd::t_9d5a54fe54eba5 1-95
+scripts/analyze_direct_vlm_advantage.py
+  s_6aeb37034e35cd::t_2605c7991ba418 1-157
+scripts/analyze_evidence_dropout_probe.py
+  s_6aeb37034e35cd::t_8a3e20fd85a659 1-56
+scripts/analyze_medthink_knowledge_cards.py
+  s_6aeb37034e35cd::t_9c561fcc4c833d 1-70
+scripts/analyze_medthink_selection_status.py
+  s_6aeb37034e35cd::t_8267ebc570fcf0 1-96
+scripts/analyze_medthink_three_arms.py
+  s_6aeb37034e35cd::t_0bf261f6f42605 1-213
+scripts/analyze_pubmed_called_subset.py
+  s_6aeb37034e35cd::t_08134dcdd2f1fe 1-94
+scripts/analyze_search_rounds.py
+  s_6aeb37034e35cd::t_4e51abf2592602 1-139
+scripts/analyze_vlm_confidence_correlations.py
+  s_6aeb37034e35cd::t_2950bad1bc7704 1-281
+scripts/audit_development_hypotheses.py
+  s_6aeb37034e35cd::t_a220c4898cd99a 1-96
+scripts/audit_diagnosis_extraction.py
+  s_6aeb37034e35cd::t_d97a3f62812351 1-115
+scripts/audit_medagentbench_plain.py
+  s_6aeb37034e35cd::t_c3e6df241939ae 1-189
+scripts/audit_medthink_health.py
+  s_6aeb37034e35cd::t_7501cd104201c0 1-301
+scripts/audit_medthink_search_live.py
+  s_6aeb37034e35cd::t_d0776552d68ead 1-204
+scripts/audit_search_answer_parser.py
+  s_6aeb37034e35cd::t_6e34747a70722c 1-76
+scripts/audit_tool_accuracy.py
+  s_6aeb37034e35cd::t_e957920c583a9f 1-292
+scripts/build_case_study_index.py
+  s_6aeb37034e35cd::t_d1cbaf7fa9e1b9 1-222
+scripts/build_confidence_html_bundle.py
+  s_6aeb37034e35cd::t_14589fa41e023f 1-316
+scripts/build_direct_agent_case_study.py
+  s_6aeb37034e35cd::t_58d8a6eb24f992 1-196
+scripts/build_slake_case_html.py
+  s_6aeb37034e35cd::t_bb29881814a7d4 1-114
+scripts/check_confidence_html_bundle.cjs
+  s_6aeb37034e35cd::t_0a6e508696a269 1-56
+scripts/compare_medthink_matched.py
+  s_6aeb37034e35cd::t_03cec80f9e6e17 1-157
+scripts/compare_vlm_confidence_models.py
+  s_6aeb37034e35cd::t_a843912f246372 1-98
+scripts/confidence_gateway_pool.py
+  s_6aeb37034e35cd::t_c0cab66fde3611 1-183
+scripts/confidence_metrics.py
+  s_6aeb37034e35cd::t_d947ede3480f9a 1-190
+scripts/connect_aistudio.sh
+  s_6aeb37034e35cd::t_d1563b2fec0cde 1-62
+scripts/connect_aistudio_a100.sh
+  s_6aeb37034e35cd::t_51b021ea8e7ea0 1-33
+scripts/connect_aistudio_a800.sh
+  s_6aeb37034e35cd::t_ea5f3c62c695ec 1-33
+scripts/connect_aistudio_h20b.sh
+  s_6aeb37034e35cd::t_6fe75e34eb0d04 1-35
+scripts/connect_aistudio_l20.sh
+  s_6aeb37034e35cd::t_052348e116fe89 1-39
+scripts/connect_aistudio_l20x.sh
+  s_6aeb37034e35cd::t_81456c2989903f 1-34
+scripts/connect_aistudio_l20x4.sh
+  s_6aeb37034e35cd::t_64bdca0a0e2634 1-35
+scripts/connect_aistudio_l20x8.sh
+  s_6aeb37034e35cd::t_b0b9990fd08a9c 1-39
+scripts/connect_aistudio_third.sh
+  s_6aeb37034e35cd::t_2c49fbc4c403e7 1-33
+scripts/connect_confidence_pool.py
+  s_6aeb37034e35cd::t_1b496348c26037 1-80
+scripts/connect_confidence_service.sh
+  s_6aeb37034e35cd::t_acf9aa7bac376d 1-33
+scripts/consolidate_development_judgments.py
+  s_6aeb37034e35cd::t_471a82c9fb4f98 1-102
+scripts/export_search_snapshot.py
+  s_6aeb37034e35cd::t_ac50be70efcc0c 1-98
+scripts/finalize_full_vlm_confidence.py
+  s_6aeb37034e35cd::t_23510068a1b955 1-100
+scripts/finalize_repaired_vlm_confidence.py
+  s_6aeb37034e35cd::t_038fb5e30e3388 1-124
+scripts/finalize_vlm_confidence_replication.py
+  s_6aeb37034e35cd::t_78a255e1ca403f 1-40
+scripts/gpu_idle_guard.py
+  s_6aeb37034e35cd::t_3869806b5f1e2a 1-264
+scripts/import_cfuse_cot_scores.py
+  s_6aeb37034e35cd::t_c48c513da3533a 1-53
+scripts/medagentbench_fhir.py
+  s_6aeb37034e35cd::t_d903605c940021 1-74
+scripts/medagentbench_search.py
+  s_6aeb37034e35cd::t_44763d2e2d4aae 1-302
+scripts/medthink_answer_mbr_arm.py
+  s_6aeb37034e35cd::t_c61b80a2ecd351 1-65
+scripts/medthink_badcase_knowledge.py
+  s_6aeb37034e35cd::t_e5fe1e95bd1d1c 1-197
+scripts/medthink_batch.py
+  s_6aeb37034e35cd::t_fd017b2fc5e24e 1-401
+scripts/medthink_confidence_benchmark.py
+  s_6aeb37034e35cd::t_41c3dc6acf02c1 1-526
+scripts/medthink_direct_vlm.py
+  s_6aeb37034e35cd::t_9424cc4278f98c 1-264
+scripts/medthink_evidence_aggregation.py
+  s_6aeb37034e35cd::t_70bfaba9516109 1-87
+scripts/medthink_evidence_dropout_probe.py
+  s_6aeb37034e35cd::t_624f69c5c98e0c 1-195
+scripts/medthink_expert_controls.py
+  s_6aeb37034e35cd::t_782fe4ab79f1bd 1-314
+scripts/medthink_expert_pass1.py
+  s_6aeb37034e35cd::t_f9174e8e6c89c6 1-428
+scripts/medthink_joint_agent_development.py
+  s_6aeb37034e35cd::t_6b4c081e3fb1ac 1-127
+scripts/medthink_joint_context.py
+  s_6aeb37034e35cd::t_a4cd25290128f1 1-35
+scripts/medthink_knowledge_cards.py
+  s_6aeb37034e35cd::t_4cbeb1e7288fb0 1-174
+scripts/medthink_llm_judge.py
+  s_6aeb37034e35cd::t_88111019e20e3c 1-325
+scripts/medthink_mcq_controls.py
+  s_6aeb37034e35cd::t_33b3a09ade7e75 1-362
+scripts/medthink_optimization.py
+  s_6aeb37034e35cd::t_548a21c40440eb 1-229
+scripts/medthink_optimization_data.py
+  s_6aeb37034e35cd::t_c0790e28277258 1-98
+scripts/medthink_priority_dispatch.py
+  s_6aeb37034e35cd::t_55fb6c3792f6d5 1-313
+scripts/medthink_resume_optimization.py
+  s_6aeb37034e35cd::t_c33d74314a7d33 1-94
+scripts/medthink_search_current.py
+  s_6aeb37034e35cd::t_840d56bee1f748 1-256
+scripts/medthink_shared_pool.py
+  s_6aeb37034e35cd::t_24765e9f3479eb 1-199
+scripts/medthink_vlm_confidence.py
+  s_6aeb37034e35cd::t_48822843e3062b 1-327
+scripts/medthink_vlm_confidence_full.py
+  s_6aeb37034e35cd::t_5b453cac50d374 1-276
+scripts/medthink_vlm_confidence_replication.py
+  s_6aeb37034e35cd::t_449099eba36153 1-110
+scripts/preflight_answer_mbr.py
+  s_6aeb37034e35cd::t_e3c5696159fa92 1-71
+scripts/prepare_grounded_evidence_probe.py
+  s_6aeb37034e35cd::t_d06565ab044ace 1-100
+scripts/repair_vlm_confidence.py
+  s_6aeb37034e35cd::t_77451c13a20ff5 1-232
+scripts/report_decision_diagnostics.py
+  s_6aeb37034e35cd::t_e9aef5aafb8a6f 1-115
+scripts/report_evidence_aggregation.py
+  s_6aeb37034e35cd::t_b5a6931425c6f7 1-108
+scripts/rescore_joint_agent_development.py
+  s_6aeb37034e35cd::t_828bbfb36d7334 1-191
+scripts/rescore_vlm_confidence.py
+  s_6aeb37034e35cd::t_8d8852f6a592b3 1-157
+scripts/restore_gpus_after_experiment.py
+  s_6aeb37034e35cd::t_5aa54358ef23e4 1-152
+scripts/review_medthink_badcase_knowledge.py
+  s_6aeb37034e35cd::t_41c4b7b909307c 1-153
+scripts/run_aistudio.sh
+  s_6aeb37034e35cd::t_9c096d19ad26ab 1-38
+scripts/run_confidence_ui.sh
+  s_6aeb37034e35cd::t_4e2d6035d2611b 1-42
+scripts/run_search_case_studies.py
+  s_6aeb37034e35cd::t_45c8e49f4c9821 1-161
+scripts/run_search_case_studies_parallel.py
+  s_6aeb37034e35cd::t_26905c768e94a8 1-251
+scripts/run_ui.sh
+  s_6aeb37034e35cd::t_9ed6a3efc1bce2 1-40
+scripts/score_cot_cfuse.py
+  s_6aeb37034e35cd::t_ee06e0a319a5a1 1-305
+scripts/score_cot_cfuse_remote.py
+  s_6aeb37034e35cd::t_bb6807f646b5db 1-66
+scripts/validate_search_case_studies.py
+  s_6aeb37034e35cd::t_42ac1b4b3b4211 1-94
+scripts/vlm_confidence_median.py
+  s_6aeb37034e35cd::t_3c4137ea63bfb4 1-77
+scripts/vlm_confidence_midrange.py
+  s_6aeb37034e35cd::t_0308330ba6d2a2 1-105
+scripts/vlm_confidence_quadrants.py
+  s_6aeb37034e35cd::t_db7d3d2918c595 1-51
+scripts/vlm_confidence_tables.py
+  s_6aeb37034e35cd::t_ea6cf539fe0a2f 1-180
+search-depth/HANDOVER.md
+  s_6aeb37034e35cd::t_8be20929a76bcb 1-189
+search-depth/LOGIC_REVIEW.zh-CN.md
+  s_6aeb37034e35cd::t_e14a8ac129eacb 1-203
+search-depth/METRICS_V2.zh-CN.md
+  s_6aeb37034e35cd::t_cf56e5f4354c92 1-173
+search-depth/README.md
+  s_6aeb37034e35cd::t_766b5f91e70551 1-43
+search-depth/REPORT.md
+  s_6aeb37034e35cd::t_a77fc32791d723 1-182
+search-depth/SOURCE_MANIFEST.json
+  s_6aeb37034e35cd::t_1603d0255926e4 1-111
+search-depth/accelerate_search_dispatch.py
+  s_6aeb37034e35cd::t_39124687b24f57 1-326
+search-depth/analyze_depth_study.py
+  s_6aeb37034e35cd::t_cff94cd191599b 1-234
+search-depth/audit/metrics_v2_example_plan.json
+  s_6aeb37034e35cd::t_9fd7917afefa7e 1-46
+search-depth/audit/test_logic.py
+  s_6aeb37034e35cd::t_bd84973c5316d5 1-307
+search-depth/block_search_v2.py
+  s_6aeb37034e35cd::t_c594570b4ec477 1-207
+search-depth/config.py
+  s_6aeb37034e35cd::t_aac1b3239cd4c7 1-123
+search-depth/consistency_select.py
+  s_6aeb37034e35cd::t_d0ce3f731ca2ed 1-348
+search-depth/consistency_select_v1.py
+  s_6aeb37034e35cd::t_af7eace58c6857 1-348
+search-depth/endpoints.py
+  s_6aeb37034e35cd::t_938f282b476f69 1-44
+search-depth/expand_search_pool.py
+  s_6aeb37034e35cd::t_117fc8f41ab38b 1-266
+search-depth/launch_search_study.py
+  s_6aeb37034e35cd::t_553b16c0991dd7 1-76
+search-depth/lookahead_select.py
+  s_6aeb37034e35cd::t_15348aafe47948 1-282
+search-depth/medagentbench_search.py
+  s_6aeb37034e35cd::t_c0d30c4a37c217 1-403
+search-depth/metrics_v2.py
+  s_6aeb37034e35cd::t_eaf15117cef69c 1-424
+search-depth/oracle_metric_v2.py
+  s_6aeb37034e35cd::t_f5d64453d1f79d 1-78
+search-depth/oracle_select.py
+  s_6aeb37034e35cd::t_7523f564874f77 1-399
+search-depth/oracle_select_v1.py
+  s_6aeb37034e35cd::t_7dacc634ab971a 1-367
+search-depth/plain_diagnosis.py
+  s_6aeb37034e35cd::t_3aff53028de24e 1-351
+search-depth/plain_mv8.py
+  s_6aeb37034e35cd::t_e68605dc8a4bd8 1-186
+search-depth/prepare_search_study.py
+  s_6aeb37034e35cd::t_9d0b5a65b4f5f9 1-104
+search-depth/restore_gpu_after_study.py
+  s_6aeb37034e35cd::t_68d879f2058222 1-131
+search-depth/run_100.sh
+  s_6aeb37034e35cd::t_1db801bbc43246 1-17
+search-depth/run_100_m4.sh
+  s_6aeb37034e35cd::t_21daeb35d0a5e6 1-9
+search-depth/run_baselines_p2.sh
+  s_6aeb37034e35cd::t_122849743b21b9 1-14
+search-depth/run_local.sh
+  s_6aeb37034e35cd::t_bcc34c142ab7be 1-22
+search-depth/run_lookahead.sh
+  s_6aeb37034e35cd::t_a31b6b14305741 1-15
+search-depth/run_lookahead2.sh
+  s_6aeb37034e35cd::t_aa3e7b37f0ca08 1-18
+search-depth/run_lookahead40.sh
+  s_6aeb37034e35cd::t_74f5062d5634e9 1-16
+search-depth/run_lookahead_n32.sh
+  s_6aeb37034e35cd::t_f09a7a44e05ba4 1-13
+search-depth/run_metrics_v2.py
+  s_6aeb37034e35cd::t_1ebcab858b4389 1-640
+search-depth/run_oracle20.sh
+  s_6aeb37034e35cd::t_c3287045311be4 1-9
+search-depth/run_remaining.sh
+  s_6aeb37034e35cd::t_f49d166e0bb8ea 1-76
+search-depth/run_resume.sh
+  s_6aeb37034e35cd::t_00bb89e98161d5 1-29
+search-depth/run_vok_pipeline.sh
+  s_6aeb37034e35cd::t_3aad2729711539 1-61
+search-depth/semantic_metric_v2.py
+  s_6aeb37034e35cd::t_525270219afa9b 1-21
+search-depth/summarize.py
+  s_6aeb37034e35cd::t_be62fa70d7e0a8 1-86
+search-depth/traj_stats.py
+  s_6aeb37034e35cd::t_7d9e9d9011e671 1-115
+src/ama/answer_mbr_tools.py
+  s_6aeb37034e35cd::t_a55bc7e7e68ef8 1-57
+src/ama/choice_extraction.py
+  s_6aeb37034e35cd::t_4fe199d76682d8 1-94
+src/ama/confidence_guidance.py
+  s_6aeb37034e35cd::t_273282818f6977 1-33
+src/ama/diagnosis_extraction.py
+  s_6aeb37034e35cd::t_44e5dc70a9bb1e 1-142
+src/ama/domain_expert_tools.py
+  s_6aeb37034e35cd::t_e3093e6f369a12 1-53
+src/ama/evidence_aggregation_tools.py
+  s_6aeb37034e35cd::t_2f00af9a17139f 1-164
+src/ama/guidelines.json
+  s_6aeb37034e35cd::t_c353904a8da250 1-12
+src/ama/image_analysis_tools.py
+  s_6aeb37034e35cd::t_fa4daddb4a2ed1 1-205
+src/ama/image_catalog.py
+  s_6aeb37034e35cd::t_67e75278658499 1-40
+src/ama/image_service.py
+  s_6aeb37034e35cd::t_f9a19b2f17ea35 1-156
+src/ama/medical_tools.py
+  s_6aeb37034e35cd::t_d9a55666de3f1b 1-507
+src/ama/reliability_aggregation_tools.py
+  s_6aeb37034e35cd::t_3f51e948157517 1-77
+src/ama/retrieval_state.py
+  s_6aeb37034e35cd::t_e41687a3e366a7 1-17
+src/ama/tool_test_checks.py
+  s_6aeb37034e35cd::t_230ed236b7ca36 1-432
+src/ama/web_gpu.py
+  s_6aeb37034e35cd::t_ac98f8014cf692 1-179
+src/ama/web_medagentbench_search.py
+  s_6aeb37034e35cd::t_317f86d8eab674 1-248
+src/ama/web_medagentbench_search_view.py
+  s_6aeb37034e35cd::t_5043a44e2619fd 1-225
+src/ama/web_replicas.py
+  s_6aeb37034e35cd::t_e19ae913f1ec96 1-248
+src/ama/web_search.py
+  s_6aeb37034e35cd::t_5b23ceae870025 1-476
+src/ama/web_static/app.js
+  s_6aeb37034e35cd::t_7140690ca7f170 1-559
+src/ama/web_static/index.html
+  s_6aeb37034e35cd::t_e2629fe2d0af4a 1-76
+src/ama/web_static/medagentbench-search.css
+  s_6aeb37034e35cd::t_468eb9b9a7e60c 1-6
+src/ama/web_static/medagentbench-search.html
+  s_6aeb37034e35cd::t_16c6224a2a8a5e 1-70
+src/ama/web_static/medagentbench-search.js
+  s_6aeb37034e35cd::t_65d3d5fdea77f5 1-541
+src/ama/web_static/medagentbench.css
+  s_6aeb37034e35cd::t_2e1befc02a9cfd 1-8
+src/ama/web_static/medagentbench.html
+  s_6aeb37034e35cd::t_1004ef1d67c90a 1-35
+src/ama/web_static/medagentbench.js
+  s_6aeb37034e35cd::t_d02bbf4c3e7606 1-73
+src/ama/web_static/medthink.css
+  s_6aeb37034e35cd::t_1606186edfd0ee 1-12
+src/ama/web_static/medthink.html
+  s_6aeb37034e35cd::t_aa1ec1ee2527a2 1-54
+src/ama/web_static/medthink.js
+  s_6aeb37034e35cd::t_2b8a467b3446dd 1-415
+src/ama/web_static/search.css
+  s_6aeb37034e35cd::t_96f62686286f84 1-6
+src/ama/web_static/search.html
+  s_6aeb37034e35cd::t_4cbf056ffaeb33 1-70
+src/ama/web_static/search.js
+  s_6aeb37034e35cd::t_17c6d1aa57978e 1-519
+src/ama/web_static/styles.css
+  s_6aeb37034e35cd::t_fbab51b2dd9cc6 1-16
+src/ama/web_static/tools.css
+  s_6aeb37034e35cd::t_6ee89187a60f40 1-4
+src/ama/web_static/tools.html
+  s_6aeb37034e35cd::t_d81d633b894642 1-44
+src/ama/web_static/tools.js
+  s_6aeb37034e35cd::t_b5b2a8429ace67 1-313
+src/ama/web_tool_tests.py
+  s_6aeb37034e35cd::t_965f5d4ac2bab0 1-193
+tests/medagentbench_search_ui.test.cjs
+  s_6aeb37034e35cd::t_4df0030e318674 1-65
+tests/search_trajectory_ui.test.cjs
+  s_6aeb37034e35cd::t_e09089525594d3 1-65
+tests/test_case_context_client.py
+  s_6aeb37034e35cd::t_99947ae4d1156d 1-14
+tests/test_choice_extraction.py
+  s_6aeb37034e35cd::t_a78e87e3bcff68 1-30
+tests/test_confidence_gateway_pool.py
+  s_6aeb37034e35cd::t_c475dccef00e49 1-60
+tests/test_confidence_metrics.py
+  s_6aeb37034e35cd::t_6e6629b3144988 1-67
+tests/test_confidence_model_comparison.py
+  s_6aeb37034e35cd::t_b6a2f4601cbad5 1-33
+tests/test_diagnosis_extraction.py
+  s_6aeb37034e35cd::t_82c8171f38c647 1-51
+tests/test_diagnosis_final_priority.py
+  s_6aeb37034e35cd::t_77fa33dd657af0 1-12
+tests/test_evidence_aggregation_tools.py
+  s_6aeb37034e35cd::t_bbd7efe9aecab4 1-53
+tests/test_gpu_idle_guard.py
+  s_6aeb37034e35cd::t_2f9e32ca3b1d50 1-95
+tests/test_joint_context.py
+  s_6aeb37034e35cd::t_5a0fb92f37485d 1-33
+tests/test_medthink_direct_vlm.py
+  s_6aeb37034e35cd::t_d7f3a086b7034e 1-101
+tests/test_medthink_expert_controls.py
+  s_6aeb37034e35cd::t_7757b704139f31 1-97
+tests/test_medthink_expert_pass1.py
+  s_6aeb37034e35cd::t_5fc2b5a1272ff3 1-89
+tests/test_medthink_knowledge_cards.py
+  s_6aeb37034e35cd::t_37e7c28e32aef9 1-15
+tests/test_medthink_llm_judge.py
+  s_6aeb37034e35cd::t_93a2dd924da2ad 1-49
+tests/test_medthink_mcq_controls.py
+  s_6aeb37034e35cd::t_f0de73415f5c7e 1-45
+tests/test_medthink_priority_dispatch.py
+  s_6aeb37034e35cd::t_ae1d7cee07fc4e 1-73
+tests/test_medthink_search_current.py
+  s_6aeb37034e35cd::t_4b3665f925bf55 1-29
+tests/test_medthink_shared_pool.py
+  s_6aeb37034e35cd::t_ea481afeb0df69 1-142
+tests/test_optimization_context.py
+  s_6aeb37034e35cd::t_e0425a4ee27d22 1-26
+tests/test_repair_vlm_confidence.py
+  s_6aeb37034e35cd::t_51cb1d64bc41e4 1-28
+tests/test_rescore_vlm_confidence.py
+  s_6aeb37034e35cd::t_5eef642cf0049e 1-40
+tests/test_restore_gpus_after_experiment.py
+  s_6aeb37034e35cd::t_c3b99b82892f75 1-52
+tests/test_search_accelerated_dispatch.py
+  s_6aeb37034e35cd::t_085d2c4ba969a3 1-95
+tests/test_search_case_study_scheduler.py
+  s_6aeb37034e35cd::t_6d2f2adddfb8f3 1-81
+tests/test_search_depth_analysis.py
+  s_6aeb37034e35cd::t_6d2437a6addba5 1-67
+tests/test_search_metrics_v2.py
+  s_6aeb37034e35cd::t_c39fd171526019 1-519
+tests/test_search_pool_expansion.py
+  s_6aeb37034e35cd::t_218247c211d0f2 1-83
+tests/test_vlm_confidence_correlations.py
+  s_6aeb37034e35cd::t_1e258aa9c113b9 1-79
+tests/test_vlm_confidence_full.py
+  s_6aeb37034e35cd::t_99526202448a39 1-71
+tests/test_vlm_confidence_median.py
+  s_6aeb37034e35cd::t_199d1591cbfba9 1-35
+tests/test_vlm_confidence_midrange.py
+  s_6aeb37034e35cd::t_d8dea2b1d57e21 1-43
+tests/test_vlm_confidence_quadrants.py
+  s_6aeb37034e35cd::t_ff3f19a8d7954b 1-57
+tests/test_vlm_confidence_replication.py
+  s_6aeb37034e35cd::t_8623ed131755ea 1-36
+tests/test_vlm_confidence_tables.py
+  s_6aeb37034e35cd::t_8f289a30b916b5 1-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "c487cf56c11647329cfbddf3a7ac2f1d02505658",
+  "prompts": {},
+  "sessions": {
+    "s_6aeb37034e35cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1627f-4ab7-7cf1-beb3-78f76e3de693",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Rongcan Pei <rongcanpei@U-PVQ7K9TJ-2110.local>"
+    }
+  }
+}
