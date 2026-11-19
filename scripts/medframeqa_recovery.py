@@ -7,8 +7,6 @@ original frozen generation settings.
 """
 from __future__ import annotations
 
-import argparse
-from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import json
 from pathlib import Path
@@ -16,13 +14,11 @@ import re
 import shutil
 import time
 
-from ama.cli import _load_dotenv
 from ama.regression.inputs import digest as _sha_file
 from ama.model import Model
 from ama.recovery_run import retry_after_seconds
-from ama.regression.inputs import BASE_FILES
 from ama.runner import execute
-from scripts.medframeqa_onboarding import read, run_model
+from scripts.medframeqa import read, run_model, verify_runtime
 
 
 def write_atomic(path, value):
@@ -97,13 +93,7 @@ def recover_blocked(root, alias, config, *, max_attempts=6, cooldown=5):
         runtime = out / 'runtime'
         if any((runtime / name).exists() for name in ('targets.jsonl', 'eval.json')):
             raise ValueError('scoring references present in inference projection')
-        prepared = root / 'processed/ama-evaluation/medframeqa/full/inputs'
-        for name in BASE_FILES:
-            if _sha_file(runtime / name) != _sha_file(prepared / name):
-                raise ValueError('runtime input drift')
-        for name, sha in read(root / 'cohort.json')['source_identity'].items():
-            if name.startswith('artifacts/') and _sha_file(runtime / name) != sha:
-                raise ValueError('runtime image drift')
+        verify_runtime(root, runtime)
         model = Model.from_config(alias, config, timeout=batch['settings']['timeout'])
         if model.config != batch['settings']['model_config']:
             raise ValueError('model configuration drift')
@@ -125,6 +115,10 @@ def recover_blocked(root, alias, config, *, max_attempts=6, cooldown=5):
             prior.append(current)
             batch['runs'][eid] = current
             batch['status'] = 'blocked'
+            if read(native / 'manifest.json')['termination'] == 'interrupted':
+                batch['status'] = 'interrupted'
+                write_atomic(record, batch)
+                raise KeyboardInterrupt
             write_atomic(record, batch)
             possible, provider_delay = inspect_failure(native)
             row = json.loads((native / 'decisions.jsonl').read_text().strip())
@@ -176,6 +170,8 @@ def finish_model(root, alias, config, *, max_attempts=6, cooldown=5):
             if str(exc) != 'prior API/pilot failure requires inspection; no automatic retry':
                 raise
             result = {'status': 'blocked'}
+        if result['status'] == 'interrupted':
+            return result
         if result['status'] == 'completed':
             write_atomic(out / 'recovery-result.json', result)
             return result
@@ -183,24 +179,3 @@ def finish_model(root, alias, config, *, max_attempts=6, cooldown=5):
             result = {'model': alias, 'status': 'blocked_nonretryable_api_error'}
             write_atomic(out / 'recovery-result.json', result)
             return result
-
-
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--root', type=Path, required=True)
-    p.add_argument('--config', type=Path, required=True)
-    p.add_argument('--env-file', type=Path, default=Path('.env'))
-    p.add_argument('--model', action='append', required=True)
-    p.add_argument('--max-attempts', type=int, default=6)
-    p.add_argument('--cooldown', type=float, default=5)
-    args = p.parse_args()
-    if not 1 <= args.max_attempts <= 10 or args.cooldown <= 0 or len(args.model) != len(set(args.model)):
-        p.error('require 1–10 attempts, positive cooldown and distinct models')
-    _load_dotenv(args.env_file)
-    with ThreadPoolExecutor(max_workers=min(4, len(args.model))) as pool:
-        results = list(pool.map(lambda alias: finish_model(args.root, alias, args.config,
-            max_attempts=args.max_attempts, cooldown=args.cooldown), args.model))
-    write_atomic(args.root / 'recovery-status.json', results)
-
-
-if __name__ == '__main__': main()

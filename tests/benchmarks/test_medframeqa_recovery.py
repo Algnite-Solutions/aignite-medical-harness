@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from ama.model import ModelError
-from scripts import medframeqa_onboarding as onboarding
+from scripts import medframeqa as onboarding
 from scripts import medframeqa_recovery as recovery
 from tests.support.dataset_contracts import medframeqa
 from tests.support.fakes import FakeModel
@@ -55,6 +55,25 @@ def test_authentication_error_does_not_spend_entire_cohort(tmp_path, monkeypatch
     result = recovery.finish_model(root, 'test-model', config)
     assert result['status'] == 'blocked_nonretryable_api_error'
     assert len(fake.requests) == 1
+
+
+def test_interrupted_recovery_preserves_attempt_without_replaying(tmp_path, monkeypatch):
+    source, _, _ = medframeqa(tmp_path, monkeypatch)
+    root = tmp_path / 'interrupt-recovery'
+    onboarding.prepare(source, root, count=2)
+    fake = FakeModel(ModelError('model connection failed: TimeoutError', retryable=True), KeyboardInterrupt())
+    monkeypatch.setattr(onboarding.Model, 'from_config', lambda *a, **kw: fake)
+    monkeypatch.setattr(onboarding.time, 'sleep', lambda _: None)
+    config = tmp_path / 'unused.json'
+    assert onboarding.run_model(root, 'test-model', config)['status'] == 'blocked'
+    with pytest.raises(KeyboardInterrupt):
+        recovery.finish_model(root, 'test-model', config)
+    batch = onboarding.read(root / 'runs/test-model/batch.json')
+    assert batch['status'] == 'interrupted' and len(batch['runs']) == 1
+    assert len(next(iter(batch['transport_attempts'].values()))) == 2
+    with pytest.raises(ValueError, match='interrupted request'):
+        recovery.finish_model(root, 'test-model', config)
+    assert len(fake.requests) == 2
 
 
 @pytest.mark.parametrize('tier', ['default', 'flex'])
