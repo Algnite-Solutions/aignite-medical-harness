@@ -184,9 +184,14 @@ class WebSession:
                 if not direct_image_ids:
                     catalog += "\nImage pixels are not included."
                 if image_reader:
-                    first = next(iter(released))
-                    catalog += (f'\nUse the image expert to obtain textual observations '
-                                f'and confidence, with a focused query and image_ids=["{first}"].')
+                    catalog += ("\nUse the image expert to obtain textual observations and confidence, "
+                                "with a focused query. Pass one image ID from the catalog per call.")
+                    if len(released) > 1:
+                        catalog += ("\nChoose views based on the question. Before answering, consider whether "
+                                    "another view could resolve an important uncertainty. If the evidence so far "
+                                    "is weak, incomplete, or conflicting and a complementary view could change "
+                                    "the conclusion, inspect that view. Stop when the available evidence is adequate "
+                                    "and state any important limitations.")
                 else:
                     catalog += "\nImage inspection is unavailable in this run; do not guess unseen image contents."
                 parts.insert(0, catalog)

@@ -29,7 +29,7 @@ class FakeModel(BaseFakeModel):
 
 
 def inspect(image_id="image-1"):
-    return calls(call(SII_IMAGE_TOOL, json.dumps({"query": "Inspect visible findings.", "image_ids": [image_id]}), "vision"))
+    return calls(call(SII_IMAGE_TOOL, json.dumps({"query": "Inspect visible findings.", "image_ids": [image_id]}), f"vision-{image_id}"))
 
 
 @pytest.fixture
@@ -177,15 +177,19 @@ def test_direct_image_selection_does_not_restrict_tool_access(serve, dataset):
 
 
 def test_dataset_images_are_released_to_real_visual_tool_loop(serve, dataset):
-    main = FakeModel(calls(call(SII_IMAGE_TOOL, '{"query":"Check visible finding","image_ids":["image-2"]}', 'vision')),
+    main = FakeModel(inspect('image-2'), inspect('image-5'),
                      reasoning('最终诊断：Beta'))
-    expert = FakeModel(reasoning('A uniformly colored test image.'))
+    expert = FakeModel(reasoning('A uniformly colored test image.'), reasoning('A complementary view.'))
     client = serve({'qwen35': main, 'qwen35-b': expert})
     run = settled(client, run_case(client, config={'model': 'qwen35', 'tools': [SII_IMAGE_TOOL]}))
-    assert run['status'] == 'completed' and len(main.requests) == 2 and len(expert.requests) == 1
+    assert run['status'] == 'completed' and len(main.requests) == 3 and len(expert.requests) == 2
     assert run['config']['max_calls'] == 32
-    parts = expert.requests[0][0][-1]['content']
-    assert any(part['type'] == 'image' for part in parts)
+    assert run['images_read'] == ['image-2', 'image-5']
+    initial_prompt = '\n'.join(part['text'] for part in main.requests[0][0][-1]['content'] if part['type'] == 'text')
+    assert 'Choose views based on the question' in initial_prompt
+    assert 'image_ids=' not in initial_prompt
+    for history, _ in expert.requests:
+        assert any(part['type'] == 'image' for part in history[-1]['content'])
     for history, _ in main.requests:
         assert 'image_url' not in json.dumps(wire_messages(history))
     exported = client.request(f"/api/medthink/runs/{run['id']}/export")[1]
