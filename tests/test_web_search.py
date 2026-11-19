@@ -78,8 +78,11 @@ def test_routes_config_and_navigation(serve, dataset):
     client = serve()
     for path in ['/search','/search/','/search.js','/search.css']:
         assert client.request(path)[0] == 200
-    for path in ['/','/tools','/medthink']:
-        assert b'href="/search"' in client.request(path)[1]
+    for path in ['/', '/medthink']:
+        page = client.request(path)[1]
+        assert b'href="/medthink"' in page
+        assert b'href="/search"' not in page and b'href="/medagentbench"' not in page
+        assert b'href="/tools"' not in page
     cfg = client.request('/api/search/config')[1]
     assert len(cfg['metrics']) == 4 and cfg['depth_range'] == [0,32]
     assert cfg['defaults']['eval_samples'] == 8 and cfg['defaults']['candidates'] == 8

@@ -356,3 +356,46 @@ def test_tools_page_exercises_one_sii_call_and_grounded_final_response(serve):
             break
         time.sleep(.01)
     assert report["passed"] == 1, report["cases"][0]["checks"]
+
+
+def test_h20_profile_reports_model_pool_and_sii_health(serve, tmp_path, monkeypatch):
+    reported = {
+        "/v1/models": {"data": [{"id": "Qwen3.5-9B"}]},
+        "/pool-health": {"replicas": [8010, 8011, 8013]},
+        "/health": {"status": "ready", "version": "sii-confidence-v1.0.0"},
+    }
+
+    class Provider(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = json.dumps(reported[self.path]).encode()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    monkeypatch.delenv("AMA_SII_IMAGE_SERVICE_URL", raising=False)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as provider:
+        thread = threading.Thread(target=provider.serve_forever)
+        thread.start()
+        try:
+            origin = f"http://127.0.0.1:{provider.server_port}"
+            profile = json.loads(Path("ama.h20-sii.json").read_text())
+            profile["models"]["qwen35"]["base_url"] = origin + "/v1"
+            profile["server_model_pool"]["health_url"] = origin + "/pool-health"
+            profile["sii_image_service"]["base_url"] = origin
+            cfg = tmp_path / "ama.json"
+            cfg.write_text(json.dumps(profile))
+            app = WebApp(cfg, tmp_path / "runs")
+            client = serve(app=app)
+            code, health, _ = client.request("/api/health")
+            assert code == 200
+            assert health["models"] == [{"id": "qwen35", "ok": True}]
+            assert (health["ready_replicas"], health["total_replicas"]) == (3, 4)
+            assert health["sii_service"]["ok"]
+            reported["/health"]["version"] = "old-domain-head"
+            assert not client.request("/api/health")[1]["sii_service"]["ok"]
+        finally:
+            provider.shutdown()
+            thread.join()

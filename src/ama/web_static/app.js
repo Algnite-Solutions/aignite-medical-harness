@@ -8,6 +8,7 @@
     polling: false, selection: 0, turnStarted: null, tokens: 0, hasUsage: false,
     duration: 0, lastFinal: null, pending: null, timer: null, healthTimer: null, networkError: false,
   };
+  const SII_TOOL = "image_expert_with_confidence";
   const labels = {
     image_expert_with_confidence: "通用影像专家＋SII",
     pubmed_search: "PubMed 医学文献检索", guideline_search: "指南索引与在线检索",
@@ -96,7 +97,7 @@
     $("session-status").className = `badge ${status}`;
     $("waiting").hidden = status !== "running" && !state.sending;
     $("session-title").textContent = state.session?.title || "新的会话";
-    $("record-label").textContent = state.session?.run_dir ? `记录 · ${state.session.run_dir}` : "会话记录将保存在本地";
+    $("record-label").textContent = state.session?.run_dir ? `记录 · ${state.session.run_dir}` : "会话记录保存在服务端，可导出 JSON";
     $("record-label").title = state.session?.run_dir || "";
     $("welcome").hidden = state.events.some((event) => event.kind === "user_message") || state.sending;
   }
@@ -126,7 +127,8 @@
   }
   function updateModelLabel() {
     const model = state.config?.models.find((item) => item.id === $("model-select").value);
-    $("model-endpoint").textContent = model?.base_urls ? `${model.base_urls.length} GPU 共享池 · 自动分配` : model?.base_url || "";
+    const poolSize = state.config?.server_model_pool?.replicas;
+    $("model-endpoint").textContent = poolSize ? poolSize + " GPU 共享池 · 自动分配" : model?.base_urls ? `${model.base_urls.length} GPU 共享池 · 自动分配` : model?.base_url || "";
     $("model-endpoint").title = model?.base_urls ? model.base_urls.join("\n") : model?.base_url || "";
   }
   function updateToolCount() {
@@ -145,7 +147,9 @@
       label.title = tool.description || "";
       const input = el("input"); input.type = "checkbox"; input.value = tool.name; input.checked = true;
       input.addEventListener("change", updateToolCount);
-      const body = el("span"); body.append(el("strong", "", tool.name), el("small", "", labels[tool.name] || tool.description));
+      const body = el("span");
+      body.append(el("strong", "", labels[tool.name] || tool.name));
+      if (tool.name === SII_TOOL) body.append(el("small", "", "单图描述 · 质量分 0–1"));
       label.append(input, body); return label;
     }));
     const limits = config.upload_limits || {max_images: 4, max_bytes: 24 * 1024 * 1024};
@@ -161,8 +165,11 @@
       const models = result.models || [];
       const count = models.filter((model) => model.ok).length;
       const all = models.length > 0 && count === models.length;
-      $("health-label").textContent = result.total_replicas ? `${result.ready_replicas}/${result.total_replicas} 副本已连接` : all ? "模型已连接" : `${count}/${models.length} 模型可用`;
-      $("health-dot").className = `status-dot ${all ? "" : count ? "warning" : "error"}`;
+      const sii = result.sii_service;
+      const poolHealthy = !result.total_replicas || result.ready_replicas === result.total_replicas;
+      const label = result.total_replicas ? `${result.ready_replicas}/${result.total_replicas} 副本已连接` : all ? "模型已连接" : `${count}/${models.length} 模型可用`;
+      $("health-label").textContent = label + (sii ? (sii.ok ? " · SII 在线" : " · SII 不可用") : "");
+      $("health-dot").className = "status-dot " + (all && poolHealthy && sii?.ok !== false ? "" : count ? "warning" : "error");
       $("health-button").title = models.map((model) => `${model.id}: ${model.ok ? "已连接" : model.error || "连接失败"}`).join("\n");
     } catch (error) {
       $("health-label").textContent = "连接检查失败";
@@ -360,13 +367,22 @@
     } else if (event.kind === "tool_result") {
       const step = stepCard(event); step.card.classList.remove("running");
       let payloadError = false;
+      let payload;
       try {
-        const payload = JSON.parse(String(event.content).split("\nCiteable evidence IDs:", 1)[0]);
+        payload = JSON.parse(String(event.content).split("\nCiteable evidence IDs:", 1)[0]);
         payloadError = !!payload && !Array.isArray(payload) && typeof payload === "object" && Object.prototype.hasOwnProperty.call(payload, "error");
       } catch { /* Non-JSON tool output is still displayed as returned. */ }
       const error = event.status === "error" || event.metadata?.status === "error" || payloadError;
       step.status.textContent = error ? "工具报错" : "工具已返回";
       if (error) step.card.classList.add("failed");
+      if (!error && event.name === SII_TOOL && payload?.analysis) {
+        const score = payload.confidence;
+        const quality = Number.isFinite(score) ? "SII 描述质量分 " + score.toFixed(3) + " / 1"
+          : payload.confidence_details?.reason === "missing_actual_reasoning"
+            ? "SII 质量分不可用 · 视觉模型未返回完整推理" : "SII 质量分不可用";
+        step.card.append(el("div", "sii-score", quality));
+        detail(step.card, "影像描述", payload.analysis, "tool", true);
+      }
       detail(step.card, `${event.name} · ${error ? "错误" : "返回结果"} · ${formatDuration(event.duration_ms)}`, event.content, error ? "error" : "tool");
       const metadata = event.metadata || {};
       if (metadata.reasoning_content) detail(step.card, "视觉专家 · Reasoning", metadata.reasoning_content, "expert");
@@ -465,7 +481,7 @@
     if (!canCompose()) return;
     if (state.files.length) { notice("已添加自己的图片。先移除图片，再选择 ROCO 示例。"); return; }
     state.example = true;
-    if (!$("message-input").value.trim()) $("message-input").value = "Use the image analysis tool to describe the visible structures and uncertainty in this medical image. Respond in English.";
+    if (!$("message-input").value.trim()) $("message-input").value = "Call the image expert to describe the attached image. Summarize the visible findings and state its SII description-quality score.";
     renderPreviews(); updateControls(); $("message-input").focus();
   }
   function clearDraft() {

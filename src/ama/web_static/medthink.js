@@ -95,7 +95,7 @@
     $("run-case").disabled = !state.current || busy() || !!state.active;
     $("run-case").textContent = state.sending ? "正在提交…" : state.active ? "等待当前测试完成…" : "运行 Agent ↗";
     const vision = document.querySelector('#case-tools input[value$="_expert_with_confidence"]:checked');
-    $("image-policy").textContent = `主 Agent：全部图片 ID + ${state.selected.size} 张直接附图。工具环境：保留病例全部 ${state.current?.images.length || 0} 张原图。` + (vision ? "Agent 自主决定何时调用通用影像专家，按 ID 读图并获得答案与置信度。" : "通用影像专家未启用；原图仍保留在环境中。");
+    $("image-policy").textContent = `主 Agent：全部图片 ID + ${state.selected.size} 张直接附图。工具环境：保留病例全部 ${state.current?.images.length || 0} 张原图。` + (vision ? "Agent 自主决定何时调用通用影像专家，按 ID 读图，获得描述和 SII 质量分。" : "通用影像专家未启用；原图仍保留在环境中。");
     $("case-run-history").disabled = busy();
     $("active-run-note").hidden = !state.active;
     $("active-run-text").textContent = state.active ? `病例 ${state.active.case_number} 正在后台运行，可以继续选择其他病例。` : "";
@@ -251,10 +251,16 @@
         detail(ref.card, `${event.name} · 调用参数`, event.arguments, "tool", true);
       } else if (event.kind === "tool_result") {
         let toolError = event.status === "error" || event.metadata?.status === "error";
-        try { const value = JSON.parse(String(event.content).split("\nCiteable evidence IDs:")[0]); toolError ||= !!value && !Array.isArray(value) && typeof value === "object" && Object.prototype.hasOwnProperty.call(value, "error"); } catch { /* Plain text is displayed as returned. */ }
+        let value;
+        try { value = JSON.parse(String(event.content).split("\nCiteable evidence IDs:")[0]); toolError ||= !!value && !Array.isArray(value) && typeof value === "object" && Object.prototype.hasOwnProperty.call(value, "error"); } catch { /* Plain text is displayed as returned. */ }
         if ((event.name === "analyze_images" || event.name?.endsWith("_expert_with_confidence")) && event.metadata?.status === "completed") (event.metadata.image_ids || []).forEach(id => state.imagesRead.add(id));
         const ref = step(event); ref.card.classList.remove("running"); ref.status.textContent = toolError ? "工具报错" : "工具已返回";
         if (toolError) ref.card.classList.add("failed");
+        if (!toolError && event.name === "image_expert_with_confidence" && value?.analysis) {
+          const score = Number.isFinite(value.confidence) ? value.confidence.toFixed(3) + " / 1" : "不可用";
+          ref.card.append(el("div", "sii-score", "SII 描述质量分 " + score));
+          detail(ref.card, "影像描述", value.analysis, "tool", true);
+        }
         detail(ref.card, `${event.name} · ${toolError ? "错误" : "返回结果"}`, event.content, toolError ? "error" : "tool");
         if (event.metadata?.reasoning_content) detail(ref.card, "视觉专家 · Reasoning", event.metadata.reasoning_content, "expert");
         if (event.metadata && Object.keys(event.metadata).length) detail(ref.card, "工具 Metadata", event.metadata);

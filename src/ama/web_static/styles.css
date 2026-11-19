@@ -14,3 +14,15 @@
 /* Keep the message composer reachable in the narrow in-app browser. */
 .readonly-note{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.readonly-note .button{font-size:11px;flex-shrink:0}
 @media(max-width:640px){.workspace>.conversation-panel{order:0;height:calc(100dvh - 89px);min-height:470px}.workspace>.config-panel{order:1}.workspace>.trace-panel{order:2}.workspace .welcome{padding-top:15px;padding-bottom:15px}.workspace .welcome-emblem{margin-bottom:12px}.workspace .welcome h2{font-size:24px}.workspace .starter-list{margin-top:14px}}
+
+.sii-score {
+  display: inline-block;
+  margin: .5rem 0;
+  padding: .35rem .55rem;
+  border: 1px solid #b9d7c8;
+  border-radius: .4rem;
+  background: #edf7f1;
+  color: #245541;
+  font-size: .78rem;
+  font-weight: 650;
+}

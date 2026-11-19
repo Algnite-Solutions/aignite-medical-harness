@@ -11,15 +11,15 @@
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="AMA Lab 首页"><span class="brand-mark" aria-hidden="true">a<span>·</span></span><span>AMA <strong>Lab</strong></span></a>
-    <nav class="topnav" aria-label="工作空间导航"><a href="/" aria-current="page">Agent 工作台</a><a href="/tools">工具测试</a><a href="/medthink">病例测试</a><a href="/search">Search 搜索</a><a href="/medagentbench">MedAgentBench</a></nav>
-    <div class="topbar-right"><span class="local-label"><span class="status-dot"></span>本地工作空间</span><button id="health-button" class="health-button" type="button" title="重新检查模型连接"><span id="health-dot" class="status-dot muted"></span><span id="health-label">检查模型连接</span></button></div>
+    <nav class="topnav" aria-label="工作空间导航"><a href="/" aria-current="page">Agent 工作台</a><a href="/medthink">病例测试</a></nav>
+    <div class="topbar-right"><button id="health-button" class="health-button" type="button" title="重新检查模型连接"><span id="health-dot" class="status-dot muted"></span><span id="health-label">检查模型连接</span></button></div>
   </header>
 
   <div id="notice" class="notice" role="status" hidden><span id="notice-text"></span><button id="notice-close" type="button" aria-label="关闭提示">×</button></div>
 
   <main class="workspace">
     <aside id="agent-config" class="config-panel panel" aria-label="Agent 配置">
-      <div class="panel-heading"><div><span class="eyebrow">CONFIGURATION</span><h1>配置 Agent</h1></div><span class="section-number">01</span></div>
+      <div class="panel-heading"><h1>配置 Agent</h1></div>
       <div class="config-scroll">
         <label class="field-label" for="history-select">历史会话</label>
         <select id="history-select" class="control"><option value="">新的会话</option></select>
@@ -42,14 +42,14 @@
         </fieldset>
         <p id="config-note" class="config-note">配置将在发送第一条消息时生效。</p>
       </div>
-      <div class="config-footer"><span class="mini-mark" aria-hidden="true">↗</span><p>工具在本地执行<br><span>模型通过 AI Studio 连接</span></p></div>
+
     </aside>
 
     <section class="conversation-panel panel" aria-label="Agent 对话">
-      <div class="conversation-heading"><div class="conversation-title"><span class="eyebrow">PLAYGROUND</span><h2 id="session-title">新的会话</h2></div><div class="conversation-actions"><span id="session-status" class="badge">就绪</span><button id="export-button" class="icon-button" type="button" disabled aria-label="下载会话 JSON 记录" title="下载 JSON 记录"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg></button></div></div>
+      <div class="conversation-heading"><div class="conversation-title"><h2 id="session-title">新的会话</h2></div><div class="conversation-actions"><span id="session-status" class="badge">就绪</span><button id="export-button" class="icon-button" type="button" disabled aria-label="下载会话 JSON 记录" title="下载 JSON 记录"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg></button></div></div>
 
       <div id="chat-scroll" class="chat-scroll">
-        <div id="welcome" class="welcome"><div class="welcome-emblem" aria-hidden="true"><span>✳</span></div><span class="eyebrow">ASK. OBSERVE. UNDERSTAND.</span><h2>从一个问题，<br>开始验证。</h2><p>与医学 Agent 对话，观察它如何思考、<br class="desktop-break">调用工具，以及形成回答。</p><div class="starter-list"><button type="button" class="starter" data-prompt="Explain how the available domain experts return image answers and confidence. Respond in English."><span class="starter-icon" aria-hidden="true">⌕</span><span>了解工具能力<small>九个通用影像专家与描述质量置信度</small></span><span class="starter-arrow" aria-hidden="true">↗</span></button><button type="button" class="starter" id="welcome-roco"><span class="starter-icon" aria-hidden="true">▧</span><span>试试 ROCO 影像示例<small>视觉专家 · 图像分析工具</small></span><span class="starter-arrow" aria-hidden="true">↗</span></button></div></div>
+        <div id="welcome" class="welcome"><h2>上传图片或开始提问</h2><p>通用影像专家逐张读图，返回图像描述和 SII 质量分。可在执行轨迹中查看两者。</p><div class="starter-list"><button type="button" class="starter" id="welcome-roco"><span class="starter-icon" aria-hidden="true">▧</span><span>试试 ROCO 影像示例<small>无需上传自己的图片</small></span><span class="starter-arrow" aria-hidden="true">↗</span></button></div></div>
         <div id="messages" class="messages" aria-live="polite" aria-relevant="additions"></div>
         <div id="waiting" class="waiting" role="status" hidden><span class="thinking-dots"><i></i><i></i><i></i></span><span id="waiting-text">Agent 正在处理</span><time id="elapsed">0s</time></div>
       </div>
@@ -65,11 +65,11 @@
     </section>
 
     <aside class="trace-panel panel" aria-label="逐步执行记录">
-      <div class="panel-heading"><div><span class="eyebrow">OBSERVABILITY</span><h2>执行轨迹</h2></div><span class="section-number">03</span></div>
+      <div class="panel-heading"><h2>执行轨迹</h2></div>
       <div class="trace-summary"><div><span id="step-count">0</span><small>模型步骤</small></div><div><span id="token-count">—</span><small>主模型 tokens</small></div><div><span id="duration-count">—</span><small>主模型耗时</small></div></div>
       <div class="trace-caption"><span class="status-dot muted"></span>每次模型响应返回后，显示推理与工具事件。</div>
-      <div id="trace-scroll" class="trace-scroll"><div id="trace-empty" class="trace-empty"><div class="trace-empty-icon" aria-hidden="true">≋</div><strong>每一步，都有迹可循</strong><p>发送消息后，在这里查看 reasoning、<br>工具参数与结果。</p><span>当前展示不是逐 token 流式输出</span></div><div id="trace-timeline" class="trace-timeline"></div></div>
-      <div class="trace-footer"><span class="status-dot"></span><span id="record-label">会话记录将保存在本地</span></div>
+      <div id="trace-scroll" class="trace-scroll"><div id="trace-empty" class="trace-empty"><div class="trace-empty-icon" aria-hidden="true">≋</div><p>发送消息后，在这里查看模型推理、工具结果和 SII 质量分。</p></div><div id="trace-timeline" class="trace-timeline"></div></div>
+      <div class="trace-footer"><span class="status-dot"></span><span id="record-label">会话记录保存在服务端，可导出 JSON</span></div>
     </aside>
   </main>
 </body>

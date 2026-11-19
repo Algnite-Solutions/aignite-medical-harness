@@ -315,8 +315,31 @@ class WebApp:
                 return {"id": name, "ok": found, **({} if found else {"error": "服务未返回预期模型"})}
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 return {"id": name, "ok": False, "error": f"服务不可达，请检查 SSH 转发（{type(exc).__name__}）"}
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            return {"models": list(pool.map(check, self.models.items()))}
+        def get_status(url):
+            try:
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                with opener.open(url, timeout=3) as response:
+                    return json.load(response)
+            except (OSError, ValueError):
+                return {}
+
+        server_pool = self.server_model_pool or {}
+        health_url = server_pool.get("health_url")
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            model_checks = [pool.submit(check, item) for item in self.models.items()]
+            if health_url:
+                gateway = pool.submit(get_status, health_url)
+                sii = pool.submit(get_status, self.image_service_url.rstrip("/") + "/health")
+            result = {"models": [future.result() for future in model_checks]}
+        if health_url:
+            gateway_status = gateway.result()
+            routes = gateway_status.get("replicas") if isinstance(gateway_status, dict) else None
+            total = server_pool["replicas"]
+            ready = len({port for port in routes if type(port) is int}) if isinstance(routes, list) else 0
+            result.update(ready_replicas=min(ready, total), total_replicas=total,
+                          sii_service={"ok": sii.result() == {"status": "ready", "version": SII_VERSION},
+                                       "version": SII_VERSION})
+        return result
 
     def create_session(self, payload):
         if not isinstance(payload, dict):
