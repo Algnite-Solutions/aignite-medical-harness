@@ -1,0 +1,36 @@
+src/ama/web_static/medthink.html
+  s_6aeb37034e35cd::t_b5083828a9100a 10,30
+src/ama/web_static/app.js
+  s_6aeb37034e35cd::t_b5083828a9100a 11,100,130-131,150-152,168-172,370,372,378-385,484
+src/ama/web.py
+  s_6aeb37034e35cd::t_384838fcedbc98 318-334,337-342
+  s_6aeb37034e35cd::t_4b83f37871e1de 335-336
+src/ama/web_static/styles.css
+  s_6aeb37034e35cd::t_384838fcedbc98 17-28
+tests/test_web_search.py
+  s_6aeb37034e35cd::t_b5083828a9100a 81-85
+src/ama/web_static/index.html
+  s_6aeb37034e35cd::t_b5083828a9100a 14-15,22,45,49,52,68,71-72
+src/ama/web_static/medthink.js
+  s_6aeb37034e35cd::t_b5083828a9100a 98,254-255,259-263
+ama.h20-sii.json
+  s_6aeb37034e35cd::t_e773b8629c94d9 1-18
+tests/test_web.py
+  s_6aeb37034e35cd::t_e773b8629c94d9 359-401
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "84f599b024645a506ebc029cfd493cfe477c7bb4",
+  "prompts": {},
+  "sessions": {
+    "s_6aeb37034e35cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1627f-4ab7-7cf1-beb3-78f76e3de693",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Rongcan Pei <rongcanpei@U-PVQ7K9TJ-2110.local>"
+    }
+  }
+}
