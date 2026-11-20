@@ -1,0 +1,3 @@
+{"id": "vqarad-test-000000", "turns": {"t1": {"answer": {"text": "yes"}, "question_type": "closed_yes_no", "required_evidence": ["image", "question"]}}}
+{"id": "vqarad-test-000001", "turns": {"t1": {"answer": {"text": "yes"}, "question_type": "closed_yes_no", "required_evidence": ["image", "question"]}}}
+{"id": "vqarad-test-000003", "turns": {"t1": {"answer": {"text": "right"}, "question_type": "open", "required_evidence": ["image", "question"]}}}

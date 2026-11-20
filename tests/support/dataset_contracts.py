@@ -170,5 +170,14 @@ def medagentbench(root, monkeypatch):
     return source, generic_lock(root, 'medagentbench', source, list(SMOKE_IDS)), {}
 
 
-BUILDERS = {'mimic-cdm': mimic_cdm, 'mimic-cxr': mimic_cxr, 'pathvqa': pathvqa, 'slake': slake,
+def vqa_rad(root, monkeypatch):
+    from tests.support.vqa_rad import source_fixture
+    from ama.importers.vqa_rad import import_vqa_rad
+    source = root / 'imported'
+    import_vqa_rad(source_fixture(root / 'source'), source)
+    ids = load_dataset(source).info.splits['test']
+    return source, generic_lock(root, 'vqa-rad', source, ids), {}
+
+
+BUILDERS = {'vqa-rad': vqa_rad, 'mimic-cdm': mimic_cdm, 'mimic-cxr': mimic_cxr, 'pathvqa': pathvqa, 'slake': slake,
             'rocov2': rocov2, 'symptom2disease': symptom2disease, 'medagentbench': medagentbench}

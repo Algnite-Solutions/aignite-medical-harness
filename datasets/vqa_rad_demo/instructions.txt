@@ -1,0 +1,3 @@
+Answer the radiology question using the image. Give a concise English answer.
+The task answer must be an object with exactly one string field: {"text": "your answer"}.
+For yes/no questions, answer only "yes" or "no" in that field. Do not put an explanation in the text field.
