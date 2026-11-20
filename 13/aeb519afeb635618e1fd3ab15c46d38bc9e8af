@@ -1,0 +1,21 @@
+src/ama/image_analysis_tools.py
+  s_6aeb37034e35cd::t_7647c6371a9aaf 80,95-96
+tests/test_sii_image_service.py
+  s_6aeb37034e35cd::t_7647c6371a9aaf 73-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "13aeb519afeb635618e1fd3ab15c46d38bc9e8af",
+  "prompts": {},
+  "sessions": {
+    "s_6aeb37034e35cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1627f-4ab7-7cf1-beb3-78f76e3de693",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Rongcan Pei <rongcanpei@U-PVQ7K9TJ-2110.local>"
+    }
+  }
+}
