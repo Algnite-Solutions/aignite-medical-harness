@@ -15,7 +15,7 @@ import pytest
 
 from ama.image_analysis_tools import SII_IMAGE_TOOL
 from ama.sii_image_service import SIIImageService, create_server as create_sii_server
-from ama.model import ModelError
+from ama.model import ModelError, wire_messages
 from ama.web import WebApp, create_server
 from tests.support.fakes import FakeModel, call, calls
 
@@ -102,7 +102,7 @@ def serve(tmp_path, monkeypatch):
                 vision.replies = itertools.repeat(reasoning("A round visible opacity is present."))
             vision.config = {"model": "Qwen3.5-9B"}
             vision.last_finish_reason = "stop"
-            sii_server = create_sii_server(SIIImageService(lambda: vision, lambda _: 0.73), port=0)
+            sii_server = create_sii_server(SIIImageService(lambda: vision, lambda _: 0.7299845297), port=0)
             sii_thread = threading.Thread(target=sii_server.serve_forever, daemon=True)
             sii_thread.start()
             servers.append((sii_server, sii_thread))
@@ -215,6 +215,10 @@ def test_text_and_png_reach_agent_and_image_tool_with_durable_logs(serve):
     assert result["tool_call_id"] == "vision-call"
     assert result["metadata"]["reasoning_content"] == expert_reasoning
     assert result["metadata"]["status"] == "completed"
+    assert result["metadata"]["confidence"] == 0.7299845297
+    received = next(message for message in wire_messages(main.requests[1][0]) if message["role"] == "tool")
+    assert '"confidence": 0.7300' in received["content"]
+    assert json.JSONDecoder().raw_decode(received["content"])[0]["confidence"] == 0.73
     run_dir = Path(snapshot["run_dir"])
     trace = [json.loads(line) for line in (run_dir / "trace.jsonl").read_text().splitlines()]
     assert trace == snapshot["events"]

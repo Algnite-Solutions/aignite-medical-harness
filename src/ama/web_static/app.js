@@ -377,7 +377,7 @@
       if (error) step.card.classList.add("failed");
       if (!error && event.name === SII_TOOL && payload?.analysis) {
         const score = payload.confidence;
-        const quality = Number.isFinite(score) ? "SII 描述质量分 " + score.toFixed(3) + " / 1"
+        const quality = Number.isFinite(score) ? "SII 描述可靠度 " + score.toFixed(4) + " / 1"
           : payload.confidence_details?.reason === "missing_actual_reasoning"
             ? "SII 质量分不可用 · 视觉模型未返回完整推理" : "SII 质量分不可用";
         step.card.append(el("div", "sii-score", quality));

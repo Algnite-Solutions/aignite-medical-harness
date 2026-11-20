@@ -42,6 +42,16 @@ def _default_model():
                              timeout=float(os.environ.get("AMA_VISION_TIMEOUT", "600")))
 
 
+def _image_result_json(result):
+    confidence = result.get("confidence")
+    if confidence is None:
+        return json.dumps(result, ensure_ascii=False)
+    # Keep a JSON number with four decimal places, including trailing zeros.
+    fields = dict(result)
+    del fields["confidence"]
+    return f'{{"confidence": {confidence:.4f}, ' + json.dumps(fields, ensure_ascii=False)[1:]
+
+
 class ImageAnalyzer:
     def __init__(self, model_factory=None, service_url=None, *, require_sii=False):
         # Explicit service configuration (including the launcher environment) also
@@ -90,7 +100,7 @@ class ImageAnalyzer:
             cached = copy.deepcopy(self.cache[cache_key])
             cached["result"].update(cached=True, usage=None, duration_ms=0)
             cached["metadata"].update(cached=True, usage=None, duration_ms=0, query=query)
-            return ToolResult(json.dumps(cached["result"], ensure_ascii=False),
+            return ToolResult(_image_result_json(cached["result"]),
                               evidence_ids=list(image_ids), metadata=cached["metadata"])
         limit = int(os.environ.get("AMA_VISION_MAX_CALLS", MAX_EXPERT_CALLS))
         if self.calls >= limit:
@@ -128,7 +138,7 @@ class ImageAnalyzer:
                 result.update(images=[{'image_id':p['image_id'],'sha256':p['sha256']} for p in inputs],
                               cached=False, truncated=False)
                 self.cache[cache_key] = copy.deepcopy({'result':result, 'metadata':metadata})
-                return ToolResult(json.dumps(result,ensure_ascii=False), evidence_ids=list(image_ids),metadata=metadata)
+                return ToolResult(_image_result_json(result), evidence_ids=list(image_ids), metadata=metadata)
             model = self.model_factory()
             metadata["model"] = model.name
             config = dict(model.config,
@@ -190,12 +200,9 @@ def make_sii_image_tool(*, service_url=None):
     analyzer = ImageAnalyzer(service_url=service_url or sii_service_url(), require_sii=True)
     return Tool(
         name=SII_IMAGE_TOOL,
-        description=("Read one medical image, of any modality. Pass one released image ID and a focused "
-                     "query for the record. The visual model sees the image plus its modality labels and "
-                     "produces a general image description. Then the universal SII head scores the "
-                     "description from the visual model's reasoning. The 0–1 score estimates description "
-                     "quality. It can be null if the reasoning was unavailable. Use the description and "
-                     "its reliability to decide which evidence to gather or cite."),
+        description=("Read one medical image. Pass one released image ID and a focused query for the record. "
+                     "Returns an image description and a confidence score (0–1) estimating the reliability "
+                     "of that description. The score can be null when unavailable."),
         parameters=copy.deepcopy(IMAGE_INPUT), handler=analyzer.analyze, on_images=analyzer.release_images,
         image_delivery="tool_only",
     )

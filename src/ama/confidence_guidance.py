@@ -11,7 +11,7 @@ LEGACY_PROBABILITY_GUIDANCE = (
     "uncertainty remains."
 )
 
-TOOL_CONFIDENCE_GUIDANCE = (
+LEGACY_DESCRIPTION_GUIDANCE = (
     "Read confidence_details.target before interpreting each tool's confidence. The SII visual tool's "
     "confidence predicts the quality of its image description on a 0–1 grading scale; it is not an "
     "estimated probability that a diagnosis is correct. During reasoning, explicitly consider this score, the supporting "
@@ -24,10 +24,17 @@ TOOL_CONFIDENCE_GUIDANCE = (
 )
 
 
+TOOL_CONFIDENCE_GUIDANCE = (
+    "The image expert's confidence score (0–1) estimates how reliable its answer about the image is. "
+    "Consider this score alongside the reported evidence when deciding what to inspect next "
+    "and what conclusion to give."
+)
+
+
 def with_tool_confidence(system):
-    # Migrate only the exact older built-in paragraph in newly created sessions.
+    # Migrate only the exact older built-in paragraphs in newly created sessions.
     # Saved historical prompts and user-written instructions remain untouched.
-    system = system.replace(LEGACY_PROBABILITY_GUIDANCE, '').rstrip()
+    system = system.replace(LEGACY_PROBABILITY_GUIDANCE, '').replace(LEGACY_DESCRIPTION_GUIDANCE, '').rstrip()
     if TOOL_CONFIDENCE_GUIDANCE in system:
         return system
     return system.rstrip()+'\n\n'+TOOL_CONFIDENCE_GUIDANCE

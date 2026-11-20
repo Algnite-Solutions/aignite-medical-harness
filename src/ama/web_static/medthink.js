@@ -257,8 +257,8 @@
         const ref = step(event); ref.card.classList.remove("running"); ref.status.textContent = toolError ? "工具报错" : "工具已返回";
         if (toolError) ref.card.classList.add("failed");
         if (!toolError && event.name === "image_expert_with_confidence" && value?.analysis) {
-          const score = Number.isFinite(value.confidence) ? value.confidence.toFixed(3) + " / 1" : "不可用";
-          ref.card.append(el("div", "sii-score", "SII 描述质量分 " + score));
+          const score = Number.isFinite(value.confidence) ? value.confidence.toFixed(4) + " / 1" : "不可用";
+          ref.card.append(el("div", "sii-score", "SII 描述可靠度 " + score));
           detail(ref.card, "影像描述", value.analysis, "tool", true);
         }
         detail(ref.card, `${event.name} · ${toolError ? "错误" : "返回结果"}`, event.content, toolError ? "error" : "tool");
