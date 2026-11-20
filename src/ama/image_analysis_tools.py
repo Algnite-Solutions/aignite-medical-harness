@@ -22,7 +22,6 @@ MAX_IMAGES = 49
 MAX_IMAGE_BYTES = 24 * 1024 * 1024  # Leaves room for base64 and text in a 48 MiB request.
 MAX_QUERY_CHARS = 4000
 MAX_ANALYSIS_CHARS = 6000
-# One call per released image, since image_ids now takes exactly one ID.
 MAX_EXPERT_CALLS = MAX_IMAGES
 SYSTEM = """You are a visual analysis expert assisting a separate reasoning agent.
 Answer only the supplied query using the supplied images. Identify observations
@@ -78,11 +77,9 @@ class ImageAnalyzer:
             raise ValueError(f"query must contain 1 to {MAX_QUERY_CHARS} characters")
         if (not isinstance(image_ids, list) or len(image_ids) != 1
                 or not isinstance(image_ids[0], str) or not image_ids[0].strip()):
-            raise ValueError("image_ids must contain exactly one image evidence ID; "
-                             "call this tool once per image")
+            raise ValueError("image_ids must contain exactly one image evidence ID per call")
         if any(key not in self.visible for key in image_ids):
             raise ValueError("Requested image ID is unknown or has not been released in this episode")
-        query = query.strip()
         inputs = []
         total_bytes = 0
         for key in image_ids:
@@ -95,7 +92,8 @@ class ImageAnalyzer:
             inputs.append({"image_id": key, "path": str(path),
                            "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
         labels = self.image_metadata.get(image_ids[0], {})
-        cache_key = (None if self.require_sii else query, image_ids[0], inputs[0]["sha256"], tuple(labels.items()))
+        cache_key = (query, image_ids[0], inputs[0]["sha256"], tuple(labels.items()))
+        query = query.strip()
         if cache_key in self.cache:
             cached = copy.deepcopy(self.cache[cache_key])
             cached["result"].update(cached=True, usage=None, duration_ms=0)

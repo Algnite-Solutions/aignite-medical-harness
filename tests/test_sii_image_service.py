@@ -70,8 +70,19 @@ def test_stable_sii_tool_returns_description_and_score_without_exposing_reasonin
     assert "query" not in state["requests"][0] and "reference" not in str(state["requests"])
     assert "private case context" not in str(state["captions"])
     assert "Modality: CT" in state["captions"][0][1]["content"][0]["text"]
-    second = tool.invoke(json.dumps({"query": "Different note", "image_ids": ["image-1"]}))
-    assert json.loads(second.text)["cached"] and len(state["captions"]) == 1
+    different_query = {"query": "Check for a second opacity.", "image_ids": ["image-1"]}
+    second = json.loads(tool.invoke(json.dumps(different_query)).text)
+    assert not second["cached"]
+    assert second["request_id"] != result["request_id"]
+    assert len(state["captions"]) == len(state["reasoning"]) == 2
+
+    repeated = json.loads(tool.invoke(json.dumps(different_query)).text)
+    assert repeated["cached"] and repeated["request_id"] == second["request_id"]
+    assert len(state["captions"]) == len(state["reasoning"]) == 2
+
+    spacing_change = {**different_query, "query": different_query["query"] + " "}
+    assert not json.loads(tool.invoke(json.dumps(spacing_change)).text)["cached"]
+    assert len(state["captions"]) == len(state["reasoning"]) == 3
 
 
 def test_missing_reasoning_returns_a_caption_without_a_fabricated_score(sii_service):
