@@ -1,0 +1,28 @@
+src/ama/web_medthink.py
+  s_6aeb37034e35cd::t_900fd320e6b802 21,287-288
+src/ama/confidence_guidance.py
+  s_6aeb37034e35cd::t_3244c9700b7e3a 37-38
+  s_6aeb37034e35cd::t_900fd320e6b802 34-36,39-41
+src/ama/web.py
+  s_6aeb37034e35cd::t_900fd320e6b802 30,43-44
+tests/test_web_medthink.py
+  s_6aeb37034e35cd::t_900fd320e6b802 74-76,88-89,130,138-139
+tests/test_confidence_guidance.py
+  s_6aeb37034e35cd::t_900fd320e6b802 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "b407f81733afc5ec935b691e0d5e6574a0736d21",
+  "prompts": {},
+  "sessions": {
+    "s_6aeb37034e35cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1627f-4ab7-7cf1-beb3-78f76e3de693",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Rongcan Pei <rongcanpei@U-PVQ7K9TJ-2110.local>"
+    }
+  }
+}
