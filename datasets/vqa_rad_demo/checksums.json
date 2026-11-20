@@ -1,0 +1,17 @@
+{
+  "algorithm": "SHA256 of UTF-8 json.dumps(files, sort_keys=True, separators=(',', ':')); excludes checksums.json",
+  "files": {
+    "DATASET_CARD.md": "38e192bbf55a721cefc25f2ecad907ad2b8e592266f8a9d05bdf02067a594f39",
+    "DATASET_CARD.zh-CN.md": "3c74d3d4e32a4e1054109fc17a305c5d04823b550085c8458b069204e9e6c67e",
+    "artifacts/14c7b61aac8e12c9cb9f253c44d7524b433809c93c3b1ce0678fe6d68720ed74.png": "0dfb6d95301be756b3e90d3bf9e186bdb658ad54fa3d4c64c5f43531f04c77c8",
+    "artifacts/5fba95a3daf214a26d3fd00615411d1c4846d6b3369051241db182c55e61d933.png": "54b0aabb881eea0c4ad35051b31faf712dbad52f209de73cf2a18b5a40faeb84",
+    "artifacts/ca54e561b2591be391573bbebe060f08dc0dbb1bc98edc76b9b4082258fc9b41.png": "d56f4ac9dc43ed55d308a8fcff3a45513900e0f7648bbc86a7ff4d1270f9705f",
+    "dataset.json": "439c6325422c0f66d7d8bccc368eba4bd5cb43e5bdad7ee53d1dc8eb646aba5b",
+    "episodes.jsonl": "5ebe160f3c69f246835e45e92520fbc5cb81c9a4014501a27fa2a73dd4f8d370",
+    "eval.json": "1d5a6ad0c4b828521a0c846945200ff8ca074cb21980a27ef493e4e7d852b6ba",
+    "import_report.json": "1a35d2712bf39d9a567089f0a49c9c38842297a94262343b45a2869f25b5889c",
+    "instructions.txt": "640f6a9210a36bcf5d5169d3002ff52ee198ae08814d2e1e7b66d3d0a60ca0ad",
+    "targets.jsonl": "b7d442d0e5f9810185ef5ff34d514f0a86e4fae013956cf3ff3ca65630fb1dfa"
+  },
+  "overall_sha256": "9cc31b9b88716c1d555ec038cf98db3f4428d2a560adf6aaeec8cb135f06bdf9"
+}

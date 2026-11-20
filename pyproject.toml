@@ -13,6 +13,7 @@ dependencies = ["pydantic>=2.7"]
 dev = ["pytest>=8", "Pillow>=10", "pyarrow>=17", "jsonschema>=4.23"]
 research = ["swe-rex==1.4.0", "aiohttp==3.13.2"]
 remote-tools = ["jsonschema>=4.23", "Pillow>=10"]
+vqa-rad = ["pyarrow>=17", "Pillow>=10"]
 mimic-cxr = ["Pillow>=10"]
 medframeqa = ["pyarrow>=17", "Pillow>=10"]
 pathvqa = ["pyarrow>=17", "Pillow>=10"]
@@ -38,4 +39,3 @@ markers = [
     "compose: requires the installed Docker Compose parser, without a daemon",
     "upstream_medagentbench: requires an optional sibling upstream checkout",
 ]
-

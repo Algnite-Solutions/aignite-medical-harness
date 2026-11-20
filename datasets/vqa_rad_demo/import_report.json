@@ -1,0 +1,26 @@
+{
+  "automedbench_revision": "5a19ff72491df7f8c0279438fcfade9364f9a8b7",
+  "n_artifacts": 3,
+  "n_imported": 3,
+  "question_type_counts": {
+    "test": {
+      "closed_yes_no": 2,
+      "open": 1
+    }
+  },
+  "record_transform": "Questions, targets and PNG image bytes copied unchanged from the prepared test200 package.",
+  "selection": {
+    "demo_rule": "First three records in the parent source-test order; no additional sampling.",
+    "parent": "vqa-rad-test200-seed42-v1",
+    "parent_rule": "sorted(random.Random(42).sample(range(451), 200))",
+    "source_test_indices": [
+      0,
+      1,
+      3
+    ]
+  },
+  "source": {
+    "repo_id": "flaviagiammarino/vqa-rad",
+    "revision": "bcf91e7654fb9d51c8ab6a5b82cacf3fafd2fae9"
+  }
+}
