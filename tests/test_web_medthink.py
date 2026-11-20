@@ -71,7 +71,9 @@ def settled(client, run):
 
 
 def test_mcq_public_options_and_final_letter_grading_without_reference_leak(serve, dataset):
-    model = FakeModel(reasoning('The evidence supports the second option.\nFinal option: B'))
+    model = FakeModel(reasoning(
+        'The evidence supports the second option.\nDiagnostic confidence: 0.7200\nFinal option: B'
+    ))
     client = serve({'qwen35': model})
     code, options, _ = client.request('/api/medthink/cases/medthink-test-000001/options')
     assert code == 200 and options == dataset[0]['options']
@@ -83,6 +85,8 @@ def test_mcq_public_options_and_final_letter_grading_without_reference_leak(serv
     assert report['task_type'] == 'multiple_choice'
     assert report['comparison']['predicted_choice'] == 'B' and report['comparison']['correct'] is True
     request = json.dumps(model.requests[0][0])
+    assert 'Diagnostic confidence: <number from 0.0000 to 1.0000>' in request
+    assert report['answer'].endswith('Diagnostic confidence: 0.7200\nFinal option: B')
     assert 'Final option:' in request and 'without option letters' not in request
     for key, value in options.items():
         assert f'{key}. {value}' in request
@@ -123,7 +127,7 @@ def test_case_index_images_and_reference_are_separate_and_second_rowgroup_loads(
 
 
 def test_six_image_ids_reach_agent_but_pixels_only_reach_tool_and_records_survive_restart(serve, dataset):
-    model = FakeModel(inspect(), reasoning('Review the evidence.\n最终诊断：Beta'))
+    model = FakeModel(inspect(), reasoning('Review the evidence.\nDiagnostic confidence: 0.7200\n最终诊断：Beta'))
     client = serve({'qwen35': model})
     run = settled(client, run_case(client))
     assert run['status'] == 'completed' and run['comparison']['correct'] is None
@@ -131,6 +135,8 @@ def test_six_image_ids_reach_agent_but_pixels_only_reach_tool_and_records_surviv
     history, definitions = model.requests[0]
     assert model.choices == [None, None]
     serialized = json.dumps(history)
+    assert 'Diagnostic confidence: <number from 0.0000 to 1.0000>' in serialized
+    assert 'Final diagnosis:' in serialized
     for secret in ['ANSWER_LEAK_TITLE', 'ANSWER_LEAK_PATH', 'FINDINGS_SECRET', 'GOLD_DISCUSSION_SECRET', 'GOLD_CAPTION_SECRET', 'correct_answer', 'Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon']:
         assert secret not in serialized
     assert len([part for part in history[-1]['content'] if part['type'] == 'image']) == 0

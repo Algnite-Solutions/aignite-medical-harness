@@ -18,7 +18,7 @@ import threading
 
 from .recorder import write_json
 from .image_catalog import safe_image_metadata
-from .confidence_guidance import with_tool_confidence
+from .confidence_guidance import DIAGNOSTIC_CONFIDENCE_INSTRUCTION, with_tool_confidence
 
 MEDTHINK_SYSTEM = with_tool_confidence(
     "You are a medical analysis agent. Answer in English by default. "
@@ -284,7 +284,8 @@ class MedThinkLab:
         prompt = f"Question:\n{QUESTION}\n\nClinical history:\n{case['clinical_history']}"
         if case["is_longitudinal"]:
             prompt += f"\n\nLongitudinal case. Number of timepoints: {case['timepoint_count']}; interval: {case['interval_text']}"
-        prompt += "\n\n" + (MCQ_ANSWER_INSTRUCTION if task_type == 'multiple_choice' else ANSWER_INSTRUCTION)
+        answer_format = MCQ_ANSWER_INSTRUCTION if task_type == 'multiple_choice' else ANSWER_INSTRUCTION
+        prompt += f"\n\n{DIAGNOSTIC_CONFIDENCE_INSTRUCTION} {answer_format}"
         extra = []
         if task_type == 'multiple_choice':
             choices = self.dataset.options(case_id)

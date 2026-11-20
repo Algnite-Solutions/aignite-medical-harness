@@ -25,6 +25,7 @@ def test_shared_defaults_explain_answer_reliability_once():
         assert 'when deciding what to inspect next and what conclusion to give' in text
     custom='A custom medical system prompt.'
     assert with_tool_confidence(with_tool_confidence(custom))==with_tool_confidence(custom)
+    assert 'Diagnostic confidence: <number from 0.0000 to 1.0000>' in DEFAULT_SYSTEM
 
 
 def test_old_custom_prompt_is_augmented_in_actual_agent_input(tmp_path):

@@ -31,6 +31,14 @@ TOOL_CONFIDENCE_GUIDANCE = (
 )
 
 
+DIAGNOSTIC_CONFIDENCE_INSTRUCTION = (
+    "When giving a final diagnosis, report your own estimated probability that it is correct, "
+    "based on the evidence and its reliability. "
+    "Write it with four decimal places on a separate line immediately before the final answer. "
+    "Use the format Diagnostic confidence: <number from 0.0000 to 1.0000>."
+)
+
+
 def with_tool_confidence(system):
     # Migrate only the exact older built-in paragraphs in newly created sessions.
     # Saved historical prompts and user-written instructions remain untouched.

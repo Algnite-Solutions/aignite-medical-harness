@@ -27,7 +27,7 @@ from .agent import Agent
 from .image_analysis_tools import SII_IMAGE_TOOL, make_sii_image_tool
 from .image_service import sii_service_url, SII_VERSION
 from .image_catalog import safe_image_metadata, format_image_catalog
-from .confidence_guidance import TOOL_CONFIDENCE_GUIDANCE, with_tool_confidence
+from .confidence_guidance import DIAGNOSTIC_CONFIDENCE_INSTRUCTION, TOOL_CONFIDENCE_GUIDANCE, with_tool_confidence
 from .model import Model, image
 from .recorder import Recorder, write_json
 
@@ -40,7 +40,8 @@ DEFAULT_SYSTEM = with_tool_confidence(
     "You are the AMA medical agent testing assistant. Respond in English by default. Analyze the user's text, "
     "available images, and actual tool results. Distinguish observations, hypotheses, and uncertainty. "
     "Do not fabricate tool results, references, medical codes, or image content. Use registered tools when "
-    "external evidence or image inspection is needed, and explain the evidence and limitations in your answer."
+    "external evidence or image inspection is needed, and explain the evidence and limitations in your answer. "
+    + DIAGNOSTIC_CONFIDENCE_INSTRUCTION
 )
 
 
