@@ -21,6 +21,18 @@ def _columns(header):
     return {name: number for number, name in enumerate(header, 1)}
 
 
+def hcc_row_inventories(mapping):
+    """The importer constructs available_sequences from feature-row presence."""
+    if "row_inventories" in mapping:
+        return mapping
+    prefixes = {seq: f"/features/{seq}" for seq in SEQUENCES}
+    declared = {(table["prefix"], table["material"]) for table in mapping.get("tables", [])}
+    if not all((prefix, seq) in declared and mapping["materials"][seq]["file"].startswith(
+            "raw/hcc-prognosis/radiomics/") for seq, prefix in prefixes.items()):
+        return mapping
+    return {**mapping, "row_inventories": [{"prefix": "/available_sequences", "table_prefixes": prefixes}]}
+
+
 def build_origin_maps(source, source_root, target, cohort=None):
     """Recover exact selectors from the verified raw files and private import index."""
     from openpyxl import load_workbook
@@ -115,6 +127,7 @@ def build_origin_maps(source, source_root, target, cohort=None):
                            "columns": {"time_days": ["RFS_time"], **{field: endpoint for field in
                                        ("valid", "event", "known_730d", "outcome_730d")}}})
         file = target if group == "target" else cohort
-        maps[file.name] = {"schema": SCHEMA, "input_sha256": _sha(file), "materials": materials,
-                           "format": "json" if group == "target" else "jsonl", "tables": tables}
+        maps[file.name] = hcc_row_inventories({
+            "schema": SCHEMA, "input_sha256": _sha(file), "materials": materials,
+            "format": "json" if group == "target" else "jsonl", "tables": tables})
     return maps

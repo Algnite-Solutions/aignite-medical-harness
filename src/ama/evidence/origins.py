@@ -104,7 +104,8 @@ def _table_origins(root, material, row, columns):
             "row": _row_number(row), "header_row": material["header_row"]}
     if material.get("sheet"):
         base["sheet"] = material["sheet"]
-    locations = [{**base, "column": material["columns"][column], "column_name": column} for column in columns]
+    locations = ([{**base, "scope": "original_row_presence"}] if columns is None else
+                 [{**base, "column": material["columns"][column], "column_name": column} for column in columns])
     if root is None:
         return [{**item, "status": "source_root_required"} for item in locations]
     try:
@@ -123,11 +124,12 @@ def _table_origins(root, material, row, columns):
                 if header[index] != material["id_column"] or str(values[index]) != row["key"]:
                     raise ValueError("original record identity mismatch")
             for item in locations:
-                index = item["column"] - 1
-                if index < 0 or header[index] != item["column_name"] or header.count(header[index]) != 1:
-                    raise ValueError("original column header mismatch")
-                value = values[index]
-                item["value"] = value.isoformat() if hasattr(value, "isoformat") else value
+                if columns is not None:
+                    index = item["column"] - 1
+                    if index < 0 or header[index] != item["column_name"] or header.count(header[index]) != 1:
+                        raise ValueError("original column header mismatch")
+                    value = values[index]
+                    item["value"] = value.isoformat() if hasattr(value, "isoformat") else value
                 item["status"] = "resolved"
             return locations
         except ImportError:
@@ -137,14 +139,16 @@ def _table_origins(root, material, row, columns):
     return [{**{k: v for k, v in item.items() if k != "value"}, "status": status} for item in locations]
 
 
-def locate_origins(store, entry, pointer, row=None, source_root=None):
+def locate_origins(store, entry, pointer, row=None, source_root=None, *, transform=None):
     if not entry.get("origins_sha256"):
         return {"status": "not_recorded"}
     try:
         value = _map(store, entry)
+        if transform:
+            value = transform(value)
         if (value["format"] == "jsonl") != (row is not None):
             raise ValueError("input row is required only for JSONL")
-        json_value(store.get(entry["sha256"]), pointer, row)
+        field = json_value(store.get(entry["sha256"]), pointer, row)
         root = Path(source_root).resolve(strict=True) if source_root is not None else None
         record = str(row) if row is not None else ""
         origins = []
@@ -161,6 +165,18 @@ def locate_origins(store, entry, pointer, row=None, source_root=None):
             columns = columns.get(name, []) if columns is not None else [name] if name in material["columns"] else []
             if columns:
                 origins.extend(_table_origins(root, material, rule["rows"][record], columns))
+        for rule in value.get("row_inventories", []):
+            if (not isinstance(field, str) or field not in rule["table_prefixes"]
+                    or not re.fullmatch(re.escape(rule["prefix"]) + r"/(0|[1-9][0-9]*)", pointer)):
+                continue
+            prefix = rule["table_prefixes"][field]
+            tables = [table for table in value.get("tables", []) if table["prefix"] == prefix and record in table["rows"]]
+            if len(tables) > 1:
+                return {"status": "ambiguous"}
+            if tables:
+                table, = tables
+                origins.extend(_table_origins(root, value["materials"][table["material"]],
+                                              table["rows"][record], None))
         for link in value.get("links", []):
             if link.get("row") == row and link["pointer"] == pointer:
                 materials = {material["sha256"]: material for material in value["materials"].values()}

@@ -52,7 +52,7 @@ def test_hcc_original_cells_follow_target_and_cohort_rows(tmp_path):
 
     from ama.evidence.origins import locate_origins
     from ama.evidence.sources import BlobStore
-    from ama.hcc_origins import build_origin_maps
+    from ama.hcc_origins import build_origin_maps, hcc_row_inventories
     from ama.importers.hcc_source import EVENT_COL, INITIAL, LABS, MATCH_FIELDS, SEQUENCES, audit_endpoint
 
     nas, source = tmp_path / "nas", tmp_path / "release"
@@ -86,7 +86,8 @@ def test_hcc_original_cells_follow_target_and_cohort_rows(tmp_path):
         json.dumps({"episode_id": f"case-{i}", "source_id": str(i), "legacy_patient_id": f"legacy-{i}"}) + "\n"
         for i in (1, 2)), encoding="utf-8")
     rows = [{"id": f"case-{i}", "clinical": {name: row.get(name) for name in INITIAL + LABS},
-             "features": {sequence: {"entropy": value} for sequence in SEQUENCES}}
+             "features": {sequence: {"entropy": value} for sequence in SEQUENCES},
+             "available_sequences": list(SEQUENCES)}
             for i, row, value in zip((1, 2), raw_rows, (1.2, 3.4))]
     target = put(source, "target.json", rows[0])
     cohort = source / "cohort.jsonl"
@@ -104,6 +105,15 @@ def test_hcc_original_cells_follow_target_and_cohort_rows(tmp_path):
         assert (cell["row"], cell["column"], cell["value"]) == (3, 2, "1.2")
         cell, = locate_origins(store, cohort_entry, ptr, row=1, source_root=nas)["sources"]
         assert (cell["row"], cell["column"], cell["value"]) == (2, 2, "3.4")
+    scan, = locate_origins(store, target_entry, "/available_sequences/0", source_root=nas)["sources"]
+    assert (scan["scope"], scan["row"], scan["status"]) == ("original_row_presence", 3, "resolved")
+    assert scan["file"].endswith("/tumor_DWI_rad_features.csv")
+    assert "column" not in scan
+    previous = {k: v for k, v in maps[target.name].items() if k != "row_inventories"}
+    legacy = {**target_entry, "origins_sha256": store.json(previous)}
+    backfilled, = locate_origins(store, legacy, "/available_sequences/0", source_root=nas,
+                                 transform=hcc_row_inventories)["sources"]
+    assert backfilled == scan
     endpoint, = locate_origins(store, cohort_entry, "/endpoint/time_days", row=1, source_root=nas)["sources"]
     assert (endpoint["row"], endpoint["column_name"], endpoint["value"]) == (4, "RFS_time", 900)
     xlsx.write_bytes(b"replacement workbook")
