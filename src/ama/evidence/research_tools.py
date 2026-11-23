@@ -43,11 +43,14 @@ class ResearchSources:
         name = program.removeprefix("/work/")
         script, _ = read_bytes(self.session.runtime.work, name, source_limit=RESPONSE_LIMIT, limit=RESPONSE_LIMIT)
         code_sha256 = self.store.put(script)
-        execution_id = self.trace.event("execution_started", mode="tracked_python", program=program,
+        is_r = Path(name).suffix.lower() == ".r"
+        mode = "tracked_r" if is_r else "tracked_python"
+        execute = self.session.runtime.execute_r if is_r else self.session.runtime.execute_python
+        execution_id = self.trace.event("execution_started", mode=mode, program=program,
                                         code_sha256=code_sha256, inputs=declared,
                                         untracked_dependencies="unknown")
         try:
-            result = self.session.runtime.execute_python(script, inputs)
+            result = execute(script, inputs)
         except BaseException as exc:
             self.trace.event("execution_finished", execution_id=execution_id, status="unknown",
                              reason=type(exc).__name__)

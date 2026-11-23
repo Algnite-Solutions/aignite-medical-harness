@@ -137,6 +137,12 @@ missing/stale/mismatched/incomplete receipts, before a model request. Synthetic
 configuration is for explicitly synthetic fixtures only. Re-run contracts after
 changing runtime/policy sources or the image; do not hand-edit passing receipts.
 
+When using a local RootlessKit Docker engine whose container IPs are only
+reachable within its network namespace, set `AMA_RESEARCH_ROOTLESS_PID` to
+that engine's local `dockerd` PID for both validation and inference. The
+controller relays SWE-ReX traffic through a case-local loopback socket. The
+container remains non-root and uses the same internal network and firewall.
+
 ## Isolation, limits and sealing
 
 Each case has a private Docker `--internal` network and no published ports. On the

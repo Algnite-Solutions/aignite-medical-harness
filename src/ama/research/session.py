@@ -418,12 +418,12 @@ class ResearchSession:
 
                 sources = ResearchSources(self)
                 system += ('\nThe submission also requires a claims field. ' + CLAIMS_PROMPT
-                           + '\nFor a calculation, write a Python program with sandbox_write_file, then use '
+                           + '\nFor a calculation, write a Python (.py) or R (.R) program with sandbox_write_file, then use '
                            'sandbox_exec with program, staged input paths, and output JSON Pointers. '
                            'The program receives the input paths as argv and prints one JSON object. '
                            'Cite the returned field IDs. A verified PDF read alone permits a document-only submission.')
                 strings = {'type': 'array', 'items': text, 'maxItems': 32}
-                tools[0] = tool('sandbox_exec', 'Execute a shell command or tracked Python with staged inputs and JSON fields.',
+                tools[0] = tool('sandbox_exec', 'Execute a shell command or tracked Python/R with staged inputs and JSON fields.',
                                 {'command': text, 'program': text, 'inputs': strings, 'pointers': strings},
                                 sources.execute, [])
                 tools.append(tool('research_read_pdf', 'Read sentences from a page of an approved staged PDF.',
