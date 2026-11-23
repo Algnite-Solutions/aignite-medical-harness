@@ -421,11 +421,20 @@ class ResearchSession:
                            + '\nFor a calculation, write a Python (.py) or R (.R) program with sandbox_write_file, then use '
                            'sandbox_exec with program, staged input paths, and output JSON Pointers. '
                            'The program receives the input paths as argv and prints one JSON object. '
-                           'Cite the returned field IDs. A verified PDF read alone permits a document-only submission.')
+                           'Cite the returned field IDs. For a fact read directly from a staged JSON or JSONL field, '
+                           'use research_read_fields and cite the returned field ID. A verified read permits a '
+                           'submission based on reading alone.')
                 strings = {'type': 'array', 'items': text, 'maxItems': 32}
                 tools[0] = tool('sandbox_exec', 'Execute a shell command or tracked Python/R with staged inputs and JSON fields.',
                                 {'command': text, 'program': text, 'inputs': strings, 'pointers': strings},
                                 sources.execute, [])
+                fields = {'type': 'array', 'minItems': 1, 'maxItems': 16,
+                          'items': {'type': 'object', 'additionalProperties': False,
+                                    'properties': {'pointer': text, 'row': {'type': 'integer', 'minimum': 1}},
+                                    'required': ['pointer']}}
+                tools.append(tool('research_read_fields', 'Read named scalar fields from a staged JSON or JSONL file. '
+                                  'Use a JSON Pointer and, for JSONL, its one-based row. Returns evidence IDs.',
+                                  {'path': text, 'fields': fields}, sources.read_fields))
                 tools.append(tool('research_read_pdf', 'Read sentences from a page of an approved staged PDF.',
                                   {'path': text, 'page': {'type': 'integer', 'minimum': 1},
                                    'start': {'type': 'integer', 'minimum': 0}}, sources.read_pdf, ['path', 'page']))

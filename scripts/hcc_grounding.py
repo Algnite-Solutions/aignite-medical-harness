@@ -78,6 +78,7 @@ def main(argv=None):
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--image', required=True)
     parser.add_argument('--isolation-receipt', type=Path, required=True)
+    parser.add_argument('--source-root', type=Path, help='authorized NAS data root for original cell lookup')
     args = parser.parse_args(argv)
     source, archive = args.source.resolve(), args.archive.resolve()
     out = args.out.absolute()
@@ -96,6 +97,7 @@ def main(argv=None):
             with_references = condition == 'paper_code'
             prepared = prepare_case(source, row['episode'], out / group / condition, image=args.image,
                                     isolation_receipt=args.isolation_receipt, condition=condition, grounding=True,
+                                    source_root=args.source_root,
                                     references=reference_dir if with_references else None,
                                     reference_hashes=lock['reference_hashes'] if with_references else None)
             row['prepared'] = Path(prepared['case_directory']).relative_to(out).as_posix()

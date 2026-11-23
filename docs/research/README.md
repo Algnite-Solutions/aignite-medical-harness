@@ -143,6 +143,32 @@ that engine's local `dockerd` PID for both validation and inference. The
 controller relays SWE-ReX traffic through a case-local loopback socket. The
 container remains non-root and uses the same internal network and firewall.
 
+### Look up original material
+
+An onboarded dataset can attach an `origins` path and SHA-256 to a research input.
+AMA saves that map with the exact staged input version. The controller retains the
+map while the sandbox receives only the approved input files.
+`research_read_fields` records each scalar JSON or JSONL field returned to the model.
+Look up its evidence ID with the original data root to verify the source file hash
+and the original row and column. Calculations that execute arbitrary Python or R
+record input files and report the field-read scope as unknown.
+
+For HCC, use `prepare-case --grounding --source-root /mnt/nas/data` or the same
+`--source-root` with `scripts.hcc_grounding`. Preparation checks the approved
+clinical workbook, baseline alignment and MRI feature tables against the import
+lock, then binds their selectors to `target.json` and `cohort.jsonl`. Query a
+specific input field from a calculated claim with the normal evidence command.
+
+```sh
+ama evidence lookup RUN --episode EP --claim CLAIM --evidence EVIDENCE \
+  --source-root /mnt/nas/data --input /input/cohort/target.json --pointer /clinical/Age
+```
+
+For JSONL inputs, pass `--row` with the one-based input line number. Original CSV
+rows count records including the header. XLSX locations include the worksheet and
+one-based row and column. Install `ama[hcc]` to read XLSX source cells. Lookup
+reports unavailable source maps and changes to original file versions.
+
 ## Isolation, limits and sealing
 
 Each case has a private Docker `--internal` network and no published ports. On the

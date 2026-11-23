@@ -61,7 +61,7 @@ def validate_record(row, *, labeled):
 
 
 def prepare_case(source, episode_id, out, *, image='ama-scientific-research:swerex-1.4.0', isolation_receipt=None,
-                 condition='research', references=None, reference_hashes=None, grounding=False):
+                 condition='research', references=None, reference_hashes=None, grounding=False, source_root=None):
     """One shared cohort copy per export root; one small configuration per case."""
     if condition not in {'research', 'target_only', 'paper_code'}:
         raise ValueError('unknown HCC condition')
@@ -178,6 +178,17 @@ def prepare_case(source, episode_id, out, *, image='ama-scientific-research:swer
         if shared_file is not None:
             cfg_inputs.append({'name': 'cohort.jsonl', 'path': str(shared_file.resolve()), 'sha256': _sha(shared_file)})
             file_list.append({'path': '../../../shared/' + shared_file.name, 'sha256': _sha(shared_file), 'evidence_id': 'research_cohort'})
+        if grounding and source_root is not None:
+            from .hcc_origins import build_origin_maps
+
+            maps = build_origin_maps(source, source_root, inputs / 'target.json', shared_file)
+            map_dir = case / 'source-maps'
+            map_dir.mkdir(mode=0o700)
+            for item in cfg_inputs:
+                mapping = maps['target.json' if item['name'] == 'target.json' else shared_file.name]
+                path = map_dir / (item['name'] + '.json')
+                _json(path, mapping)
+                item['origins'] = {'path': str(path.relative_to(case)), 'sha256': _sha(path)}
         if condition != 'research':
             cfg_inputs.append({'name': 'analysis-instructions.txt', 'path': 'inputs/analysis-instructions.txt',
                                'sha256': _sha(inputs / 'analysis-instructions.txt')})
@@ -250,6 +261,7 @@ def main(argv=None):
     prepare.add_argument('--references', type=Path)
     prepare.add_argument('--reference-lock', type=Path, help='JSON object with reference_hashes')
     prepare.add_argument('--grounding', action='store_true', help='use the AMA claim-level evidence protocol')
+    prepare.add_argument('--source-root', type=Path, help='authorized NAS data root for Grounding source maps')
     validate = commands.add_parser('validate-decision', help='validate a standalone Codex Decision, without scoring')
     validate.add_argument('--case-dir', type=Path, required=True)
     validate.add_argument('--decision', type=Path, required=True)
@@ -270,7 +282,7 @@ def main(argv=None):
                   'research_count': len(result['research_ids']), 'previous17_count': len(result['previous17_ids'])}
     elif args.command == 'prepare-case':
         result = prepare_case(args.source, args.episode, args.out, image=args.image, isolation_receipt=args.isolation_receipt,
-            condition=args.condition, references=args.references, grounding=args.grounding,
+            condition=args.condition, references=args.references, grounding=args.grounding, source_root=args.source_root,
             reference_hashes=json.loads(args.reference_lock.read_text())['reference_hashes'] if args.reference_lock else None)
     else:
         result = validate_decision(args.case_dir, args.decision)

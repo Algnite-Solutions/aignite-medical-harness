@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import re
 
-from .sources import canonical, material, pointer_get, stable_id
+from .sources import canonical, json_value, material, pointer_get, stable_id
 from ..research.files import RESPONSE_LIMIT, SOURCE_LIMIT, read_bytes
 from ..tools import ToolResult
 
@@ -25,10 +25,54 @@ class ResearchSources:
         staged = self.session.root / "input" / name
         self.store.put_file(staged, identity)
         entry = {"path": path, "sha256": identity}
+        if name.startswith("cohort/"):
+            for item in self.session.config.inputs:
+                if name == "cohort/" + item.name and item.origins:
+                    self.store.put_file(item.origins.path, item.origins.sha256)
+                    entry["origins_sha256"] = item.origins.sha256
+                    break
         if path == "/input/context.json":
             context = json.loads(self.store.get(identity))
             entry["released_sources"] = self.session.parent_evidence.context_sources(context)
         return entry
+
+    def read_fields(self, path, fields):
+        if not isinstance(fields, list) or not 1 <= len(fields) <= 16:
+            raise ValueError("request between one and sixteen fields")
+        entry = self._input(path)
+        row_format = path.endswith(".jsonl")
+        selectors = []
+        for field in fields:
+            if (not isinstance(field, dict) or set(field) - {"row", "pointer"}
+                    or not isinstance(field.get("pointer"), str) or not field["pointer"].startswith("/")
+                    or (row_format and (type(field.get("row")) is not int or field["row"] < 1))
+                    or (not row_format and "row" in field)):
+                raise ValueError("use a JSON Pointer and a one-based row only for JSONL")
+            selectors.append({"kind": "jsonl" if row_format else "json", **field})
+        raw = self.store.get(entry["sha256"])
+        rows = raw.splitlines() if row_format else None
+        sources, values = {}, []
+        try:
+            for selector in selectors:
+                pointer = selector["pointer"]
+                row = selector.get("row")
+                field = json_value(rows[row - 1] if rows is not None else raw, pointer)
+                if isinstance(field, (dict, list)):
+                    raise ValueError("a structured read must select a scalar field")
+                source = {**entry, "material_id": f"input:{entry['sha256']}",
+                          "media": "application/x-ndjson" if row_format else "application/json",
+                          "selector": selector, "access": "structured_read"}
+                eid = stable_id(source)
+                sources[eid] = source
+                values.append({"evidence_id": eid, "value": field, "selector": selector})
+            response = canonical({"fields": values})
+            if len(response) > RESPONSE_LIMIT // 4:
+                raise ValueError("structured read output is too large")
+        except (KeyError, IndexError, TypeError) as exc:
+            raise ValueError("structured field does not exist") from exc
+        self.trace.event("structured_read", input=entry, selectors=selectors)
+        self.session.verified_read = True
+        return ToolResult(response.decode(), evidence_ids=list(sources), evidence_sources=sources)
 
     def execute(self, command=None, program=None, inputs=None, pointers=None):
         if command is not None:

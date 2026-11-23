@@ -8,6 +8,7 @@ import sys
 
 from .sources import BlobStore, canonical, resolve_source, stable_id
 from .ledger import _sent_at, claims_from
+from .origins import describe_origins, locate_origins
 
 
 def _check_event(row, seq, run_id, episodes):
@@ -35,13 +36,14 @@ def _check_event(row, seq, run_id, episodes):
 
 
 class Resolver:
-    def __init__(self, run_dir):
+    def __init__(self, run_dir, *, source_root=None):
         run = Path(run_dir)
         manifest = json.loads((run / "manifest.json").read_bytes())
         self.recorded = manifest.get("grounding_schema_version") == 1
         self.episodes = set(manifest["episode_ids"])
         self.root = run / "grounding"
         self.store = BlobStore(self.root)
+        self.source_root = source_root
         self.events = {}
         self.incomplete_reason = None
         if self.recorded:
@@ -131,7 +133,7 @@ class Resolver:
         return {**row, "handoff_id": ids[0], "status": "handoff", "submission": sealed,
                 "delivered_content": response}
 
-    def _source(self, claim, evidence_id, releases):
+    def _source(self, claim, evidence_id, releases, input_location):
         candidates = releases or [
             row for row in self.events.values()
             if row["kind"] == "release" and row["episode_id"] == claim["episode_id"]
@@ -155,6 +157,10 @@ class Resolver:
         if evidence_id.startswith("ev_") and evidence_id != stable_id(source):
             return {**source, "status": "version_mismatch"}
         resolved = resolve_source(self.store, source)
+        if source.get("access") == "structured_read" and resolved["status"] == "resolved":
+            selector = source["selector"]
+            resolved["upstream"] = locate_origins(self.store, source, selector["pointer"],
+                                                  selector.get("row"), self.source_root)
         if source.get("derivation") and resolved["status"] == "resolved":
             derived = dict(source["derivation"])
             try:
@@ -162,23 +168,34 @@ class Resolver:
                 if (not started or started["kind"] != "execution_started"
                         or started["episode_id"] != claim["episode_id"]
                         or started["code_sha256"] != derived["code_sha256"]
+                        or started["inputs"] != derived["inputs"]
                         or not any(row["kind"] == "execution_finished" and row["status"] == "ok"
                                    and row["episode_id"] == claim["episode_id"]
                                    and row["agent_id"] == started["agent_id"]
                                    and row["execution_id"] == derived["execution_id"]
                                    and row["stdout_sha256"] == source["sha256"]
+                                   and row["inputs"] == derived["inputs"]
                                    for row in self.events.values())):
                     raise ValueError("missing or inconsistent execution events")
                 derived["code"] = self.store.get(derived["code_sha256"]).decode()
                 for entry in derived["inputs"]:
                     self.store.check(entry["sha256"])
                 derived["status"] = "verified"
-            except (ValueError, OSError):
+                derived["field_read_status"] = "unknown"
+                derived["input_origins"] = {entry["path"]: describe_origins(self.store, entry)
+                                            for entry in derived["inputs"]}
+                if input_location:
+                    path, pointer, row = input_location
+                    entry = next((entry for entry in derived["inputs"] if entry["path"] == path), None)
+                    derived["input_location"] = (
+                        {"path": path, **locate_origins(self.store, entry, pointer, row, self.source_root)}
+                        if entry else {"status": "input_not_recorded", "path": path})
+            except (ValueError, OSError, KeyError, TypeError):
                 derived["status"] = "missing_or_invalid"
             resolved["derivation"] = derived
         return resolved
 
-    def lookup(self, episode, claim_id, evidence_id=None):
+    def lookup(self, episode, claim_id, evidence_id=None, *, input_location=None):
         self._scope(episode)
         if self.incomplete_reason:
             return {"status": "incomplete", "reason": self.incomplete_reason}
@@ -203,7 +220,7 @@ class Resolver:
                                              and eid in row["evidence_ids"]]
             bindings.append({"evidence_id": eid, "visibility": "visible" if releases else "unconfirmed",
                              "release_ids": [row["event_id"] for row in releases],
-                             "handoff": handoff, "source": self._source(claim, eid, releases)})
+                             "handoff": handoff, "source": self._source(claim, eid, releases, input_location)})
         return {"status": "recorded", "claim": {**claim, "claim_id": claim_id}, "references": bindings}
 
 
@@ -217,11 +234,20 @@ def main(argv):
         if name == "lookup":
             command.add_argument("--claim", required=True)
             command.add_argument("--evidence")
+            command.add_argument("--source-root", type=Path)
+            command.add_argument("--input")
+            command.add_argument("--pointer")
+            command.add_argument("--row", type=int)
     args = parser.parse_args(argv)
     try:
-        resolver = Resolver(args.run)
+        input_location = None
+        if args.command == "lookup" and (args.input is not None or args.pointer is not None or args.row is not None):
+            if not args.input or not args.pointer or not args.evidence or (args.row is not None and args.row < 1):
+                raise ValueError("input lookup requires --evidence, --input, --pointer and an optional positive --row")
+            input_location = (args.input, args.pointer, args.row)
+        resolver = Resolver(args.run, source_root=getattr(args, "source_root", None))
         value = (resolver.claims(args.episode) if args.command == "claims"
-                 else resolver.lookup(args.episode, args.claim, args.evidence))
+                 else resolver.lookup(args.episode, args.claim, args.evidence, input_location=input_location))
         print(json.dumps(value, ensure_ascii=False, indent=2))
         return int(value["status"] == "incomplete")
     except (ValueError, OSError, KeyError, TypeError) as exc:

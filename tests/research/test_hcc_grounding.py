@@ -45,3 +45,66 @@ def test_lock_hcc_grounding_preserves_frozen_formal_and_paired_historical_cases(
     put(archive / 'target_only' / ids[0], 'research/job/input/cohort/target.json', {'id': ids[1]})
     with pytest.raises(ValueError, match='input hash/path drift'):
         lock_cohorts(source, archive)
+
+
+def test_hcc_original_cells_follow_target_and_cohort_rows(tmp_path):
+    from openpyxl import Workbook
+
+    from ama.evidence.origins import locate_origins
+    from ama.evidence.sources import BlobStore
+    from ama.hcc_origins import build_origin_maps
+    from ama.importers.hcc_source import EVENT_COL, INITIAL, LABS, MATCH_FIELDS, SEQUENCES, audit_endpoint
+
+    nas, source = tmp_path / "nas", tmp_path / "release"
+    raw = nas / "raw/hcc-prognosis/radiomics/20261104-v1"
+    (raw / "features").mkdir(parents=True)
+    xlsx = nas / "incoming/HCC多组学数据/临床数据.xlsx"
+    xlsx.parent.mkdir(parents=True)
+    book = Workbook()
+    book.active.title = "Clinical"
+    header = ["ID", *dict.fromkeys((*INITIAL, *LABS, *MATCH_FIELDS,
+                                    "RFS_time", "OS_time", "RFS_status", "OS_status", EVENT_COL))]
+    raw_rows = [{"ID": i, "Age": 50 + i, "RFS_time": 900, "OS_time": 950,
+                 "RFS_status": 0, "OS_status": 0} for i in (1, 2)]
+    book.active.append(["source"])
+    book.active.append(header)
+    for row in raw_rows:
+        book.active.append([row.get(name) for name in header])
+    book.save(xlsx)
+    baseline = raw / "baseline.csv"
+    baseline.write_text("patient_id,Age\nlegacy-1,51\nlegacy-2,52\n", encoding="utf-8")
+    hashes = {"clinical": _sha(xlsx), "baseline": _sha(baseline), "features": {}}
+    for sequence in SEQUENCES:
+        feature = raw / "features" / f"tumor_{sequence.replace('-', '_')}_rad_features.csv"
+        feature.write_text("patient_id,entropy\nlegacy-2,3.4\nlegacy-1,1.2\n", encoding="utf-8")
+        hashes["features"][sequence] = _sha(feature)
+    put(source, "import_report.json", {"source_sha256": hashes})
+    put(source, "split-lock.json", {"source_sha256": hashes})
+    private = source / "private"
+    private.mkdir()
+    (private / "identity-index.jsonl").write_text("".join(
+        json.dumps({"episode_id": f"case-{i}", "source_id": str(i), "legacy_patient_id": f"legacy-{i}"}) + "\n"
+        for i in (1, 2)), encoding="utf-8")
+    rows = [{"id": f"case-{i}", "clinical": {name: row.get(name) for name in INITIAL + LABS},
+             "features": {sequence: {"entropy": value} for sequence in SEQUENCES}}
+            for i, row, value in zip((1, 2), raw_rows, (1.2, 3.4))]
+    target = put(source, "target.json", rows[0])
+    cohort = source / "cohort.jsonl"
+    cohort.write_text(json.dumps({**rows[1], "endpoint": audit_endpoint(raw_rows[1])}) + "\n", encoding="utf-8")
+    maps = build_origin_maps(source, nas, target, cohort)
+    store = BlobStore(tmp_path / "evidence")
+    target_entry = {"sha256": store.put(target.read_bytes()), "origins_sha256": store.json(maps[target.name])}
+    cohort_entry = {"sha256": store.put(cohort.read_bytes()), "origins_sha256": store.json(maps[cohort.name])}
+
+    age, = locate_origins(store, target_entry, "/clinical/Age", source_root=nas)["sources"]
+    assert (age["sheet"], age["row"], age["column"], age["value"]) == ("Clinical", 3, 3, 51)
+    for sequence in SEQUENCES:
+        ptr = f"/features/{sequence}/entropy"
+        cell, = locate_origins(store, target_entry, ptr, source_root=nas)["sources"]
+        assert (cell["row"], cell["column"], cell["value"]) == (3, 2, "1.2")
+        cell, = locate_origins(store, cohort_entry, ptr, row=1, source_root=nas)["sources"]
+        assert (cell["row"], cell["column"], cell["value"]) == (2, 2, "3.4")
+    endpoint, = locate_origins(store, cohort_entry, "/endpoint/time_days", row=1, source_root=nas)["sources"]
+    assert (endpoint["row"], endpoint["column_name"], endpoint["value"]) == (4, "RFS_time", 900)
+    xlsx.write_bytes(b"replacement workbook")
+    assert locate_origins(store, target_entry, "/clinical/Age", source_root=nas)["status"] == "version_mismatch"

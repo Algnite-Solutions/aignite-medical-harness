@@ -88,27 +88,32 @@ def tool(name, args, identifier):
 
 
 class GroundedChild(FakeModel):
-    def __init__(self, pdf):
+    def __init__(self, pdf, reads=False):
         super().__init__()
         self.pdf = pdf
+        self.reads = reads
 
     def complete(self, history, tools=None):
         step = len(self.requests)
         self.requests.append(history.copy())
         if self.pdf and step in (0, 1):
             return calls(tool("research_read_pdf", {"path": "/input/cohort/paper.pdf", "page": step + 1}, f"page{step}"))
-        if not self.pdf and step == 0:
+        if self.reads and step == 0:
+            return calls(tool("research_read_fields", {"path": "/input/cohort/values.jsonl",
+                             "fields": [{"row": 2, "pointer": "/amount"}]}, "read-cell"))
+        if not self.pdf and not self.reads and step == 0:
             code = ("import json, sys\nfrom pathlib import Path\n"
                     "values = json.loads(Path(sys.argv[1]).read_text())\n"
                     "print(json.dumps({'estimate': {'value': sum(values) / len(values)}}))\n")
             return calls(tool("sandbox_write_file", {"path": "analysis.py", "text": code}, "write-code"))
-        if not self.pdf and step == 1:
+        if not self.pdf and not self.reads and step == 1:
             return calls(tool("sandbox_exec", {"program": "analysis.py", "inputs": ["/input/cohort/values.json"],
                                                "pointers": ["/estimate/value"]}, "execute"))
-        if step == 2:
+        if step == (1 if self.reads else 2):
             result = json.loads(history[-1]["content"])["result"]
             self.selected_id = (result["sentences"][-1] if self.pdf else result["fields"][0])["evidence_id"]
-            submission = {"findings": {"value": 20 if self.pdf else 0.32}, "method": "Synthetic fixture",
+            value = 20 if self.pdf else result["fields"][0]["value"]
+            submission = {"findings": {"value": value}, "method": "Synthetic fixture",
                           "limitations": ["Synthetic data"], "artifacts": [],
                           "claims": [{"claim": "Observed result", "evidence_ids": [self.selected_id]}]}
             return calls(tool("sandbox_write_file", {"path": "result.json", "text": json.dumps(submission)}, "write-sub"))
@@ -129,28 +134,45 @@ class GroundedParent(FakeModel):
                         {"claim": "The original evidence was presented.", "evidence_ids": ["values"]}]})}
 
 
-@pytest.mark.parametrize("pdf", [True, False])
-def test_delegated_evidence_lookup(tmp_path, monkeypatch, pdf):
+@pytest.mark.parametrize(("pdf", "reads"), [(True, False), (False, False), (False, True)])
+def test_delegated_evidence_lookup(tmp_path, monkeypatch, pdf, reads):
     from ama.research import session
 
     portable_fixture_io(monkeypatch)
-    child = GroundedChild(pdf)
+    child = GroundedChild(pdf, reads)
     monkeypatch.setattr(session, "DockerRuntime", EvidenceRuntime)
     monkeypatch.setattr(session.Model, "from_config", lambda *_args, **_kwargs: child)
-    fixture = tmp_path / ("paper.pdf" if pdf else "values.json")
+    fixture = tmp_path / ("paper.pdf" if pdf else "values.jsonl" if reads else "values.json")
     if pdf:
         make_pdf(fixture)
+    elif reads:
+        fixture.write_bytes(b'{"amount":0.48}\n{"amount":0.16}\n')
     else:
         fixture.write_text("[0.16, 0.48]", encoding="utf-8")
     digest = sha256(fixture.read_bytes()).hexdigest()
-    options = config(inputs=[{"name": fixture.name, "path": fixture, "sha256": digest}])
+    settings = {"name": fixture.name, "path": fixture, "sha256": digest}
+    if not pdf:
+        original = tmp_path / "original.csv"
+        original.write_bytes(b"id,amount\nother,0.48\nwanted,0.16\n")
+        mapping = {"schema": "ama-input-origins-v1", "input_sha256": digest,
+                   "format": "jsonl" if reads else "json",
+                   "materials": {"o": {"file": "original.csv", "sha256": sha256(original.read_bytes()).hexdigest(),
+                                        "kind": "csv", "header_row": 1, "id_column": "id",
+                                        "columns": {"id": 1, "amount": 2}}},
+                   "tables": [{"prefix": "", "material": "o",
+                               "rows": {"2" if reads else "": {"number": 3, "key": "wanted"}},
+                               "columns": {"amount" if reads else "0": ["amount"]}}]}
+        path = tmp_path / "map.json"
+        path.write_bytes(json.dumps(mapping).encode())
+        settings["origins"] = {"path": path, "sha256": sha256(path.read_bytes()).hexdigest()}
+    options = config(inputs=[settings])
     ds = dataset(tmp_path / "dataset")
     episodes = ds / "episodes.jsonl"
     case = json.loads(episodes.read_bytes())
     case["turns"] = case["turns"][:1]
     episodes.write_text(json.dumps(case) + "\n", encoding="utf-8")
     run = execute(ds, GroundedParent(), research_config=options, grounding=True, runs_root=tmp_path / "runs")
-    resolver = Resolver(run)
+    resolver = Resolver(run, source_root=tmp_path)
     final = [claim for claim in resolver.claims("case")["claims"] if claim["stage"] == "final"]
     assert len(final) == 2, (run / "diagnostics.jsonl").read_text()
     primary = resolver.lookup("case", final[0]["claim_id"])["references"][0]
@@ -164,13 +186,30 @@ def test_delegated_evidence_lookup(tmp_path, monkeypatch, pdf):
         assert primary["source"]["selector"]["page"] == 2
         assert primary["source"]["pdf_sha256"] == digest
         assert primary["source"]["value"] == "The study included 20 records."
+    elif reads:
+        assert primary["source"]["access"] == "structured_read"
+        assert primary["source"]["value"] == 0.16
+        assert primary["source"]["selector"] == {"kind": "jsonl", "row": 2, "pointer": "/amount"}
+        origin = primary["source"]["upstream"]
     else:
         assert primary["source"]["value"] == 0.32
         assert primary["source"]["selector"]["pointer"] == "/estimate/value"
         proof = primary["source"]["derivation"]
         assert proof["status"] == "verified"
         assert "sum(values)" in proof["code"]
-        assert proof["inputs"] == [{"path": "/input/cohort/values.json", "sha256": digest}]
+        assert proof["inputs"] == [{"path": "/input/cohort/values.json", "sha256": digest,
+                                   "origins_sha256": settings["origins"]["sha256"]}]
+        assert proof["field_read_status"] == "unknown"
+        assert proof["input_origins"]["/input/cohort/values.json"]["status"] == "recorded"
+        checked = resolver.lookup("case", final[0]["claim_id"], child.selected_id,
+                                  input_location=("/input/cohort/values.json", "/0", None))
+        origin = checked["references"][0]["source"]["derivation"]["input_location"]
+    if not pdf:
+        assert origin["status"] == "resolved"
+        cell, = origin["sources"]
+        assert (cell["file"], cell["row"], cell["column"], cell["column_name"], cell["value"]) == (
+            "original.csv", 3, 2, "amount", "0.16"
+        )
     row = json.loads((run / "decisions.jsonl").read_bytes())
     assert row["output_validation"]["citations"] == "valid"
     assert row["decision"]["citations"] == [child.selected_id, "values"]
@@ -189,6 +228,30 @@ def test_pointer_requires_an_exact_location():
     assert pointer_get({"field/name": [{"~": 1}]}, "/field~1name/0/~0") == 1
     with pytest.raises(ValueError):
         pointer_get([1], "/00")
+
+
+def test_input_origin_can_reuse_an_exact_text_selector(tmp_path):
+    from ama.evidence.origins import locate_origins
+    from ama.evidence.sources import BlobStore
+
+    store = BlobStore(tmp_path / "grounding")
+    original = tmp_path / "article.txt"
+    original.write_bytes(b"First. Twenty records. Last.")
+    raw_hash = sha256(original.read_bytes()).hexdigest()
+    digest = store.put(b'{"excerpt":"Twenty records."}')
+    source = {"material_id": "article", "sha256": raw_hash, "media": "text/plain",
+              "selector": {"kind": "text", "start": 7, "end": 22,
+                           "quote": "Twenty records.", "prefix": "First. ", "suffix": " Last."}}
+    mapping = {"schema": "ama-input-origins-v1", "input_sha256": digest, "format": "json",
+               "materials": {"article": {"file": "article.txt", "sha256": raw_hash, "kind": "text"}},
+               "links": [{"pointer": "/excerpt", "source": source}]}
+    entry = {"sha256": digest, "origins_sha256": store.json(mapping)}
+    assert locate_origins(store, entry, "/excerpt")["status"] == "source_root_required"
+    resolved = locate_origins(store, entry, "/excerpt", source_root=tmp_path)
+    assert resolved["status"] == "resolved"
+    assert resolved["sources"][0]["value"] == "Twenty records."
+    original.write_bytes(b"Different source version")
+    assert locate_origins(store, entry, "/excerpt", source_root=tmp_path)["status"] == "version_mismatch"
 
 
 def test_image_region_maps_back_to_the_verified_original(tmp_path):

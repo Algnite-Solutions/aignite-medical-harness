@@ -33,6 +33,14 @@ def pointer_get(value, pointer):
     return value
 
 
+def json_value(raw, pointer, row=None):
+    if row is None:
+        return pointer_get(json.loads(raw), pointer)
+    if type(row) is not int or row < 1:
+        raise ValueError("JSONL row must be a one-based line number")
+    return pointer_get(json.loads(raw.splitlines()[row - 1]), pointer)
+
+
 class BlobStore:
     def __init__(self, root):
         self.root = Path(root) / "blobs"
@@ -136,7 +144,9 @@ def resolve_source(store, source):
         return {**source, "status": "version_mismatch"}
     try:
         kind = selector["kind"]
-        if kind in {"json", "record", "pdf_table"}:
+        if kind == "jsonl":
+            value = json_value(raw, selector["pointer"], selector["row"])
+        elif kind in {"json", "record", "pdf_table"}:
             obj = json.loads(raw)
             if kind == "record":
                 rows = pointer_get(obj, selector["records"])

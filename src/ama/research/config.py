@@ -8,11 +8,18 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+class InputOriginMap(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    path: Path
+    sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+
+
 class InputFile(BaseModel):
     model_config = ConfigDict(extra='forbid')
     name: str = Field(pattern=r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,100}$')
     path: Path
     sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+    origins: InputOriginMap | None = None
 
 
 class ResearchConfig(BaseModel):
@@ -62,6 +69,8 @@ class ResearchConfig(BaseModel):
             obj.isolation_receipt = (path.parent / obj.isolation_receipt).resolve()
         for item in obj.inputs:
             item.path = (path.parent / item.path).absolute()
+            if item.origins:
+                item.origins.path = (path.parent / item.origins.path).absolute()
         return obj
 
 
