@@ -53,7 +53,7 @@ def tool(name, description, properties, handler, required=None):
                 'required': list(properties) if required is None else required, 'additionalProperties': False}, handler)
 
 
-def validate_submission(raw):
+def validate_submission(raw, *, grounding=False):
     def bad_constant(value):
         raise ValueError('submission contains nonfinite JSON number')
     def unique_object(items):
@@ -64,7 +64,10 @@ def validate_submission(raw):
             result[key] = value
         return result
     value = json.loads(raw, parse_constant=bad_constant, object_pairs_hook=unique_object)
-    if not isinstance(value, dict) or set(value) != {'findings', 'method', 'limitations', 'artifacts'}:
+    fields = {'findings', 'method', 'limitations', 'artifacts'}
+    if grounding:
+        fields.add('claims')
+    if not isinstance(value, dict) or set(value) != fields:
         raise ValueError('submission requires exactly findings, method, limitations, artifacts')
     if not isinstance(value['findings'], (dict, list, str)) or not value['findings']:
         raise ValueError('findings must be a nonempty JSON object, list, or string')
@@ -99,10 +102,15 @@ def validate_submission(raw):
 
 
 class ResearchSession:
-    def __init__(self, config, provider, recorder, deadline, on_progress=None):
+    def __init__(self, config, provider, recorder, deadline, on_progress=None, parent_evidence=None):
         self.progress = on_progress if isinstance(on_progress, ProgressReporter) else ProgressReporter(on_progress)
         self.config, self.provider, self.recorder, self.deadline = config, provider, recorder, deadline
         self.id = uuid4().hex
+        self.parent_evidence = parent_evidence
+        self.evidence = (parent_evidence.log.lane(provider.episode_id, self.id, provider.turn_id)
+                         if parent_evidence else None)
+        self.verified_read = False
+        self.bundle = None
         self.root = recorder.run_dir / 'research' / self.id
         self.root.mkdir(parents=True, mode=0o700)
         self.runtime = None
@@ -259,12 +267,17 @@ class ResearchSession:
                 # Change only child-visible content, never calls/status/evidence.
                 message = self.child.history[-1]
                 original = message['content']
+                body, separator, citations = original.rpartition('\nCiteable evidence IDs: ')
+                if not (self.evidence and separator):
+                    body, citations = original, None
                 try:
-                    result = json.loads(original)
+                    result = json.loads(body)
                 except (ValueError, TypeError):
                     result = original
                 budget = self.budget_snapshot()
                 wrapped = {'result': result, 'budget': budget}
+                if citations:
+                    wrapped['evidence_ids'] = json.loads(citations)
                 if len(json_bytes(wrapped)) > RESPONSE_LIMIT:
                     budget_size = len(json_bytes(budget))
                     wrapped = {'result': bounded_text(original.encode(), RESPONSE_LIMIT - budget_size - 256),
@@ -280,12 +293,29 @@ class ResearchSession:
         result = self.runtime.execute(command)
         if result['exit_code'] == 0:
             self.successful_commands += 1
+        if self.evidence:
+            self.evidence.event('untracked_execution', command=command, exit_code=result['exit_code'],
+                                dependencies='unknown')
         return result
+
+    def read(self, path, offset=0, limit=RESPONSE_LIMIT):
+        result = self.runtime.read(path, offset=offset, limit=limit)
+        if not self.evidence or path != '/input/context.json' or offset or result.get('truncated'):
+            return result
+        try:
+            raw = result['text'].encode()
+            if digest(raw) != self.bundle['files'].get('context.json'):
+                return result
+            sources = self.parent_evidence.context_sources(json.loads(raw))
+        except (KeyError, ValueError, TypeError):
+            return result
+        return ToolResult(json.dumps(result, ensure_ascii=False), evidence_ids=list(sources),
+                          evidence_sources=sources)
 
     def submit(self, path):
         if self.sealed is not None:
             raise RuntimeError('research already sealed')
-        if not self.successful_commands:
+        if not (self.successful_commands or self.verified_read):
             raise ValueError('execute analysis successfully before submission')
         name = path.removeprefix('/work/')
         relative_name(name)
@@ -294,7 +324,12 @@ class ResearchSession:
         staging = self.root / 'seal-pending'
         try:
             raw, _ = read_bytes(self.runtime.work, name, source_limit=SUBMISSION_LIMIT, limit=SUBMISSION_LIMIT)
-            value = validate_submission(raw)
+            value = validate_submission(raw, grounding=bool(self.evidence))
+            if self.evidence:
+                self.evidence.claims(value['claims'], stage='submission_attempt', path=name)
+                unknown = {eid for claim in value['claims'] for eid in claim['evidence_ids']} - self.evidence.visible.keys()
+                if unknown:
+                    raise ValueError('submission cites evidence outside the producing request')
             staging.mkdir(mode=0o700)
             (staging / 'submission.json').write_bytes(raw)
             artifacts = []
@@ -340,6 +375,9 @@ class ResearchSession:
             item.chmod(0o400)
         final.chmod(0o500)
         self.sealed = sealed_result
+        if self.evidence:
+            self.evidence.claims(value['claims'], stage='sealed', path='submission.json')
+            self.submission_sha256 = self.evidence.store.put(raw)
         self.event('research_sealed', evidence_id=evidence_id, identity=identity)
         return {'status': 'sealed', 'evidence_id': evidence_id}
 
@@ -350,6 +388,7 @@ class ResearchSession:
             self.event('research_attempt', question=question, config=self.config.model_dump(mode='json'))
             self._progress('stage', {'stage': 'staging_inputs', 'path': str(self.root / 'input')})
             bundle = self.provider.materialize(self.root / 'input', check_deadline=self.deadline.remaining)
+            self.bundle = bundle
             self.event('research_bundle', identity=bundle)
             self._progress('stage', {'stage': 'starting_runtime', 'path': str(self.root / 'work')})
             self.runtime = DockerRuntime(self.config, self.root, self.deadline, self.event)
@@ -367,13 +406,34 @@ class ResearchSession:
                      {'command': text}, self.execute),
                 tool('sandbox_read_file', 'Read a bounded slice of a regular /input or /work file (source <=5 MiB).',
                      {'path': text, 'offset': {'type': 'integer', 'minimum': 0},
-                      'limit': {'type': 'integer', 'minimum': 1, 'maximum': 65536}}, self.runtime.read, ['path']),
+                     'limit': {'type': 'integer', 'minimum': 1, 'maximum': 65536}},
+                     self.read if self.evidence else self.runtime.read, ['path']),
                 tool('sandbox_write_file', 'Write UTF-8 text under /work.', {'path': text, 'text': text}, self.runtime.write),
                 tool('research_submit', 'Validate and irreversibly seal findings; success ends this job.', {'path': text}, self.submit),
             ]
-            self.child = Agent(DeadlineModel(model, self.deadline), system=CHILD_SYSTEM, tools=tools,
+            system = CHILD_SYSTEM
+            if self.evidence:
+                from ..evidence.ledger import CLAIMS_PROMPT
+                from ..evidence.research_tools import ResearchSources
+
+                sources = ResearchSources(self)
+                system += ('\nThe submission also requires a claims field. ' + CLAIMS_PROMPT
+                           + '\nFor a calculation, write a Python program with sandbox_write_file, then use '
+                           'sandbox_exec with program, staged input paths, and output JSON Pointers. '
+                           'The program receives the input paths as argv and prints one JSON object. '
+                           'Cite the returned field IDs. A verified PDF read alone permits a document-only submission.')
+                strings = {'type': 'array', 'items': text, 'maxItems': 32}
+                tools[0] = tool('sandbox_exec', 'Execute a shell command or tracked Python with staged inputs and JSON fields.',
+                                {'command': text, 'program': text, 'inputs': strings, 'pointers': strings},
+                                sources.execute, [])
+                tools.append(tool('research_read_pdf', 'Read sentences from a page of an approved staged PDF.',
+                                  {'path': text, 'page': {'type': 'integer', 'minimum': 1},
+                                   'start': {'type': 'integer', 'minimum': 0}}, sources.read_pdf, ['path', 'page']))
+                tools.append(self.evidence.record_claims_tool())
+            self.child = Agent(DeadlineModel(model, self.deadline), system=system, tools=tools,
                                max_calls=self.config.child_calls, on_event=self._child_event, on_response=self._child_response,
                                on_model_error=self._retry_model_error,
+                               evidence=self.evidence,
                                stop_after_tool=lambda: self.terminal or self.runtime.closed or bool(getattr(self.runtime, 'abort_reason', None)))
             budget = self.budget_snapshot()
             self.event('research_budget', phase='initial', budget=budget)
@@ -383,6 +443,13 @@ class ResearchSession:
                 raise RuntimeError('research ended without a sealed submission')
             result = self.sealed
             outcome = 'success'
+            if self.evidence:
+                cited = (eid for claim in result['result']['claims'] for eid in claim['evidence_ids'])
+                sources = self.evidence.visible_sources(cited)
+                return ToolResult(json.dumps(result, ensure_ascii=False),
+                                  evidence_ids=[result['evidence_id'], *sources], evidence_sources=sources,
+                                  handoff={'job_id': self.id, 'submission_sha256': self.submission_sha256,
+                                           'delegation_id': self.delegation_id})
             return ToolResult(json.dumps(result, ensure_ascii=False), evidence_ids=[result['evidence_id']])
         except KeyboardInterrupt:
             outcome, category = 'cancelled', 'KeyboardInterrupt'
@@ -440,14 +507,19 @@ class ObservedTool(Tool):
                   self.original.invoke_call(arguments, call_id))
         # This runs only on the controller thread after an accepted timely result.
         # A late background result never reaches the provider or Agent evidence set.
-        self.provider.diagnostic_result(self.name, result)
+        if self.owner and self.owner.evidence:
+            result = self.owner.evidence.annotate_tool(self.name, result)
+        evidence = self.owner.evidence if self.owner else None
+        self.provider.diagnostic_result(self.name, result,
+                                        request_id=evidence.last_tool_request_id if evidence else None)
         return result
 
 
 class EpisodeResearch:
-    def __init__(self, config, dataset_folder, episode_id, recorder, mode, on_progress=None):
+    def __init__(self, config, dataset_folder, episode_id, recorder, mode, on_progress=None, evidence=None):
         self.progress = on_progress if isinstance(on_progress, ProgressReporter) else ProgressReporter(on_progress)
         self.config, self.recorder = config, recorder
+        self.evidence = evidence
         self.provider = ResearchContextProvider(episode_id, dataset_folder, config.inputs)
         self.deadline = Deadline(config.case_seconds, config.cleanup_seconds) if mode == 'run' else None
         self.attempted = False
@@ -504,10 +576,13 @@ class EpisodeResearch:
     def compose(self, tools):
         if any(t.name == 'research_run' for t in tools):
             raise ValueError('diagnostic tool name research_run is reserved')
-        return [ObservedTool(t, self.provider, self) for t in tools] + [tool(
+        tools = [ObservedTool(t, self.provider, self) for t in tools] + [tool(
             'research_run', 'Delegate one research question per episode to an independent coding agent. '
             'Only successfully sealed findings become citable evidence; assess their limitations before use.',
             {'question': {'type': 'string', 'minLength': 1, 'maxLength': 16000}}, self.run)]
+        if self.evidence:
+            tools.append(self.evidence.record_claims_tool())
+        return tools
 
     def run(self, question):
         if self.should_stop():
@@ -520,7 +595,12 @@ class EpisodeResearch:
             raise ValueError('research question must contain 1..16000 characters')
         self.attempted = True
         deadline = self.deadline or Deadline(self.config.case_seconds, self.config.cleanup_seconds)
-        self.session = ResearchSession(self.config, self.provider, self.recorder, deadline, on_progress=self.progress)
+        self.session = ResearchSession(self.config, self.provider, self.recorder, deadline, on_progress=self.progress,
+                                       parent_evidence=self.evidence)
+        if self.evidence:
+            self.session.delegation_id = self.evidence.event(
+                'delegation', job_id=self.session.id, question=question,
+                request_id=self.evidence.last_request, tool_call_id=self.evidence.last_tool_call_id)
         self.recorder.event('research_attempt', episode_id=self.provider.episode_id,
                             turn_id=self.provider.turn_id, job_id=self.session.id)
         result = self.session.run(question)

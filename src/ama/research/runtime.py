@@ -67,7 +67,7 @@ def engine_identity(timeout=20):
 
 def policy_identity():
     package = Path(__file__).parent
-    files = [*sorted(package.glob('*.py')),
+    files = [*sorted(package.glob('*.py')), *sorted((package.parent / 'evidence').glob('*.py')),
              *(package.parent / n for n in ('agent.py', 'runner.py', 'model.py', 'responses_model.py'))]
     sources = {str(p.relative_to(package.parent)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
     return hashlib.sha256(json_bytes(sources)).hexdigest()
@@ -255,6 +255,54 @@ class DockerRuntime:
         write_bytes(self.audit, f'write-{index:04d}.json', json_bytes({'path': name, 'text': text}))
         self._workspace_size()
         return {'path': '/work/' + name, 'bytes': len(data)}
+
+    def execute_python(self, program, arguments):
+        """Execute frozen code and collect bounded stdout and stderr over the engine."""
+        import selectors
+
+        self._active()
+        if self.commands >= self.config.exec_calls:
+            raise ValueError('research execution budget exhausted')
+        self.commands += 1
+        script = f'.ama-grounding/program-{self.commands:04d}.py'
+        write_bytes(self.input, script, program, limit=RESPONSE_LIMIT)
+        command = ['python3', '-I', '/input/' + script, *arguments]
+        until = time.monotonic() + self._time(self.config.command_seconds)
+        output = {'stdout': bytearray(), 'stderr': bytearray()}
+
+        def remaining():
+            seconds = until - time.monotonic()
+            if seconds <= 0:
+                raise TimeoutError('tracked execution timed out')
+            return seconds
+
+        with subprocess.Popen(['docker', 'exec', self.name, *command],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+            try:
+                with selectors.DefaultSelector() as mux:
+                    for stream, name in ((process.stdout, 'stdout'), (process.stderr, 'stderr')):
+                        mux.register(stream, selectors.EVENT_READ, name)
+                    while mux.get_map():
+                        for key, _ in mux.select(remaining()):
+                            data = os.read(key.fd, 8192)
+                            if data:
+                                output[key.data].extend(data)
+                                if len(output[key.data]) > RESPONSE_LIMIT:
+                                    raise ValueError('tracked execution output exceeds byte limit')
+                            else:
+                                mux.unregister(key.fileobj)
+                result = process.wait(timeout=remaining())
+            except BaseException:
+                process.kill()
+                self.abort_reason = 'tracked execution failed or ambiguous'
+                self.abort_kind = 'tracked_execution_error'
+                self.close()
+                raise
+        self._active()
+        self.event('sandbox_exec', command_number=self.commands, exit_code=result,
+                   mode='tracked_python', output_bytes=len(output['stdout']))
+        return {'exit_code': result, 'command': command, 'stdout': bytes(output['stdout']),
+                'stderr': bytes(output['stderr']), 'image_id': self.image_id}
 
     def execute(self, command):
         self._active()

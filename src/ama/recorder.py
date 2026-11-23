@@ -21,7 +21,7 @@ def write_json(path: Path, value) -> None:
 class Recorder:
     def __init__(self, root: Path, *, dataset, episodes, mode, model,
                  max_calls, tools_path=None, output_contract_version=CURRENT_OUTPUT_CONTRACT_VERSION,
-                 output_protocol=None):
+                 output_protocol=None, grounding=False):
         run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid4().hex[:8]
         self.run_dir = Path(root).resolve() / run_id
         self.run_dir.mkdir(parents=True)
@@ -39,6 +39,11 @@ class Recorder:
             if output_protocol is not None:
                 self.manifest["output_protocol"] = output_protocol
         self.manifest["log_schema_version"] = 3
+        self.evidence = None
+        if grounding:
+            from .evidence.ledger import EvidenceLog
+            self.evidence = EvidenceLog(self.run_dir, run_id)
+            self.manifest["grounding_schema_version"] = 1
         write_json(self.run_dir / "manifest.json", self.manifest)
         self.messages: dict[str, list[dict]] = {}
         write_json(self.run_dir / "messages.json", self.messages)
@@ -59,4 +64,6 @@ class Recorder:
 
     def finish(self, termination):
         self.manifest["termination"] = termination
+        if self.evidence:
+            self.manifest["grounding_events_sha256"] = self.evidence.fingerprint.hexdigest()
         write_json(self.run_dir / "manifest.json", self.manifest)

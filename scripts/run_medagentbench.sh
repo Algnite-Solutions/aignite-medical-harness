@@ -19,6 +19,9 @@ HELP = """Usage: bash scripts/run_medagentbench.sh COMMAND [MODEL ... | RUN_DIR 
   run MODEL ...    Run the fixed 30-case smoke; keep answers and tool histories.
   eval RUN_DIR ... Re-score saved runs offline; write metrics and summary.json.
   all MODEL ...    Check run inputs, run every model, then score saved runs.
+  grounding-prepare MODEL    Lock the fixed smoke and independent coverage cohorts.
+  grounding-run smoke|coverage    Run one locked cohort serially.
+  grounding-audit smoke|coverage  Re-score and audit only saved runs.
   --help           Show this help without loading data or requiring API keys.
 
 export AMA_DATA_PATH=/Volumes/10.214.105.104/data
@@ -47,7 +50,7 @@ args = sys.argv[2:]
 if command in {'--help', '-h', 'help'}:
     print(HELP)
     raise SystemExit(0)
-if command not in {'import', 'run', 'eval', 'all'}:
+if command not in {'import', 'run', 'eval', 'all', 'grounding-prepare', 'grounding-run', 'grounding-audit'}:
     raise SystemExit(HELP)
 
 from ama.cli import _eval_run, _load_dotenv
@@ -112,6 +115,9 @@ def evaluate(path):
     return summary
 
 try:
+    if command.startswith('grounding-'):
+        from scripts.medagentbench_grounding import main as grounding_main
+        raise SystemExit(grounding_main(command, args, dataset_path, check_run_inputs, evaluate))
     if command == 'eval':
         if not args:
             raise ValueError('eval requires one or more saved RUN_DIR paths')

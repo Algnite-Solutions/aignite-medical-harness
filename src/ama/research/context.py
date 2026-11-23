@@ -30,11 +30,13 @@ class ResearchContextProvider:
             row['evidence'].append(item)
         self.released.append(row)
 
-    def diagnostic_result(self, name, result):
+    def diagnostic_result(self, name, result, *, request_id=None):
         if result.status != 'ok':
             return
         self.ids.update(result.evidence_ids)
         row = {'tool': name, 'evidence_ids': list(result.evidence_ids), 'text': result.text, 'files': []}
+        if request_id is not None:
+            row['tool_request_id'] = request_id
         for path in result.images:
             key = 'resources/' + digest(str(path).encode())[:20] + Path(path).suffix
             self.resources[key] = Path(path)

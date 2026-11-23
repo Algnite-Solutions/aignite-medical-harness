@@ -68,6 +68,9 @@ def main(argv=None):
     # Regression preflight must not load .env, instantiate models or run tools.
     import sys
     arguments = sys.argv[1:] if argv is None else argv
+    if arguments and arguments[0] == "evidence":
+        from .evidence.lookup import main as evidence_main
+        return evidence_main(arguments[1:])
     if arguments and arguments[0] == 'regression':
         from .regression.cli import main as regression_main
         return regression_main(arguments[1:])
@@ -99,6 +102,7 @@ def main(argv=None):
         command.add_argument("--runs-root", type=Path, default=Path("runs"))
         command.add_argument("--instruction-file", type=Path)
         command.add_argument("--research-config", type=Path, help="optional isolated delegated research config (serial v3 only)")
+        command.add_argument("--grounding", action="store_true", help="record claim-level evidence for delegated research")
         command.add_argument("--remote-tools", type=Path, help="explicit versioned remote tools client config")
         command.add_argument("--tools", type=Path, help="trusted Python file exporting TOOLS")
         command.add_argument("--max-calls", type=int, default=8, help="model calls per input")
@@ -109,6 +113,7 @@ def main(argv=None):
     sub.add_parser("tools", help="versioned remote tools init / check / serve / probe")
     sub.add_parser("deployment", help="explicit isolated tools candidate plan / deploy / status / stop")
     sub.add_parser("regression", help="offline list / check / prepare (see ama regression --help)")
+    sub.add_parser("evidence", help="offline claim and evidence lookup")
     from .importers import register_importers
     importer = sub.add_parser("import")
     register_importers(importer.add_subparsers(dest="import_kind", required=True))
@@ -125,7 +130,8 @@ def main(argv=None):
                            remote_tools=args.remote_tools, concurrency=getattr(args, 'concurrency', 1),
                            max_run_seconds=getattr(args, 'max_run_seconds', None),
                            recovery=json.loads(args.recovery_config.read_text()) if getattr(args, 'recovery_config', None) else None,
-                           resume_runs=getattr(args, 'resume_run', ()), research_config=args.research_config, research_display=getattr(args, 'research_display', None))
+                           resume_runs=getattr(args, 'resume_run', ()), research_config=args.research_config,
+                           research_display=getattr(args, 'research_display', None), grounding=args.grounding)
             manifest = json.loads((path / "manifest.json").read_text())
             print(f"{args.command}: {manifest['termination']} — {path}")
             if args.command == "run":
