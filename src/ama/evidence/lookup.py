@@ -4,6 +4,7 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import sys
 
 from .sources import BlobStore, canonical, resolve_source, stable_id
@@ -133,6 +134,40 @@ class Resolver:
         return {**row, "handoff_id": ids[0], "status": "handoff", "submission": sealed,
                 "delivered_content": response}
 
+    def _context_origin(self, claim, source, value, releases):
+        pointer = source["selector"]["pointer"]
+        location = re.fullmatch(r"/released/(0|[1-9][0-9]*)/evidence/(0|[1-9][0-9]*)/text", pointer)
+        if not location or not isinstance(value, str):
+            return {"status": "not_mapped"}
+        try:
+            context = json.loads(self.store.get(source["sha256"]))
+            row = context["released"][int(location[1])]
+            evidence = row["evidence"][int(location[2])]
+            if context["episode_id"] != claim["episode_id"] or evidence["text"] != value:
+                raise ValueError("context identity mismatch")
+            linked = source["released_sources"].get(evidence["id"], [])
+            digest = sha256(value.encode()).hexdigest()
+            cutoff = min((event["seq"] for event in releases), default=claim["seq"])
+            found = {}
+            for version in linked:
+                event_id = version["upstream_release_id"]
+                release = self.events.get(event_id)
+                if (release and release["kind"] == "release" and release["seq"] < cutoff
+                        and release["episode_id"] == claim["episode_id"] and release["agent_id"] == "parent"
+                        and release["turn_id"] == row["turn_id"] and release["evidence_id"] == evidence["id"]
+                        and release["source"] == version["source"] and release["source"]["sha256"] == digest):
+                    found[event_id] = release
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            return {"status": "missing_or_invalid_mapping"}
+        if len(found) > 1:
+            return {"status": "ambiguous", "candidate_release_ids": list(found)}
+        if not found:
+            return {"status": "not_recorded"}
+        event_id, release = next(iter(found.items()))
+        original = resolve_source(self.store, release["source"])
+        return {"status": original["status"], "pointer": pointer, "scope": "recorded_observation",
+                "sources": [{**original, "release_id": event_id, "evidence_id": release["evidence_id"]}]}
+
     def _source(self, claim, evidence_id, releases, input_location):
         candidates = releases or [
             row for row in self.events.values()
@@ -159,8 +194,11 @@ class Resolver:
         resolved = resolve_source(self.store, source)
         if source.get("access") == "structured_read" and resolved["status"] == "resolved":
             selector = source["selector"]
-            resolved["upstream"] = locate_origins(self.store, source, selector["pointer"],
-                                                  selector.get("row"), self.source_root)
+            resolved["upstream"] = (
+                self._context_origin(claim, source, resolved["value"], releases)
+                if source.get("path") == "/input/context.json"
+                else locate_origins(self.store, source, selector["pointer"], selector.get("row"), self.source_root)
+            )
         if source.get("derivation") and resolved["status"] == "resolved":
             derived = dict(source["derivation"])
             try:

@@ -99,6 +99,9 @@ class GroundedChild(FakeModel):
         if self.pdf and step in (0, 1):
             return calls(tool("research_read_pdf", {"path": "/input/cohort/paper.pdf", "page": step + 1}, f"page{step}"))
         if self.reads and step == 0:
+            if self.reads == "context":
+                return calls(tool("research_read_fields", {"path": "/input/context.json",
+                                 "fields": [{"pointer": "/released/0/evidence/0/text"}]}, "read-context"))
             return calls(tool("research_read_fields", {"path": "/input/cohort/values.jsonl",
                              "fields": [{"row": 2, "pointer": "/amount"}]}, "read-cell"))
         if not self.pdf and not self.reads and step == 0:
@@ -134,7 +137,7 @@ class GroundedParent(FakeModel):
                         {"claim": "The original evidence was presented.", "evidence_ids": ["values"]}]})}
 
 
-@pytest.mark.parametrize(("pdf", "reads"), [(True, False), (False, False), (False, True)])
+@pytest.mark.parametrize(("pdf", "reads"), [(True, False), (False, False), (False, True), (False, "context")])
 def test_delegated_evidence_lookup(tmp_path, monkeypatch, pdf, reads):
     from ama.research import session
 
@@ -151,7 +154,7 @@ def test_delegated_evidence_lookup(tmp_path, monkeypatch, pdf, reads):
         fixture.write_text("[0.16, 0.48]", encoding="utf-8")
     digest = sha256(fixture.read_bytes()).hexdigest()
     settings = {"name": fixture.name, "path": fixture, "sha256": digest}
-    if not pdf:
+    if not pdf and reads != "context":
         original = tmp_path / "original.csv"
         original.write_bytes(b"id,amount\nother,0.48\nwanted,0.16\n")
         mapping = {"schema": "ama-input-origins-v1", "input_sha256": digest,
@@ -186,6 +189,15 @@ def test_delegated_evidence_lookup(tmp_path, monkeypatch, pdf, reads):
         assert primary["source"]["selector"]["page"] == 2
         assert primary["source"]["pdf_sha256"] == digest
         assert primary["source"]["value"] == "The study included 20 records."
+    elif reads == "context":
+        assert primary["source"]["value"] == "[2,4,6]"
+        upstream = primary["source"]["upstream"]
+        assert upstream["status"] == "resolved"
+        assert upstream["scope"] == "recorded_observation"
+        parent_release, = upstream["sources"]
+        assert parent_release["value"] == "[2,4,6]"
+        assert parent_release["evidence_id"] == "values"
+        assert resolver.events[parent_release["release_id"]]["agent_id"] == "parent"
     elif reads:
         assert primary["source"]["access"] == "structured_read"
         assert primary["source"]["value"] == 0.16
@@ -204,7 +216,7 @@ def test_delegated_evidence_lookup(tmp_path, monkeypatch, pdf, reads):
         checked = resolver.lookup("case", final[0]["claim_id"], child.selected_id,
                                   input_location=("/input/cohort/values.json", "/0", None))
         origin = checked["references"][0]["source"]["derivation"]["input_location"]
-    if not pdf:
+    if not pdf and reads != "context":
         assert origin["status"] == "resolved"
         cell, = origin["sources"]
         assert (cell["file"], cell["row"], cell["column"], cell["column_name"], cell["value"]) == (
