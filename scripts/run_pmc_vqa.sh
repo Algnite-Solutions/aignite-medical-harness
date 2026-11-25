@@ -10,8 +10,8 @@ case "${1:-help}" in
   verify)
     shift
     exec "$python_bin" -m scripts.pmc_vqa verify --source "${RAW:?Set RAW}" --dataset "${DATASET:?Set DATASET}" "$@" ;;
-  freeze|prepare|demo|run|eval)
+  freeze|prepare|demo|run|batch|merge|eval)
     exec "$python_bin" -m scripts.pmc_vqa "$@" ;;
   *)
-    echo "Usage: bash scripts/run_pmc_vqa.sh {import|verify|freeze|prepare|demo|run|eval} [options]" ;;
+    echo "Usage: bash scripts/run_pmc_vqa.sh {import|verify|freeze|prepare|demo|run|batch|merge|eval} [options]" ;;
 esac

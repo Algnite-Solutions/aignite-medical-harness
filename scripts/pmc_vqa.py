@@ -12,7 +12,6 @@ from pathlib import Path
 from ama.cli import _eval_run, _load_dotenv
 from ama.data import load_dataset, validate_dataset
 from ama.importers.vqa_rad import _json, _jsonl, _sha
-from ama.model import Model
 from ama.runner import execute, run_protocol
 
 BENCH = Path(__file__).resolve().parents[1] / "benchmarks" / "pmc-vqa"
@@ -234,7 +233,7 @@ class FixedA:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name in ("verify", "freeze", "prepare", "demo", "run", "eval"):
+    for name in ("verify", "freeze", "prepare", "demo", "run", "batch", "merge", "eval"):
         p = sub.add_parser(name)
         if name != "eval":
             p.add_argument("--dataset", required=True, type=Path)
@@ -244,15 +243,22 @@ def main():
             p.add_argument("--out", type=Path, required=True)
         if name in ("prepare", "freeze"):
             p.add_argument("--audit", type=Path, default=BENCH / "visual-audit.json")
-        if name in ("prepare", "run", "eval"):
+        if name in ("prepare", "run", "batch", "merge", "eval"):
             p.add_argument("--lock", type=Path, default=BENCH / "test200.lock.json")
+        if name in ("batch", "merge"):
+            p.add_argument("--campaign", type=Path, required=True, help="one private directory per model and cohort")
         if name == "run":
             model = p.add_mutually_exclusive_group(required=True)
             model.add_argument("--model")
             model.add_argument("--fixed-a", action="store_true", help="offline constant-choice control")
-            p.add_argument("--config", type=Path, default=Path("ama.json"))
             p.add_argument("--runs-root", type=Path, required=True)
+        if name == "batch":
+            p.add_argument("--model", required=True)
+            p.add_argument("--limit", type=int, help="only process the first N frozen IDs, including earlier attempts")
+        if name in ("run", "batch"):
+            p.add_argument("--config", type=Path, default=Path("ama.json"))
             p.add_argument("--workers", type=int, default=2)
+            p.add_argument("--timeout", type=float, default=180, help="one-request timeout in seconds")
         if name == "eval":
             p.add_argument("--run", required=True, type=Path)
     a = parser.parse_args()
@@ -274,19 +280,27 @@ def main():
         if make_lock(a.dataset, a.audit) != lock:
             raise ValueError("selection, audit, or source content differs from frozen lock")
         result = export_subset(a.dataset, lock["episode_ids"], a.out, name="pmc_vqa_test200", identity=lock)
-    elif a.cmd == "run":
+    elif a.cmd == "merge":
+        from scripts.pmc_vqa_batch import merge_campaign
+        result = merge_campaign(a.dataset, read(a.lock), a.campaign)
+    elif a.cmd in ("run", "batch"):
         lock = read(a.lock)
-        verify_frozen(a.dataset, lock)
-        if a.fixed_a:
-            model = FixedA()
+        if a.cmd == "run" and a.fixed_a:
+            verify_frozen(a.dataset, lock)
+            run = execute(a.dataset, FixedA(), episode_ids=lock["episode_ids"], runs_root=a.runs_root,
+                          max_calls=1, concurrency=1, output_contract_version=3)
+            _json(run / "pmc-vqa-cohort.json", {"lock_sha256": fingerprint(lock)})
+            result = {"run": str(run), "metrics": evaluate(run, lock)}
         else:
+            from scripts.pmc_vqa_batch import merge_campaign, run_batch
             _load_dotenv()
-            model = Model.from_config(a.model, a.config, timeout=180)
-        receipt = {"lock_sha256": fingerprint(lock)}
-        run = execute(a.dataset, model, episode_ids=lock["episode_ids"], runs_root=a.runs_root,
-                      max_calls=1, concurrency=1 if a.fixed_a else a.workers, output_contract_version=3)
-        _json(run / "pmc-vqa-cohort.json", receipt)
-        result = {"run": str(run), "metrics": evaluate(run, lock)}
+            if a.cmd == "run":
+                a.runs_root.mkdir(parents=True, exist_ok=True)
+                a.campaign = Path(tempfile.mkdtemp(prefix="pmc-vqa-", dir=a.runs_root))
+            result = run_batch(a.dataset, lock, a.campaign, a.model, a.config, workers=a.workers,
+                               timeout=a.timeout, limit=getattr(a, "limit", None))
+            if a.cmd == "run" and not result["remaining_in_prefix"]:
+                result = merge_campaign(a.dataset, lock, a.campaign)
     else:
         result = evaluate(a.run, read(a.lock))
     print(json.dumps(result, indent=2, ensure_ascii=False))

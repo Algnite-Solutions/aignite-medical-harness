@@ -1,0 +1,48 @@
+{
+  "models": {
+    "Agents-A1": {
+      "base_url": "https://discovery-api.intern-ai.org.cn/v1",
+      "model": "Agents-A1",
+      "api_key_env": "PMC_DISCOVERY_TOKEN",
+      "temperature": 0,
+      "max_tokens": 8192
+    },
+    "Atria-Dawn": {
+      "base_url": "https://discovery-api.intern-ai.org.cn/v1",
+      "model": "Atria-Dawn",
+      "api_key_env": "PMC_DISCOVERY_TOKEN",
+      "temperature": 0,
+      "max_tokens": 8192
+    },
+    "Sage-A1.5": {
+      "base_url": "https://discovery-api.intern-ai.org.cn/v1",
+      "model": "Sage-A1.5",
+      "api_key_env": "PMC_DISCOVERY_TOKEN",
+      "temperature": 0,
+      "max_tokens": 8192
+    },
+    "deepseek-v4.1-flash-1017": {
+      "base_url": "https://discovery-api.intern-ai.org.cn/v1",
+      "model": "deepseek-v4.1-flash-1017",
+      "api_key_env": "PMC_DISCOVERY_TOKEN",
+      "temperature": 0,
+      "max_tokens": 8192
+    },
+    "glm-5.3": {
+      "base_url": "https://discovery-api.intern-ai.org.cn/v1",
+      "model": "glm-5.3",
+      "api_key_env": "PMC_DISCOVERY_TOKEN",
+      "temperature": 0,
+      "max_tokens": 8192
+    },
+    "gpt-6.2-sol": {
+      "api": "responses",
+      "base_url": "https://api.openai.com/v1",
+      "model": "gpt-6.2-sol",
+      "api_key_env": "PMC_OPENAI_TOKEN",
+      "reasoning_effort": "high",
+      "service_tier": "default",
+      "max_output_tokens": 8192
+    }
+  }
+}

@@ -95,3 +95,76 @@ bash "$VQA" eval --run "$RUN"
 ```
 
 本次 NAS 检查覆盖 `raw`、`incoming/Automedbench`、`processed` 和 `processed/ama-evaluation` 的常用位置，未见同版副本。实际使用 AMA 工作区已有的 Git 忽略区 `local_data/pmc-vqa/`。全量核验通过 2,000 题与 1,440 个图像摘要；demo 的 8 个文件和评测锁分别独立重建一致。完整离线测试 1,019 项通过、11 项跳过。可运行 `python -m pip install -e '.[dev]'` 和 `python -m pytest -q` 重跑离线测试。
+
+## 多模型 test200 复现
+
+六个模型使用同一份 test200 清单、原图和 Decision v3 提示。每题最多一次模型调用，无工具，单次请求超时 180 秒。先按模型检查合成图，再运行冻结清单的前两题。两题的首次回答和失败都计入最终分母。[模型配置](../benchmarks/pmc-vqa/multimodel.models.json)
+
+| 端点与协议 | 配置中的模型名 | 发送参数 |
+|---|---|---|
+| Discovery，`https://discovery-api.intern-ai.org.cn/v1/chat/completions` | `Agents-A1`、`Atria-Dawn`、`Sage-A1.5`、`deepseek-v4.1-flash-1017`、`glm-5.3` | `temperature=0`，`max_tokens=8192`，沿用服务端默认思考设置。图像通过 `image_url.url` 发送。|
+| OpenAI，`https://api.openai.com/v1/responses` | `gpt-6.2-sol` | `reasoning.effort=high`，`service_tier=default`，`max_output_tokens=8192`，`store=false`，省略温度。图像通过 `input_image` 发送。|
+
+从上述导入步骤设置好的环境继续，在工作树根目录使用 Bash。下面以 `Agents-A1` 为例，把 `MODEL` 改为表中其他模型名可复现对应运行。通过实验环境分别提供 `PMC_DISCOVERY_TOKEN`、`PMC_OPENAI_TOKEN`。每个模型使用独立的探针与运行目录。
+
+```bash
+set -euo pipefail
+MODEL=Agents-A1
+CONFIG=benchmarks/pmc-vqa/multimodel.models.json
+EXP="$PRIVATE/multimodel-replay"
+PROBE="$EXP/probes/$MODEL"
+CAMPAIGN="$EXP/campaigns/$MODEL"
+VQA=scripts/run_pmc_vqa.sh
+
+python -m scripts.probe_pmc_vqa_vision --config "$CONFIG" --model "$MODEL" --out "$PROBE"
+```
+
+合成图先要求读出随机的六位数字。若服务返回了回答但数字不匹配，再要求依次读出四色块的英文颜色名。任一图匹配即通过；两图均不匹配或发生调用错误时停在探针阶段。探针命令成功返回 0，在私有输出目录保存 PNG 与 `summary.json`，其中记录期待答案、匹配判定及服务端报告的模型 ID。可用 `--seed 42` 重现随机取值，使用相同字体重现数字图。探针结果说明该模型在该端点能完成一次图像读取，医学题得分由后续真题产生。
+
+```bash
+# 从新实验或已存在的 campaign 续跑。已通过的模型可直接复用其探针记录。
+python -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(int(not (r["passed"] and r["alias"] == sys.argv[2])))' "$PROBE/summary.json" "$MODEL"
+batch_prefix() {
+  bash "$VQA" batch --dataset "$COHORT" --config "$CONFIG" --model "$MODEL" \
+    --campaign "$CAMPAIGN" --workers 2 --timeout 180 --limit "$1" |
+    python -c 'import json,sys; r=json.load(sys.stdin); print(r); sys.exit(int(bool(r["stop_http_status"] or r["remaining_in_prefix"])))'
+}
+batch_prefix 2
+python - "$CAMPAIGN" <<'PY'
+import json, sys
+from pathlib import Path
+from scripts.audit_pmc_vqa_runs import records
+
+campaign = Path(sys.argv[1])
+ids = json.loads(Path("benchmarks/pmc-vqa/test200.lock.json").read_text())["episode_ids"][:2]
+received = []
+for eid in ids:
+    intent, = (campaign / "shards" / eid).glob("*/request-intent")
+    leaf = intent.parent
+    calls = [row for row in records(leaf / "diagnostics.jsonl") if row["kind"] == "model_call"]
+    returned = any((c.get("response_metadata") or {}).get("model") or c.get("usage") for c in calls)
+    decision, = records(leaf / "decisions.jsonl")
+    print(eid, "provider_response", returned, "termination", decision["termination"])
+    received.append(returned)
+if not any(received):
+    sys.exit("Neither pilot call has provider model or usage evidence")
+PY
+for limit in 16 42 75 110 150 180 200; do batch_prefix "$limit"; done
+bash "$VQA" merge --dataset "$COHORT" --campaign "$CAMPAIGN"
+bash "$VQA" eval --run "$CAMPAIGN/merged"
+python -m scripts.audit_pmc_vqa_runs --dataset "$COHORT" --run "$CAMPAIGN/merged" \
+  > "$CAMPAIGN/audit.json"
+```
+
+真题小批检查两题的发送记录与终止状态。两题均已派发、未触发端点暂停，且至少一次有服务端模型名或 usage 记录时，才扩展到后续清单。选择继续与回答是否正确无关。`--limit` 指累计清单前缀；客户端在首次 HTTP 调用前写入 `request-intent`，同一运行目录中已标记的题不再发送。HTTP 401、402、403、429 停止该批后续派发，在途响应仍落盘。解除限制后，从同一 `CAMPAIGN` 重跑对应前缀。上例逐模型执行时最多同时请求两题；共用 Discovery 额度并行运行两个模型时，每模型设 `--workers 1`。
+
+合并要求 200 题均有派发标记。中断时，已保存的最终助手消息可按 Decision v3 规则离线解析；缺少可核实回答的已派发题保留为执行失败。`merged/sources.json` 逐题指向原生记录。独立审计会比对固定输入、原生消息、调用证据和逐题评分。跨模型复核时重复传 `--run`，每个参数指向一个完整运行。另行报告配额错误、合成探针失败和未完成队列；仅完整队列可生成 test200 基线。[审计脚本](../scripts/audit_pmc_vqa_runs.py)
+
+```bash
+runs=()
+for model in Agents-A1 Atria-Dawn Sage-A1.5 deepseek-v4.1-flash-1017 glm-5.3 gpt-6.2-sol; do
+  run="$EXP/campaigns/$model/merged"
+  if [[ -f "$run/metrics.json" ]]; then runs+=(--run "$run"); fi
+done
+python -m scripts.audit_pmc_vqa_runs --dataset "$COHORT" "${runs[@]}" > "$EXP/complete-audit.json"
+```
