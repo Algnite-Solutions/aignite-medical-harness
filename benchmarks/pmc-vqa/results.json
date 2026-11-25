@@ -4,8 +4,9 @@
   "questions": 200,
   "figures": 192,
   "articles": 188,
-  "date": "2026-11-25",
+  "date": "2026-11-26",
   "offline_fixed_a": {
+    "date": "2026-11-25",
     "run_id": "20261125T123409-5c9fcb85",
     "external_requests": 0,
     "accuracy": {
@@ -29,14 +30,15 @@
     }
   },
   "glm_synthetic_probe": {
+    "date": "2026-11-25",
     "external_requests": 1,
     "medical_images": 0,
     "matched_six_digit_control": true,
     "returned_model": "glm-5.3-flash"
   },
   "medical_image_baseline": {
-    "status": "not_run",
-    "medical_image_requests": 0,
+    "status": "completed_with_errors",
+    "medical_image_requests": 200,
     "model_alias": "glm-5.3-flash-coding",
     "endpoint": "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions",
     "requested_model": "glm-5.3-flash",
@@ -45,7 +47,75 @@
     "max_calls_per_question": 1,
     "timeout_seconds": 180,
     "concurrency": 2,
-    "reason": "Outbound approval review requested explicit confirmation for sending these medical images to this third-party endpoint."
+    "distinct_called_questions": 200,
+    "unconfirmed_delivery_count": 0,
+    "run_id": "glm-test200-20261126",
+    "source_commit": "39ac54f58e107e09b7d5486e5c3985e578906a0c",
+    "returned_model_counts": {
+      "glm-5.3-flash": 200
+    },
+    "http_error_counts": {},
+    "source_stages": [
+      "20261125T163836-5aafcf53",
+      "20261125T163912-36b98afd"
+    ],
+    "first_two_included": {
+      "run_id": "20261125T163836-5aafcf53",
+      "episode_ids": [
+        "pmc-vqa-test-clean-001228",
+        "pmc-vqa-test-clean-000441"
+      ],
+      "accuracy": {
+        "num": 1,
+        "den": 2,
+        "value": 0.5
+      },
+      "valid_answer_rate": {
+        "num": 2,
+        "den": 2,
+        "value": 1.0
+      },
+      "ama_format_rate": {
+        "num": 0,
+        "den": 2,
+        "value": 0.0
+      },
+      "execution_failure_count": 0,
+      "termination_counts": {
+        "completed": 2
+      }
+    },
+    "output_format_counts": {
+      "answer_only": 107,
+      "embedded": 8,
+      "json_object": 4,
+      "strict": 50,
+      "unparsed": 31
+    },
+    "invalid_decision_finish_reasons": {
+      "stop": 21,
+      "length": 10
+    },
+    "accuracy": {
+      "num": 119,
+      "den": 200,
+      "value": 0.595
+    },
+    "valid_answer_rate": {
+      "num": 168,
+      "den": 200,
+      "value": 0.84
+    },
+    "ama_format_rate": {
+      "num": 43,
+      "den": 200,
+      "value": 0.215
+    },
+    "execution_failure_count": 0,
+    "termination_counts": {
+      "completed": 169,
+      "invalid_decision": 31
+    }
   },
   "offline_validation": {
     "pytest": {
@@ -56,5 +126,54 @@
     "verified_source_images": 1440,
     "replayed_cohort_lock_identical": true,
     "replayed_demo_identical_files": 8
-  }
+  },
+  "glm_real_image_smoke": {
+    "date": "2026-11-26",
+    "run_id": "20261125T163612-9e8f1a68",
+    "episode_ids": [
+      "pmc-vqa-test-clean-000001",
+      "pmc-vqa-test-clean-000002",
+      "pmc-vqa-test-clean-000036"
+    ],
+    "included_in_test200": false,
+    "requests": 3,
+    "http_status_counts": {
+      "429": 3
+    },
+    "accuracy": {
+      "num": 0,
+      "den": 3,
+      "value": 0.0
+    },
+    "valid_answer_rate": {
+      "num": 0,
+      "den": 3,
+      "value": 0.0
+    },
+    "ama_format_rate": {
+      "num": 0,
+      "den": 3,
+      "value": 0.0
+    },
+    "execution_failure_count": 3,
+    "termination_counts": {
+      "api_error": 3
+    }
+  },
+  "quota_check": [
+    {
+      "utc": "2026-11-25T16:36:49.274013+00:00",
+      "medical_images": 0,
+      "http_status": 429,
+      "provider_code": "1308",
+      "message": "已达到 5 小时的使用上限。您的限额将在 2026-11-26 00:38:24 重置。"
+    },
+    {
+      "utc": "2026-11-25T16:38:28.094384+00:00",
+      "medical_images": 0,
+      "http_status": 200,
+      "model": "glm-5.3-flash",
+      "visual_match": true
+    }
+  ]
 }
