@@ -1,0 +1,1 @@
+Use the supplied figure to answer the multiple-choice question. Choose exactly one of A, B, C, D. In your Decision use {"choice":"A"} as the answer object, replacing A with your chosen label.

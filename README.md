@@ -118,6 +118,8 @@ Prepared full and test100 packages are stored on the lab NAS at
 `/mnt/nas/data/processed/VQA-rad` (internal access required). Three real examples are
 included in `datasets/vqa_rad_demo`; full data and run records stay outside Git.
 
+Reproduce PMC-VQA import, whole-figure review, and the frozen 200-question choice evaluation with the [PMC-VQA guide](docs/pmc-vqa.md).
+
 ### Credentialed MIMIC-CDM import
 
 The MIMIC-IV-Ext Clinical Decision Making v1.1 importer is run separately so the core CLI and

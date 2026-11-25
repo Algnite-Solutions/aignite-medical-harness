@@ -146,9 +146,11 @@ from .importers.symptom2disease import SCORER as SYMPTOM2DISEASE_SCORER, score_s
 from .vqa_rad_score import SCORER as VQA_RAD_SCORER, score_vqa_rad
 from .cxr_report import SCORER as CXR_REPORT_SCORER, score_mimic_cxr_report
 from .pathvqa_score import score_pathvqa
+from .pmc_vqa_score import SCORER as PMC_VQA_SCORER, score_pmc_vqa
 from .slake_score import score_slake
 
 REGISTRY = {VQA_RAD_SCORER: score_vqa_rad, "rocov2": score_rocov2, "unscored": score_unscored,
+            PMC_VQA_SCORER: score_pmc_vqa,
             "mimic_cdm": score_mimic_cdm, "mimic_cdm_open": score_mimic_cdm_open,
             SYMPTOM2DISEASE_SCORER: score_symptom2disease,
             CXR_REPORT_SCORER: score_mimic_cxr_report,

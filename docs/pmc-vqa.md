@@ -1,0 +1,92 @@
+# PMC-VQA 接入与复现
+
+本任务给模型一张完整论文图、一段英文题干和四个有序选项。每题独立运行一次，按选项字母计分。首轮使用 **AMA test200**。范围是 AutoMedBench 第 7 项 `vqa-pmc-vqa-task` 的数据与单轮任务。AutoMedBench Lite/Standard 的候选模型训练、S1–S5 流程和综合分另行评测。
+
+## 来源与队列
+
+| 来源 | 已核实的范围与规模 |
+|---|---|
+| 原论文 | 作者从 50,000 道测试题中人工核验 2,000 道。逐行对照固定版 `test_clean.csv`，全部 2,000 道均唯一匹配回 `test.csv` 的八个源字段。 |
+| AutoMedBench Full release | 任务配置明确指定官方 revision `b56ae594f794867893143b337b4118a835794647` 的 `test_clean` 和 A–D。配置标为 `sample_manifest_status: unresolved`，loader 接受外部 ID 文件。发布目录摘要未给出实际运行的逐题清单。 |
+| AMA 完整导入 | 2,000 题、1,440 个不同原始图名及图像 SHA、1,145 个 PMCID；文本审计后 2,000 题均可导入。图片使用 v1 `images.zip`，保留复合图所有 panel。 |
+| AMA test200 | 200 题、192 张不同图、188 篇文章。先进行下述审计，再按 SHA256(UTF8("42:"+AMA_ID)) 升序取前 200，ID 打破平局；按题抽样，同一张图可对应多题。 |
+
+官方 CSV 没有 question ID。AMA ID 为 `pmc-vqa-test-clean-` 加六位、从 1 起算的数据行号。provenance 保留行指纹、PMCID、图号、文件名、图片 SHA、文章链接及授权记录。冻结清单保存有序 ID、源行和输入/评分摘要。重放会检查候选资格、顺序和内容。来源 SHA、上游整包 LFS OID 和本地实际核验的逐图 SHA 都列在仓库锁文件中。[原论文](https://pmc.ncbi.nlm.nih.gov/articles/PMC11663219/) · [固定版任务包](https://huggingface.co/datasets/MitakaKuma/AutoMedBench-Full-release/blob/f894057807cc334421784e702ead2c1883583e1b/tasks/vqa/vqa-pmc-vqa-task.tar.gz) · [发布目录记录](https://huggingface.co/datasets/MitakaKuma/AutoMedBench-Full-release/blob/f894057807cc334421784e702ead2c1883583e1b/manifests/dataset_resolution.csv) · [官方数据卡](https://huggingface.co/datasets/RadGenome/PMC-VQA/blob/b56ae594f794867893143b337b4118a835794647/README.md) · [来源锁](../benchmarks/pmc-vqa/source.lock.json) · [冻结清单](../benchmarks/pmc-vqa/test200.lock.json)
+
+## 输入、泄漏与授权
+
+`ama import pmc-vqa` 验证来源、解码图像、清理字段，然后原子发布标准 AMA 数据集。runner 读取 episodes、instructions 和 artifacts；评测器从 targets 取得参考标签和答案文本。图像按原字节保存，后缀与实际 MIME 对应。题干和四列选项只去首尾空白、统一显示一次原有选项前缀。冻结前的核验逐题将可见内容与 CSV 对照，并比对源图与导出文件的字节摘要。字段隔离在 runner 及发送给端点的消息上实现。
+
+- **文本。** 全 split 扫描 2,000 个题干和 8,000 个选项，显式正确标记命中 0。每行的 Answer 和 Answer_label 均只用于评测，固定 CSV 没有解释或图注列。导入时仅允许去掉与 gold 一致且位于选项末尾的显式标记；标记冲突、重复正确选项、题干嵌入答案声明等歧义逐题排除。普通 `test.csv` 的两处 `(Correct)` 都与权威字母冲突。另有 9 题题干包含正确选项的文字，其中 8 题枚举候选，一题的单字母选项命中冠词；第 875 行的 B/D 干扰项相同，正确项 C 唯一。均保留并写入私有 import report。[固定版评测 CSV](https://huggingface.co/datasets/RadGenome/PMC-VQA/blob/b56ae594f794867893143b337b4118a835794647/test_clean.csv)
+- **图像。** 冻结前按题查看了 92 题、90 张不同的实际原图，覆盖命名 panel、图表和候补题及 demo。9 题的印刷文字直接提示正确选项，另有 2 题缺指定 panel、1 题缺所指箭头、1 题把列错指为行。13 题排除，其中 2 题位于候补序列；初选 200 题实际替换 11 题。最终队列中有 71 题经过这次视觉抽查。审计清单逐项记录排除与原因，保留普通箭头、比例尺和需读图解释的发现。原始标注均留在完整导入；抽查不能证明其余图片没有泄漏，也没有逐题复核医学金标。[视觉审计](../benchmarks/pmc-vqa/visual-audit.json)
+- **许可。** 固定 OA 清单中 1,145 篇全部匹配，1,142 篇标为 CC BY、3 篇标为 CC0。逐文章标签与逐图授权分别记录。真实 demo 是第 36 行，对应 Messaoudi 等人论文图 2，含 (a)/(b) 两幅组织切片，文章明确 CC BY 4.0，原图无单独第三方署名。QA 来源声明 CC BY-SA，作者未指定版本；demo 保留此声明、全体署名和格式处理说明。完整原始输入、逐题记录和运行结果保存在私有数据区。[图 2 原文](https://pmc.ncbi.nlm.nih.gov/articles/PMC8416393/#fig2) · [Demo 署名与权利依据](../datasets/pmc_vqa_demo/attribution.json) · [逐文章索引](../benchmarks/pmc-vqa/article-licenses.json)
+
+## 评分与实际结果
+
+主指标是固定 200 题选项准确率。Decision 中的 `{"choice":"B"}` 或独立字符串答案 `"B"` 可计内容分；同时满足严格 Decision v3 包络和单键 choice 对象才计 AMA 格式合规。自由文本猜测、非法字母、未返回和执行失败均计错。有效答案率与格式合规率也以全 200 为分母。执行失败数含 API 错误、中断及未执行，返回后 `invalid_decision` 单列。评测核对运行的有序 ID、全部预期 turn、输入/评分摘要、使用的提示和单调用配置。
+
+上游多选 scorer 以整个指定 ID 列表为分母，比较 `predicted_label` 与私有 `answer_label`，缺失、不可解析、占位输出记零。通用 normalizer 能从标签字段取独立 A–E；上游另查 `predicted_answer` 与选项文本，AMA 使用 A–D 和自身的 Decision 合规率。这些协议对应的有效答案率和格式统计应分别解读。[发布版 scorer、normalizer 和格式检查器](https://huggingface.co/datasets/MitakaKuma/AutoMedBench-Full-release/blob/f894057807cc334421784e702ead2c1883583e1b/tasks/vqa/vqa-pmc-vqa-task.tar.gz)
+
+| 已运行的条件 | 正确 | 有效答案 | AMA 格式合规 | 执行失败 |
+|---|---:|---:|---:|---:|
+| 本地固定选 A，经标准 runner/eval，外部请求 0 | 34/200（17%） | 200/200 | 200/200 | 0 |
+
+2026-11-25，GLM Coding 端点读对了合成图中的随机六位数，服务返回模型 ID `glm-5.3-flash`。自动审批要求针对向该第三方端点发送真实医学图像的明确授权，真实图片发送数为 0，三题小批和模型 test200 均待运行。固定 A 是评分对照。离线测试、传输探针和医学题模型准确率分别记录。[实验记录](../benchmarks/pmc-vqa/results.json)
+
+## 从快照到评测
+
+以下在此分支根目录运行。设置 `PRIVATE` 指向已有私有工作目录。导入、demo 导出、队列导出都需要新的输出目录；重放已有来源时，fetch 会校验已有字节，仅补齐缺图。Python 3.11+。
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e '.[pmc-vqa]'
+export PYTHON_BIN=python
+export PRIVATE="${PMC_VQA_PRIVATE:-$PWD/local_data/pmc-vqa}"
+mkdir -p "$PRIVATE"
+export RAW="$PRIVATE/raw" FULL="$PRIVATE/full" COHORT="$PRIVATE/test200"
+VQA=scripts/run_pmc_vqa.sh
+
+python scripts/fetch_pmc_vqa.py --raw-dir "$RAW"
+OUT="$FULL" bash "$VQA" import
+DATASET="$FULL" bash "$VQA" verify
+bash "$VQA" prepare --dataset "$FULL" --out "$COHORT"
+bash "$VQA" demo --dataset "$FULL" --out "$PRIVATE/rebuilt-demo"
+diff -qr datasets/pmc_vqa_demo "$PRIVATE/rebuilt-demo"
+
+# 从完整导入独立再生成清单并逐字节比对
+bash "$VQA" freeze --dataset "$FULL" --out "$PRIVATE/rebuilt.lock.json"
+cmp benchmarks/pmc-vqa/test200.lock.json "$PRIVATE/rebuilt.lock.json"
+
+# 离线 runner/eval 对照
+bash "$VQA" run --dataset "$COHORT" --fixed-a --runs-root "$PRIVATE/runs/offline"
+```
+
+获取器读取固定 revision 的 ZIP64 目录和所需区段。18,945,102,275 字节整包的 SHA 来自 HF LFS 元数据；本次实际验证的是中央目录 SHA、每个成员的大小、CRC 和 SHA-256。1,440 张原始图总计 229,426,739 字节。完整导入可直接使用仓库中的授权索引。要独立复核授权表和任务配置，可在新目录运行以下命令。
+
+```bash
+REV=b56ae594f794867893143b337b4118a835794647
+REL=f894057807cc334421784e702ead2c1883583e1b
+curl -fL "https://huggingface.co/datasets/RadGenome/PMC-VQA/resolve/$REV/oa_comm_use_file_list.csv" -o "$RAW/oa_comm_use_file_list.csv"
+python scripts/pmc_vqa_article_licenses.py --source "$RAW" --out "$PRIVATE/rebuilt-licenses.json"
+cmp benchmarks/pmc-vqa/article-licenses.json "$PRIVATE/rebuilt-licenses.json"
+curl -fL "https://huggingface.co/datasets/MitakaKuma/AutoMedBench-Full-release/resolve/$REL/tasks/vqa/vqa-pmc-vqa-task.tar.gz" -o "$RAW/vqa-pmc-vqa-task.tar.gz"
+tar -xOzf "$RAW/vqa-pmc-vqa-task.tar.gz" automedbench-task/source/tasks/vqa-pmc-vqa-task/config.yaml
+```
+
+真实基线使用已获准接收这些图像的 GLM Coding 端点，凭据从 `GLM_API_KEY` 读取。先在完整导入上运行第 1、2、36 题，三题均在固定队列之外；确认服务接受原图并能解析有效选项后再开始单模型全队列。一题一次请求，无工具，timeout 180 s、temperature 0、max tokens 8192、正式并发 2。标准 runner 保留回答和运行失败。全队列入口结束后自动执行 eval，也可用最后一行离线重评分。
+
+```bash
+CONFIG=benchmarks/pmc-vqa/baseline.models.json
+MODEL=glm-5.3-flash-coding
+ama run "$FULL" --episode pmc-vqa-test-clean-000001 --episode pmc-vqa-test-clean-000002 \
+  --episode pmc-vqa-test-clean-000036 --config "$CONFIG" --model "$MODEL" \
+  --runs-root "$PRIVATE/runs/smoke" --max-calls 1 --timeout 180
+# SMOKE_RUN 指向上一步输出的 records 目录
+ama eval "$SMOKE_RUN"
+bash "$VQA" run --dataset "$COHORT" --model "$MODEL" --config "$CONFIG" --runs-root "$PRIVATE/runs/glm"
+# RUN 指向全队列入口输出的 run 目录
+bash "$VQA" eval --run "$RUN"
+```
+
+本次 NAS 检查覆盖 `raw`、`incoming/Automedbench`、`processed` 和 `processed/ama-evaluation` 的常用位置，未见同版副本。实际使用 AMA 工作区已有的 Git 忽略区 `local_data/pmc-vqa/`。全量核验通过 2,000 题与 1,440 个图像摘要；demo 的 8 个文件和评测锁分别独立重建一致。完整离线测试 1,019 项通过、11 项跳过。可运行 `python -m pip install -e '.[dev]'` 和 `python -m pytest -q` 重跑离线测试。

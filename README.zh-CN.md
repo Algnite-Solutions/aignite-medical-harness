@@ -101,6 +101,8 @@ AutoMedBench findings-only 任务适配、已配置的 API 模型和轻量报告
 [VQA-RAD 说明](docs/vqa-rad.md)。全量与固定100条数据包已存放在实验室 NAS
 `/mnt/nas/data/processed/VQA-rad`（需内部访问权限）。仓库的 `datasets/vqa_rad_demo` 包含三条真实样本；全量数据和运行记录保存在仓库外。
 
+[PMC-VQA 复现说明](docs/pmc-vqa.md) 包含完整论文图、真实 demo、泄漏审计和固定 200 题选择题评测。
+
 运行目录保存实际提示、模型配置、数据哈希、预期轮次、逐条消息来源、原始回复、
 工具调用 ID/结果和终止原因。图像只记录路径，不把 base64 写进日志。
 普通追问和数据集材料在日志里分别为 human / dataset，发给模型时都是 user。

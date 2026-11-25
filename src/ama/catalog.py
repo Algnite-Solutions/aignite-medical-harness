@@ -26,6 +26,8 @@ class Benchmark:
 # Registration does not enable execution. Counts and exceptions are reviewed
 # here, rather than inferred from directory names or a CLI limit.
 REGISTRY = {
+    'pmc-vqa': Benchmark('pmc_vqa_choice_v1', 'pmc_vqa', vision=True,
+        unavailable='sample/full: fixed study cohort only; regression bundles not prepared'),
     'vqa-rad': Benchmark('vqa_rad_automedbench_v1', 'vqa_rad', vision=True,
         unavailable='sample/full: standalone datasets exist; regression bundles not prepared'),
     'mimic-cdm': Benchmark('mimic_cdm_open', 'mimic_cdm', tools=True,
