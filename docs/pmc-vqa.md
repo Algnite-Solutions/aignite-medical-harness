@@ -30,7 +30,15 @@
 | 已运行的条件 | 正确 | 有效答案 | AMA 格式合规 | 执行失败 |
 |---|---:|---:|---:|---:|
 | 本地固定选 A，经标准 runner/eval，外部请求 0 | 34/200（17%） | 200/200 | 200/200 | 0 |
-| GLM Coding · `glm-5.3-flash`，每题请求一次 | **119/200（59.5%）** | 168/200（84.0%） | 43/200（21.5%） | 0 |
+| GLM Coding · `glm-5.3-flash`，每题请求一次 | 119/200（59.5%） | 168/200（84.0%） | 43/200（21.5%） | 0 |
+| OpenAI · `gpt-6.2-sol` | **146/200（73.0%）** | 199/200（99.5%） | 199/200（99.5%） | 1 |
+| Discovery · `Agents-A1` | 114/200（57.0%） | 187/200（93.5%） | 119/200（59.5%） | 0 |
+| Discovery · `deepseek-v4.1-flash-1017` | 115/200（57.5%） | 191/200（95.5%） | 190/200（95.0%） | 9 |
+| Discovery · `Sage-A1.5` | 88/200（44.0%） | 139/200（69.5%） | 51/200（25.5%） | 0 |
+
+本轮六个候选模型中，`gpt-6.2-sol`、`Agents-A1`、`Sage-A1.5` 首次读对六位数字。DeepSeek 在文字中两次写出同一正确数字，未通过单次匹配规则，随后依次读对四个色块。`Atria-Dawn` 和 Discovery `glm-5.3` 对数字图和色块图都回复无法看到附件，仅有合成探针记录。表中的 `glm-5.3-flash` 来自单独运行的智谱 Coding 端点。[六个候选的模型配置](../benchmarks/pmc-vqa/multimodel.models.json)
+
+通过读图检查的四个模型各对相同的 200 题尝试一次。四组均已从原生档案复核，并以固定 CSV 的 `Answer_label` 独立核对正确题数。GPT 有 1 题连接错误，无法确认端点收到请求。DeepSeek 有 9 题达到长度上限、未返回最终正文，均计执行失败。每一份可核实回包所报告的模型 ID 均与请求 ID 一致。原始回复与调用记录保存在私有目录 `local_data/pmc-vqa/multimodel-20261126/`，实际评测原图保存在同级目录 `test200/artifacts/`。仓库汇总记录各模型首次两题、发送与响应证据、终止原因、解析格式及重评分指标。[多模型实测结果](../benchmarks/pmc-vqa/multimodel.results.json)
 
 2026-11-26（北京时间），授权端点 `https://open.bigmodel.cn/api/coding/paas/v4/chat/completions` 为全部 200 道固定题各返回一次响应，返回模型 ID 均为 `glm-5.3-flash`。采样温度 0、输出上限 8,192 token、超时 180 秒、并发 2。使用源代码提交 `39ac54f` 和本页的固定清单。用官方 CSV 的 `Answer_label` 独立复算了准确率、有效答案率及严格格式率，并从请求和回答日志逐题核对了去重及全队列覆盖。[模型配置](../benchmarks/pmc-vqa/baseline.models.json) · [实验记录](../benchmarks/pmc-vqa/results.json)
 
@@ -94,11 +102,11 @@ bash "$VQA" run --dataset "$COHORT" --model "$MODEL" --config "$CONFIG" --runs-r
 bash "$VQA" eval --run "$RUN"
 ```
 
-本次 NAS 检查覆盖 `raw`、`incoming/Automedbench`、`processed` 和 `processed/ama-evaluation` 的常用位置，未见同版副本。实际使用 AMA 工作区已有的 Git 忽略区 `local_data/pmc-vqa/`。全量核验通过 2,000 题与 1,440 个图像摘要；demo 的 8 个文件和评测锁分别独立重建一致。完整离线测试 1,019 项通过、11 项跳过。可运行 `python -m pip install -e '.[dev]'` 和 `python -m pytest -q` 重跑离线测试。
+本次 NAS 检查覆盖 `raw`、`incoming/Automedbench`、`processed` 和 `processed/ama-evaluation` 的常用位置，未见同版副本。实际使用 AMA 工作区已有的 Git 忽略区 `local_data/pmc-vqa/`。全量核验通过 2,000 题与 1,440 个图像摘要；demo 的 8 个文件和评测锁分别独立重建一致。初次接入的离线测试为 1,019 项通过、11 项跳过；加入多模型探针、分批执行及结果审计后，完整离线测试为 1,036 项通过、11 项跳过。可运行 `python -m pip install -e '.[dev]'` 和 `python -m pytest -q` 重跑离线测试。
 
 ## 多模型 test200 复现
 
-六个模型使用同一份 test200 清单、原图和 Decision v3 提示。每题最多一次模型调用，无工具，单次请求超时 180 秒。先按模型检查合成图，再运行冻结清单的前两题。两题的首次回答和失败都计入最终分母。[模型配置](../benchmarks/pmc-vqa/multimodel.models.json)
+六个候选模型先做合成读图检查。通过的模型使用同一份 test200 清单、原图和 Decision v3 提示，每题最多调用一次，无工具，单次请求超时 180 秒。冻结清单的前两题用于真题小批检查，两题的首次回答和失败都计入最终分母。[模型配置](../benchmarks/pmc-vqa/multimodel.models.json)
 
 | 端点与协议 | 配置中的模型名 | 发送参数 |
 |---|---|---|

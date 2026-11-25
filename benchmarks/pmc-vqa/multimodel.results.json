@@ -1,0 +1,492 @@
+{
+  "cohort": "AMA test200",
+  "cohort_lock_sha256": "de61ba37cbfeeeac6a8aa278757f1115fa0b65b6854cc8da798e2cc5af57dfae",
+  "questions": 200,
+  "figures": 192,
+  "articles": 188,
+  "provider_settings": "multimodel.models.json",
+  "new_campaign": "multimodel-20261126",
+  "provider_request_timeout_seconds": 180,
+  "max_calls_per_question": 1,
+  "probe_protocol": "Random six-digit image, followed by an ordered four-color control only after a nonmatching answer.",
+  "synthetic_image_probes": {
+    "Agents-A1": [
+      {
+        "utc": "20261125T182747178835Z",
+        "task": "digits",
+        "matched": true,
+        "returned_model": "Agents-A1",
+        "medical_images": 0
+      }
+    ],
+    "Atria-Dawn": [
+      {
+        "utc": "20261125T182747179009Z",
+        "task": "digits",
+        "matched": false,
+        "returned_model": "Atria-Dawn",
+        "medical_images": 0
+      },
+      {
+        "utc": "20261125T182753195467Z",
+        "task": "colors",
+        "matched": false,
+        "returned_model": "Atria-Dawn",
+        "medical_images": 0
+      }
+    ],
+    "Sage-A1.5": [
+      {
+        "utc": "20261125T182748873989Z",
+        "task": "digits",
+        "matched": true,
+        "returned_model": "Sage-A1.5",
+        "medical_images": 0
+      }
+    ],
+    "deepseek-v4.1-flash-1017": [
+      {
+        "utc": "20261125T182750513678Z",
+        "task": "digits",
+        "matched": false,
+        "returned_model": "deepseek-v4.1-flash-1017",
+        "medical_images": 0
+      },
+      {
+        "utc": "20261125T182758085631Z",
+        "task": "colors",
+        "matched": true,
+        "returned_model": "deepseek-v4.1-flash-1017",
+        "medical_images": 0
+      }
+    ],
+    "glm-5.3": [
+      {
+        "utc": "20261125T182800010866Z",
+        "task": "digits",
+        "matched": false,
+        "returned_model": "glm-5.3",
+        "medical_images": 0
+      },
+      {
+        "utc": "20261125T182803143822Z",
+        "task": "colors",
+        "matched": false,
+        "returned_model": "glm-5.3",
+        "medical_images": 0
+      }
+    ],
+    "gpt-6.2-sol": [
+      {
+        "utc": "20261125T182807463369Z",
+        "task": "digits",
+        "matched": true,
+        "returned_model": "gpt-6.2-sol",
+        "medical_images": 0
+      }
+    ]
+  },
+  "probe_only": {
+    "Atria-Dawn": "Both visual controls failed. Endpoint returned text reporting that it could not see the image.",
+    "glm-5.3": "Both visual controls failed. Endpoint returned text reporting that it could not see the image."
+  },
+  "campaigns": {
+    "Agents-A1": {
+      "model_alias": "Agents-A1",
+      "requested_model": "Agents-A1",
+      "run_id": "Agents-A1",
+      "returned_model_counts": {
+        "Agents-A1": 200
+      },
+      "unreported_model_count": 0,
+      "questions_by_attempt_count": {
+        "1": 200
+      },
+      "intent_only_unknown_attempt_count": 0,
+      "verified_image_input_histories": 200,
+      "delivery_evidence": {
+        "provider_response": 200
+      },
+      "distinct_provider_response_ids": 0,
+      "http_error_counts": {},
+      "model_call_error_counts": {},
+      "execution_failure_reasons": {},
+      "finish_reason_counts": {
+        "length": 9,
+        "stop": 191
+      },
+      "invalid_decision_finish_reasons": {
+        "length": 9
+      },
+      "output_format_counts": {
+        "unparsed": 9,
+        "strict": 189,
+        "answer_only": 2
+      },
+      "recovery_counts": {
+        "none": 200
+      },
+      "accuracy": {
+        "num": 114,
+        "den": 200,
+        "value": 0.57
+      },
+      "valid_answer_rate": {
+        "num": 187,
+        "den": 200,
+        "value": 0.935
+      },
+      "ama_format_rate": {
+        "num": 119,
+        "den": 200,
+        "value": 0.595
+      },
+      "execution_failure_count": 0,
+      "termination_counts": {
+        "completed": 191,
+        "invalid_decision": 9
+      },
+      "included_first_two": {
+        "pmc-vqa-test-clean-001228": {
+          "got_response": true,
+          "termination": "invalid_decision"
+        },
+        "pmc-vqa-test-clean-000441": {
+          "got_response": true,
+          "termination": "completed"
+        }
+      },
+      "prefix_limits": [
+        2,
+        16,
+        42,
+        75,
+        110,
+        150,
+        180,
+        200
+      ],
+      "completion_utc": "2026-11-25T21:02:50.090017+00:00"
+    },
+    "Sage-A1.5": {
+      "model_alias": "Sage-A1.5",
+      "requested_model": "Sage-A1.5",
+      "run_id": "Sage-A1.5",
+      "returned_model_counts": {
+        "Sage-A1.5": 200
+      },
+      "unreported_model_count": 0,
+      "questions_by_attempt_count": {
+        "1": 200
+      },
+      "intent_only_unknown_attempt_count": 0,
+      "verified_image_input_histories": 200,
+      "delivery_evidence": {
+        "provider_response": 200
+      },
+      "distinct_provider_response_ids": 0,
+      "http_error_counts": {},
+      "model_call_error_counts": {},
+      "execution_failure_reasons": {},
+      "finish_reason_counts": {
+        "length": 59,
+        "stop": 141
+      },
+      "invalid_decision_finish_reasons": {
+        "length": 59,
+        "stop": 1
+      },
+      "output_format_counts": {
+        "unparsed": 60,
+        "answer_only": 26,
+        "strict": 114
+      },
+      "recovery_counts": {
+        "none": 200
+      },
+      "accuracy": {
+        "num": 88,
+        "den": 200,
+        "value": 0.44
+      },
+      "valid_answer_rate": {
+        "num": 139,
+        "den": 200,
+        "value": 0.695
+      },
+      "ama_format_rate": {
+        "num": 51,
+        "den": 200,
+        "value": 0.255
+      },
+      "execution_failure_count": 0,
+      "termination_counts": {
+        "completed": 140,
+        "invalid_decision": 60
+      },
+      "included_first_two": {
+        "pmc-vqa-test-clean-001228": {
+          "got_response": true,
+          "termination": "invalid_decision"
+        },
+        "pmc-vqa-test-clean-000441": {
+          "got_response": true,
+          "termination": "completed"
+        }
+      },
+      "prefix_limits": [
+        2,
+        16,
+        42,
+        75,
+        110,
+        150,
+        180,
+        200
+      ],
+      "completion_utc": "2026-11-25T21:00:18.002298+00:00"
+    },
+    "deepseek-v4.1-flash-1017": {
+      "model_alias": "deepseek-v4.1-flash-1017",
+      "requested_model": "deepseek-v4.1-flash-1017",
+      "run_id": "deepseek-v4.1-flash-1017",
+      "returned_model_counts": {
+        "deepseek-v4.1-flash-1017": 200
+      },
+      "unreported_model_count": 0,
+      "questions_by_attempt_count": {
+        "1": 200
+      },
+      "intent_only_unknown_attempt_count": 0,
+      "verified_image_input_histories": 200,
+      "delivery_evidence": {
+        "provider_response": 200
+      },
+      "distinct_provider_response_ids": 0,
+      "http_error_counts": {},
+      "model_call_error_counts": {},
+      "execution_failure_reasons": {
+        "missing_final_text_length": 9
+      },
+      "finish_reason_counts": {
+        "stop": 190,
+        "length": 10
+      },
+      "invalid_decision_finish_reasons": {},
+      "output_format_counts": {
+        "strict": 190,
+        "unparsed": 9,
+        "answer_only": 1
+      },
+      "recovery_counts": {
+        "none": 200
+      },
+      "accuracy": {
+        "num": 115,
+        "den": 200,
+        "value": 0.575
+      },
+      "valid_answer_rate": {
+        "num": 191,
+        "den": 200,
+        "value": 0.955
+      },
+      "ama_format_rate": {
+        "num": 190,
+        "den": 200,
+        "value": 0.95
+      },
+      "execution_failure_count": 9,
+      "termination_counts": {
+        "api_error": 9,
+        "completed": 191
+      },
+      "included_first_two": {
+        "pmc-vqa-test-clean-001228": {
+          "got_response": true,
+          "termination": "completed"
+        },
+        "pmc-vqa-test-clean-000441": {
+          "got_response": true,
+          "termination": "completed"
+        }
+      },
+      "prefix_limits": [
+        2,
+        16,
+        42,
+        75,
+        110,
+        150,
+        180,
+        200
+      ],
+      "completion_utc": "2026-11-25T21:07:46.024913+00:00"
+    },
+    "gpt-6.2-sol": {
+      "model_alias": "gpt-6.2-sol",
+      "requested_model": "gpt-6.2-sol",
+      "run_id": "gpt-6.2-sol",
+      "returned_model_counts": {
+        "gpt-6.2-sol": 199
+      },
+      "unreported_model_count": 1,
+      "questions_by_attempt_count": {
+        "1": 200
+      },
+      "intent_only_unknown_attempt_count": 0,
+      "verified_image_input_histories": 200,
+      "delivery_evidence": {
+        "provider_response": 199,
+        "unconfirmed": 1
+      },
+      "distinct_provider_response_ids": 199,
+      "http_error_counts": {},
+      "model_call_error_counts": {
+        "transport_error": 1
+      },
+      "execution_failure_reasons": {
+        "transport_url_error": 1
+      },
+      "finish_reason_counts": {
+        "completed": 199,
+        "unreported": 1
+      },
+      "invalid_decision_finish_reasons": {},
+      "output_format_counts": {
+        "strict": 199,
+        "unparsed": 1
+      },
+      "recovery_counts": {
+        "none": 200
+      },
+      "accuracy": {
+        "num": 146,
+        "den": 200,
+        "value": 0.73
+      },
+      "valid_answer_rate": {
+        "num": 199,
+        "den": 200,
+        "value": 0.995
+      },
+      "ama_format_rate": {
+        "num": 199,
+        "den": 200,
+        "value": 0.995
+      },
+      "execution_failure_count": 1,
+      "termination_counts": {
+        "api_error": 1,
+        "completed": 199
+      },
+      "included_first_two": {
+        "pmc-vqa-test-clean-001228": {
+          "got_response": true,
+          "termination": "completed"
+        },
+        "pmc-vqa-test-clean-000441": {
+          "got_response": true,
+          "termination": "completed"
+        }
+      },
+      "prefix_limits": [
+        2,
+        16,
+        42,
+        75,
+        110,
+        150,
+        180,
+        200
+      ],
+      "completion_utc": "2026-11-25T18:43:05.408019+00:00"
+    }
+  },
+  "previous_zhipu_coding_baseline": {
+    "model_alias": "glm-5.3-flash-coding",
+    "requested_model": "glm-5.3-flash",
+    "run_id": "glm-test200-20261126",
+    "returned_model_counts": {
+      "glm-5.3-flash": 200
+    },
+    "unreported_model_count": 0,
+    "questions_by_attempt_count": {
+      "1": 200
+    },
+    "intent_only_unknown_attempt_count": 0,
+    "verified_image_input_histories": 200,
+    "delivery_evidence": {
+      "provider_response": 200
+    },
+    "distinct_provider_response_ids": 0,
+    "http_error_counts": {},
+    "model_call_error_counts": {},
+    "execution_failure_reasons": {},
+    "finish_reason_counts": {
+      "stop": 190,
+      "length": 10
+    },
+    "invalid_decision_finish_reasons": {
+      "stop": 21,
+      "length": 10
+    },
+    "output_format_counts": {
+      "answer_only": 107,
+      "strict": 50,
+      "unparsed": 31,
+      "embedded": 8,
+      "json_object": 4
+    },
+    "recovery_counts": {
+      "none": 200
+    },
+    "accuracy": {
+      "num": 119,
+      "den": 200,
+      "value": 0.595
+    },
+    "valid_answer_rate": {
+      "num": 168,
+      "den": 200,
+      "value": 0.84
+    },
+    "ama_format_rate": {
+      "num": 43,
+      "den": 200,
+      "value": 0.215
+    },
+    "execution_failure_count": 0,
+    "termination_counts": {
+      "completed": 169,
+      "invalid_decision": 31
+    }
+  },
+  "replay_code_sha256": {
+    "scripts/pmc_vqa_batch.py": "d7b198ecc5ca3e88e70c5ae98421156eb38fc02edb938df87cd54b124531f82c",
+    "scripts/audit_pmc_vqa_runs.py": "7ff96f4b65cc9a381c85c8650ff144022ec02991fd4d751ecb5d7c2c185e7b6d",
+    "src/ama/pmc_vqa_score.py": "b4e07182ec4994d9c0f969c7be85d079ea17788ad3d00a508190bfb97e23499d",
+    "benchmarks/pmc-vqa/multimodel.models.json": "8c66dec5f2a8e68618618c2cef1ccc6974555cefa54b88a18ab89e0a07e5fc04"
+  },
+  "source": {
+    "dataset": "RadGenome/PMC-VQA",
+    "revision": "b56ae594f794867893143b337b4118a835794647",
+    "split": "test_clean",
+    "sample_seed": 42,
+    "lock": "test200.lock.json"
+  },
+  "protocol": {
+    "output_contract": "AMA Decision v3",
+    "one_original_figure": true,
+    "tools": false,
+    "all_metrics_denominator": 200,
+    "discovery_max_concurrent_requests": 2,
+    "openai_max_concurrent_requests": 2
+  },
+  "offline_validation": {
+    "pytest_passed": 1036,
+    "pytest_skipped": 11,
+    "historical_synthetic_probe_images_byte_replayed": 9,
+    "historical_probe_verdicts_replayed": 9
+  }
+}
