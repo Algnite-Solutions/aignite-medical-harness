@@ -101,6 +101,7 @@ def test_429_pauses_only_unsent_items_and_crash_shards_stay_frozen(setup_batch, 
     assert not (shards[1] / "decisions.jsonl").read_bytes()
     summary = audit(Path(result["run"]), load_dataset(folder, with_targets=True), lock)
     assert summary["http_error_counts"] == {"429": 1}
+    assert summary["execution_failure_reasons"] == {"http_429": 1, "intent_only_outcome_unknown": 1}
     assert summary["delivery_evidence"] == {"http_error_response": 1, "provider_response": 2, "unconfirmed": 1}
     assert summary["questions_by_attempt_count"] == {1: 3} and summary["intent_only_unknown_attempt_count"] == 1
 
@@ -125,3 +126,28 @@ def test_issue_before_request_intent_is_resumable(setup_batch, monkeypatch):
     case = campaign / "shards" / lock["episode_ids"][0]
     assert len(list(case.glob("*/manifest.json"))) == 2
     assert len(list(case.glob("*/request-intent"))) == 1
+
+def test_failure_audit_distinguishes_no_final_text_from_unparseable_text(setup_batch, monkeypatch):
+    folder, lock, campaign, config = setup_batch
+    # Length-limited chat completions can return a null final body and a
+    # reasoning channel, or an empty string that reaches AMA's Decision parser.
+    outcomes = iter([None, "", TimeoutError("fixture connection timed out"), "valid"])
+
+    def request(req, timeout):
+        outcome = next(outcomes)
+        if isinstance(outcome, Exception):
+            raise outcome
+        if outcome == "valid":
+            return fake_reply(req, timeout)
+        response = {"model": "mock-served", "choices": [{"finish_reason": "length", "message": {
+            "role": "assistant", "content": outcome, "reasoning_content": "fixture reasoning"}}]}
+        return io.BytesIO(json.dumps(response).encode())
+
+    monkeypatch.setattr("urllib.request.urlopen", request)
+    run_batch(folder, lock, campaign, "chat", config, workers=1)
+    result = merge_campaign(folder, lock, campaign)
+    summary = audit(Path(result["run"]), load_dataset(folder, with_targets=True), lock)
+    assert summary["termination_counts"] == {"api_error": 2, "invalid_decision": 1, "completed": 1}
+    assert summary["execution_failure_reasons"] == {"missing_final_text_length": 1, "transport_timeout": 1}
+    assert sum(summary["execution_failure_reasons"].values()) == summary["execution_failure_count"] == 2
+    assert summary["delivery_evidence"] == {"provider_response": 3, "unconfirmed": 1}

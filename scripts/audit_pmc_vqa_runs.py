@@ -110,6 +110,41 @@ def delivery(call):
     return "unconfirmed"
 
 
+def execution_failure_reason(row, call, recovery):
+    """Publish one bounded category per scorer-defined execution failure."""
+    termination = row["termination"]
+    event = call or {}
+    meta = event.get("response_metadata") or {}
+    status = event.get("http_status")
+    if type(status) is int and 300 <= status <= 599:
+        return f"http_{status}"
+    transport = event.get("transport_error") or meta.get("transport_error")
+    if transport:
+        # Native transports record exception class names. Free-form error text
+        # may include endpoint details and must never become a public label.
+        return {
+            "TimeoutError": "transport_timeout",
+            "URLError": "transport_url_error",
+            "RemoteDisconnected": "transport_remote_disconnected",
+            "ConnectionResetError": "transport_connection_reset",
+            "ConnectionRefusedError": "transport_connection_refused",
+            "SSLError": "transport_tls_error",
+        }.get(transport, "transport_other")
+    if recovery == "unknown_submission":
+        return "intent_only_outcome_unknown" if call is None else "interrupted_without_decision"
+    if termination == "api_error":
+        if (row.get("error") == "final reply must contain text" and meta.get("text_content_present") is False
+                and meta.get("tool_call_count") == 0):
+            finish = meta.get("finish_reason")
+            if finish in {"length", "stop", "content_filter"}:
+                return f"missing_final_text_{finish}"
+            return "missing_final_text_other"
+        if meta.get("status") in {"incomplete", "failed"}:
+            return "response_" + meta["status"]
+        return "api_error_other"
+    return termination if termination in {"interrupted", "not_executed", "call_limit"} else "execution_error_other"
+
+
 def check_history(history, episode, dataset, system, recorded_dataset_dir):
     # Check the image path, complete stem, ordered options and absence of extra input.
     turn, = episode.turns
@@ -205,6 +240,10 @@ def audit(run, dataset, lock):
                 invalid_finishes[finish] += 1
         formats[(row.get("output_validation") or {}).get("format", "unparsed")] += 1
     scored = score_pmc_vqa(dataset, {eid: [row] for eid, row in decisions.items()})
+    failure_reasons = Counter(
+        execution_failure_reason(decisions[eid], calls.get(eid), recovery[eid])
+        for eid, result in scored["per_episode"].items() if result["execution_failed"]
+    )
     saved = read(run / "metrics.json")
     require(saved["model"] == manifest["model"] and saved["run_id"] == manifest["run_id"]
             and saved["scorer"] == SCORER and saved["scored"]["per_episode"] == scored["per_episode"]
@@ -217,6 +256,7 @@ def audit(run, dataset, lock):
         "verified_image_input_histories": verified_inputs,
         "delivery_evidence": dict(deliveries), "distinct_provider_response_ids": len(response_ids),
         "http_error_counts": dict(statuses), "model_call_error_counts": dict(request_errors),
+        "execution_failure_reasons": dict(failure_reasons),
         "finish_reason_counts": dict(finishes),
         "invalid_decision_finish_reasons": dict(invalid_finishes), "output_format_counts": dict(formats),
         "recovery_counts": dict(Counter(recovery.values())), **scored["aggregate"],
