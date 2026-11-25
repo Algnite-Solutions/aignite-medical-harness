@@ -6,7 +6,9 @@ import csv
 import hashlib
 import json
 import shutil
+import sys
 import tempfile
+from contextlib import nullcontext, redirect_stdout
 from pathlib import Path
 
 from ama.cli import _eval_run, _load_dotenv
@@ -297,8 +299,10 @@ def main():
             if a.cmd == "run":
                 a.runs_root.mkdir(parents=True, exist_ok=True)
                 a.campaign = Path(tempfile.mkdtemp(prefix="pmc-vqa-", dir=a.runs_root))
-            result = run_batch(a.dataset, lock, a.campaign, a.model, a.config, workers=a.workers,
-                               timeout=a.timeout, limit=getattr(a, "limit", None))
+            # The batch CLI is piped to a JSON gate. Native workers print their run paths.
+            with redirect_stdout(sys.stderr) if a.cmd == "batch" else nullcontext():
+                result = run_batch(a.dataset, lock, a.campaign, a.model, a.config, workers=a.workers,
+                                   timeout=a.timeout, limit=getattr(a, "limit", None))
             if a.cmd == "run" and not result["remaining_in_prefix"]:
                 result = merge_campaign(a.dataset, lock, a.campaign)
     else:

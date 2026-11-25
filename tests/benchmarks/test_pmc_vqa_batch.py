@@ -9,7 +9,7 @@ from ama.data import load_dataset
 from ama.importers.pmc_vqa import import_pmc_vqa
 from scripts.audit_pmc_vqa_runs import audit
 from ama.model import Model
-from scripts.pmc_vqa import evaluate, package_identity, read, tables
+from scripts.pmc_vqa import evaluate, main, package_identity, read, tables
 from scripts.pmc_vqa_batch import merge_campaign, run_batch
 from tests.support.pmc_vqa import source_fixture
 
@@ -41,6 +41,27 @@ def fake_reply(request, timeout):
         assert request.full_url.endswith("/chat/completions") and "messages" in payload
         result = {"model": "mock-served", "choices": [{"message": {"role": "assistant", "content": answer}}]}
     return io.BytesIO(json.dumps(result).encode())
+
+
+def test_batch_cli_stdout_is_json_on_fresh_requests(setup_batch, monkeypatch, capsys):
+    folder, lock, campaign, config = setup_batch
+    lock_path = folder.parent / "cohort.lock.json"
+    lock_path.write_text(json.dumps(lock))
+    monkeypatch.chdir(folder.parent)
+    monkeypatch.setattr("sys.argv", ["pmc_vqa", "batch", "--dataset", str(folder),
+                        "--lock", str(lock_path), "--campaign", str(campaign), "--config", str(config),
+                        "--model", "chat", "--workers", "2", "--limit", "2"])
+    calls = []
+    def request(req, timeout):
+        calls.append(req.full_url)
+        return fake_reply(req, timeout)
+    monkeypatch.setattr("urllib.request.urlopen", request)
+    main()
+    stdout, stderr = capsys.readouterr()
+    report = json.load(io.StringIO(stdout))
+    assert len(calls) == report["attempts_frozen"] == 2
+    assert report["stop_http_status"] is None and report["remaining_in_prefix"] == 0
+    assert stderr.count("records: ") == 2
 
 
 @pytest.mark.parametrize("alias", ["responses", "chat"])
