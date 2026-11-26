@@ -97,7 +97,8 @@ ama run "$FULL" --episode pmc-vqa-test-clean-000001 --episode pmc-vqa-test-clean
   --runs-root "$PRIVATE/runs/smoke" --max-calls 1 --timeout 180
 # SMOKE_RUN 指向上一步输出的 records 目录
 ama eval "$SMOKE_RUN"
-bash "$VQA" run --dataset "$COHORT" --model "$MODEL" --config "$CONFIG" --runs-root "$PRIVATE/runs/glm"
+bash "$VQA" run --dataset "$COHORT" --model "$MODEL" --config "$CONFIG" \
+  --runs-root "$PRIVATE/runs/glm" --workers 2
 # RUN 指向全队列入口输出的 run 目录
 bash "$VQA" eval --run "$RUN"
 ```
