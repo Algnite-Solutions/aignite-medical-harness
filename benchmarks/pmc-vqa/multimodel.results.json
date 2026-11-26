@@ -166,7 +166,8 @@
         180,
         200
       ],
-      "completion_utc": "2026-11-25T21:02:50.090017+00:00"
+      "completion_utc": "2026-11-25T21:02:50.090017+00:00",
+      "inference_code_sha256": null
     },
     "Sage-A1.5": {
       "model_alias": "Sage-A1.5",
@@ -244,7 +245,8 @@
         180,
         200
       ],
-      "completion_utc": "2026-11-25T21:00:18.002298+00:00"
+      "completion_utc": "2026-11-25T21:00:18.002298+00:00",
+      "inference_code_sha256": null
     },
     "deepseek-v4.1-flash-1017": {
       "model_alias": "deepseek-v4.1-flash-1017",
@@ -321,7 +323,8 @@
         180,
         200
       ],
-      "completion_utc": "2026-11-25T21:07:46.024913+00:00"
+      "completion_utc": "2026-11-25T21:07:46.024913+00:00",
+      "inference_code_sha256": null
     },
     "gpt-6.2-sol": {
       "model_alias": "gpt-6.2-sol",
@@ -400,7 +403,8 @@
         180,
         200
       ],
-      "completion_utc": "2026-11-25T18:43:05.408019+00:00"
+      "completion_utc": "2026-11-25T18:43:05.408019+00:00",
+      "inference_code_sha256": null
     }
   },
   "previous_zhipu_coding_baseline": {
@@ -460,13 +464,23 @@
     "termination_counts": {
       "completed": 169,
       "invalid_decision": 31
-    }
+    },
+    "inference_code_sha256": null
   },
   "replay_code_sha256": {
-    "scripts/pmc_vqa_batch.py": "d7b198ecc5ca3e88e70c5ae98421156eb38fc02edb938df87cd54b124531f82c",
-    "scripts/audit_pmc_vqa_runs.py": "7ff96f4b65cc9a381c85c8650ff144022ec02991fd4d751ecb5d7c2c185e7b6d",
+    "benchmarks/pmc-vqa/multimodel.models.json": "8c66dec5f2a8e68618618c2cef1ccc6974555cefa54b88a18ab89e0a07e5fc04",
+    "scripts/audit_pmc_vqa_runs.py": "8eb71a9a95fce735a1d11ad80db70d857f1f076ec429569a4070dd3e5a422f42",
+    "scripts/pmc_vqa.py": "a8204f08aabf6e30277ce30e48a8a8677282eb7888bca3d40b16e6ef62f25d5a",
+    "scripts/pmc_vqa_batch.py": "3238c5ed1b911a902a1c9a0dca05789596a941265dce4b82c4a09f8d60968e1c",
+    "src/ama/agent.py": "833bfaccbabe7d8e855fe3c28508365f9e489817e29cc3b7a2a11c55811dbbbd",
+    "src/ama/data.py": "55258091237d82cb50c16a9e0f9471ec12f2841c1435a2c15138b8b21c86631e",
+    "src/ama/decisions.py": "acabe4b6b94ca4f3ae4d949fa4f6e5fe5ea755b9075405ff9ed9f64b3e5f9000",
+    "src/ama/model.py": "5c2825921df69ced2cc154d090d601b151a27e1fae9bf4a10f7944fb30638e5d",
     "src/ama/pmc_vqa_score.py": "b4e07182ec4994d9c0f969c7be85d079ea17788ad3d00a508190bfb97e23499d",
-    "benchmarks/pmc-vqa/multimodel.models.json": "8c66dec5f2a8e68618618c2cef1ccc6974555cefa54b88a18ab89e0a07e5fc04"
+    "src/ama/recorder.py": "d08cc75a207a86c4787bc5a82a1d2165542b299af0295da2601720d18ee11505",
+    "src/ama/responses_model.py": "1d49b14d1aa956c630d5a0b7eda45fb516d18579bcd494e4b23ac3c760d486f6",
+    "src/ama/runner.py": "58d887f5bfcbb743639daa2402c39ca8758211c333440d48dd1c2de495aae4d2",
+    "src/ama/scorer.py": "d23847d832416382911f5b0fa9fbf18836eeda78d82e9242264ad4538e17496e"
   },
   "source": {
     "dataset": "RadGenome/PMC-VQA",

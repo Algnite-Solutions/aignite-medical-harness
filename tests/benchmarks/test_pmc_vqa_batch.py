@@ -1,5 +1,10 @@
 import io
 import json
+import os
+import signal
+import subprocess
+import sys
+import time
 from pathlib import Path
 from urllib.error import HTTPError
 
@@ -43,6 +48,33 @@ def fake_reply(request, timeout):
     return io.BytesIO(json.dumps(result).encode())
 
 
+def test_batch_with_only_public_records_still_uses_frozen_input(setup_batch, monkeypatch):
+    folder, lock, campaign, config = setup_batch
+    for name in ("targets.jsonl", "eval.json", "provenance.jsonl"):
+        (folder / name).unlink()
+
+    calls = []
+
+    def request(req, timeout):
+        calls.append(req)
+        return fake_reply(req, timeout)
+
+    monkeypatch.setattr("urllib.request.urlopen", request)
+    args = folder, lock, campaign, "chat", config
+    assert run_batch(*args, workers=1, limit=1)["attempts_frozen"] == 1
+    assert len(calls) == 1
+    with pytest.raises(FileNotFoundError, match="targets.jsonl"):
+        merge_campaign(folder, lock, campaign)
+
+    episode_file = folder / "episodes.jsonl"
+    episodes = [json.loads(line) for line in episode_file.read_text().splitlines()]
+    episodes[1]["turns"][0]["evidence"][1]["text"] = "Changed question"
+    episode_file.write_text("".join(json.dumps(row) + "\n" for row in episodes))
+    with pytest.raises(ValueError, match="input differs from frozen cohort"):
+        run_batch(*args, workers=1, limit=2)
+    assert len(calls) == 1
+
+
 def test_batch_cli_stdout_is_json_on_fresh_requests(setup_batch, monkeypatch, capsys):
     folder, lock, campaign, config = setup_batch
     lock_path = folder.parent / "cohort.lock.json"
@@ -79,6 +111,9 @@ def test_native_transport_prefix_resume_and_offline_merge(setup_batch, monkeypat
         merge_campaign(folder, lock, campaign)
     assert run_batch(*args, workers=3)["attempts_frozen"] == 4
     result = merge_campaign(folder, lock, campaign)
+    code = read(campaign / "campaign.json")["inference_code_sha256"]
+    assert {"src/ama/model.py", "src/ama/responses_model.py"} <= set(code)
+    assert read(Path(result["run"]) / "manifest.json")["inference_code_sha256"] == code
     assert result["metrics"]["accuracy"] == {"num": 4, "den": 4, "value": 1}
     assert evaluate(Path(result["run"]), lock) == result["metrics"]
     assert len(calls) == 4
@@ -87,9 +122,30 @@ def test_native_transport_prefix_resume_and_offline_merge(setup_batch, monkeypat
         run_batch(*args, timeout=14)
     summary = audit(Path(result["run"]), load_dataset(folder, with_targets=True), lock)
     assert summary["returned_model_counts"] == {"mock-served": 4}
+    assert summary["inference_code_sha256"] == code
     assert summary["questions_by_attempt_count"] == {1: 4} and summary["verified_image_input_histories"] == 4
     relocated = folder.rename(folder.parent / "relocated")
     assert audit(Path(result["run"]), load_dataset(relocated, with_targets=True), lock) == summary
+
+
+def test_resume_checks_recorded_inference_code(setup_batch, monkeypatch):
+    folder, lock, campaign, config = setup_batch
+    calls = []
+
+    def request(req, timeout):
+        calls.append(req.full_url)
+        return fake_reply(req, timeout)
+
+    monkeypatch.setattr("urllib.request.urlopen", request)
+    args = folder, lock, campaign, "responses", config
+    run_batch(*args, limit=1)
+    with monkeypatch.context() as patch:
+        patch.setattr("scripts.pmc_vqa_batch.inference_code_sha256", lambda: {"changed": "code"})
+        with pytest.raises(ValueError, match="inference code differs"):
+            run_batch(*args, limit=2)
+        assert len(calls) == 1
+    run_batch(*args, limit=2)
+    assert len(calls) == 2
 
 
 def test_429_pauses_only_unsent_items_and_crash_shards_stay_frozen(setup_batch, monkeypatch):
@@ -172,3 +228,64 @@ def test_failure_audit_distinguishes_no_final_text_from_unparseable_text(setup_b
     assert summary["execution_failure_reasons"] == {"missing_final_text_length": 1, "transport_timeout": 1}
     assert sum(summary["execution_failure_reasons"].values()) == summary["execution_failure_count"] == 2
     assert summary["delivery_evidence"] == {"provider_response": 3, "unconfirmed": 1}
+
+
+def test_foreground_batch_sigint_exits_and_resumes_unsent_questions(setup_batch, monkeypatch):
+    folder, lock, campaign, config = setup_batch
+    root = Path(__file__).resolve().parents[2]
+    lock_path = folder.parent / "cohort.lock.json"
+    lock_path.write_text(json.dumps(lock))
+    ready_path = folder.parent / "request-started"
+    child = """
+import signal
+import sys
+import urllib.request
+from pathlib import Path
+from runpy import run_module
+
+ready = Path(sys.argv.pop(1))
+def block_request(request, timeout):
+    ready.touch()
+    signal.pause()
+    raise AssertionError("stub request is expected to be interrupted")
+
+urllib.request.urlopen = block_request
+run_module("scripts.pmc_vqa", run_name="__main__")
+"""
+    argv = [sys.executable, "-c", child, str(ready_path), "batch", "--dataset", str(folder),
+            "--lock", str(lock_path), "--campaign", str(campaign), "--config", str(config),
+            "--model", "chat"]
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join((str(root / "src"), str(root)))}
+    with subprocess.Popen(argv, cwd=folder.parent, env=env, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True) as proc:
+        try:
+            deadline = time.monotonic() + 20
+            while not ready_path.exists() and proc.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert ready_path.exists(), "stub transport did not reach the first request"
+            proc.send_signal(signal.SIGINT)
+            stdout, stderr = proc.communicate(timeout=5)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+    assert proc.returncode == 130 and stdout == "" and "PMC-VQA interrupted" in stderr
+    intent, = (campaign / "shards").glob("*/*/request-intent")
+    assert intent.parent.parent.name == lock["episode_ids"][0]
+    assert read(intent.parent / "manifest.json")["termination"] == "interrupted"
+    saved_decision = (intent.parent / "decisions.jsonl").read_bytes()
+    assert json.loads(saved_decision)["termination"] == "interrupted"
+
+    calls = []
+    def request(req, timeout):
+        calls.append(req.full_url)
+        return fake_reply(req, timeout)
+
+    monkeypatch.setattr("urllib.request.urlopen", request)
+    assert run_batch(folder, lock, campaign, "chat", config)["attempts_frozen"] == 4
+    assert len(calls) == 3
+    assert (intent.parent / "decisions.jsonl").read_bytes() == saved_decision
+    result = merge_campaign(folder, lock, campaign)
+    summary = audit(Path(result["run"]), load_dataset(folder, with_targets=True), lock)
+    assert summary["accuracy"]["num"] == 3 and summary["accuracy"]["den"] == 4
+    assert summary["execution_failure_reasons"] == {"interrupted": 1}

@@ -102,7 +102,7 @@ bash "$VQA" run --dataset "$COHORT" --model "$MODEL" --config "$CONFIG" --runs-r
 bash "$VQA" eval --run "$RUN"
 ```
 
-本次 NAS 检查覆盖 `raw`、`incoming/Automedbench`、`processed` 和 `processed/ama-evaluation` 的常用位置，未见同版副本。实际使用 AMA 工作区已有的 Git 忽略区 `local_data/pmc-vqa/`。全量核验通过 2,000 题与 1,440 个图像摘要；demo 的 8 个文件和评测锁分别独立重建一致。初次接入的离线测试为 1,019 项通过、11 项跳过；加入多模型探针、分批执行及结果审计后，完整离线测试为 1,036 项通过、11 项跳过。可运行 `python -m pip install -e '.[dev]'` 和 `python -m pytest -q` 重跑离线测试。
+本次 NAS 检查覆盖 `raw`、`incoming/Automedbench`、`processed` 和 `processed/ama-evaluation` 的常用位置，未见同版副本。实际使用 AMA 工作区已有的 Git 忽略区 `local_data/pmc-vqa/`。全量核验通过 2,000 题与 1,440 个图像摘要，demo 的 8 个文件和评测锁分别独立重建一致。复核 PR 时，离线测试为 1,039 项通过、11 项跳过，覆盖了无评分文件推理、冻结输入篡改、推理代码变更和真实 Ctrl+C。五个模型的归档均已离线复算。可运行 `python -m pip install -e '.[dev]'` 和 `python -m pytest -q` 重跑离线测试。
 
 ## 多模型 test200 复现
 
@@ -134,7 +134,7 @@ python -m scripts.probe_pmc_vqa_vision --config "$CONFIG" --model "$MODEL" --out
 python -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(int(not (r["passed"] and r["alias"] == sys.argv[2])))' "$PROBE/summary.json" "$MODEL"
 batch_prefix() {
   bash "$VQA" batch --dataset "$COHORT" --config "$CONFIG" --model "$MODEL" \
-    --campaign "$CAMPAIGN" --workers 2 --timeout 180 --limit "$1" |
+    --campaign "$CAMPAIGN" --workers 1 --timeout 180 --limit "$1" |
     python -c 'import json,sys; r=json.load(sys.stdin); print(r); sys.exit(int(bool(r["stop_http_status"] or r["remaining_in_prefix"])))'
 }
 batch_prefix 2
@@ -164,9 +164,11 @@ python -m scripts.audit_pmc_vqa_runs --dataset "$COHORT" --run "$CAMPAIGN/merged
   > "$CAMPAIGN/audit.json"
 ```
 
-真题小批检查两题的发送记录与终止状态。两题均已派发、未触发端点暂停，且至少一次有服务端模型名或 usage 记录时，才扩展到后续清单。选择继续与回答是否正确无关。`--limit` 指累计清单前缀；客户端在首次 HTTP 调用前写入 `request-intent`，同一运行目录中已标记的题不再发送。HTTP 401、402、403、429 停止该批后续派发，在途响应仍落盘。解除限制后，从同一 `CAMPAIGN` 重跑对应前缀。上例逐模型执行时最多同时请求两题；共用 Discovery 额度并行运行两个模型时，每模型设 `--workers 1`。
+真题小批检查两题的发送记录与终止状态。两题均已派发、未触发端点暂停，且至少一次有服务端模型名或 usage 记录时，才扩展到后续清单。选择继续与回答是否正确无关。`batch` 在推理前从固定清单核对有序题目、提示和原图字节，只读取公开输入。完整参考答案、评分规则和来源记录在准备、合并评分和审计时校验。
 
-合并要求 200 题均有派发标记。中断时，已保存的最终助手消息可按 Decision v3 规则离线解析；缺少可核实回答的已派发题保留为执行失败。`merged/sources.json` 逐题指向原生记录。独立审计会比对固定输入、原生消息、调用证据和逐题评分。跨模型复核时重复传 `--run`，每个参数指向一个完整运行。另行报告配额错误、合成探针失败和未完成队列；仅完整队列可生成 test200 基线。[审计脚本](../scripts/audit_pmc_vqa_runs.py)
+`--limit` 指累计清单前缀。客户端在首次 HTTP 调用前写入 `request-intent`，同一运行目录中已标记的题不会再次发送。HTTP 401、402、403、429 停止该批后续派发，解除限制后可用同一个 `CAMPAIGN` 续跑。默认单 worker 在前台执行，Ctrl+C 中止当前调用和整批任务，退出码为 130。显式开启多个 worker 后，Ctrl+C 停止派发新题，等待在途调用落盘后退出。
+
+合并要求 200 题均有派发标记。中断时，已保存的最终助手消息可按 Decision v3 规则离线解析，缺少可核实回答的已派发题保留为执行失败。`merged/sources.json` 逐题指向原生记录。新运行会记录推理代码的 SHA-256，包括 Chat Completions 和 Responses 客户端，续跑时校验。已有档案仍可离线评测，其推理阶段记录没有这项代码指纹。独立审计会比对固定输入、原生消息、调用证据和逐题评分。跨模型复核时重复传 `--run`，每个参数指向一个完整运行。另行报告配额错误、合成探针失败和未完成队列。完整队列才生成 test200 基线。[审计脚本](../scripts/audit_pmc_vqa_runs.py)
 
 ```bash
 runs=()

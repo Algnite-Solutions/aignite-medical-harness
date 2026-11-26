@@ -51,6 +51,8 @@ def compare_source(run, ids, manifest, merged_decisions, merged_calls, histories
         require(all(settings[key] == manifest[key] for key in ("model", "model_config", "timeout", "output_protocol")) and
                 settings["lock_sha256"] == read(run / "pmc-vqa-cohort.json")["lock_sha256"],
                 "campaign model, timeout, protocol or frozen cohort differs")
+        require(settings.get("inference_code_sha256") == manifest.get("inference_code_sha256"),
+                "campaign inference code fingerprint differs from merged manifest")
         inferred = {}
         for eid in ids:
             entry = episodes[eid]
@@ -251,6 +253,7 @@ def audit(run, dataset, lock):
             "saved metrics differ from frozen-target replay")
     return {
         "model_alias": manifest["model"], "requested_model": config["model"], "run_id": manifest["run_id"],
+        "inference_code_sha256": manifest.get("inference_code_sha256"),
         "returned_model_counts": dict(models), "unreported_model_count": len(ids) - sum(models.values()),
         "questions_by_attempt_count": dict(attempts), "intent_only_unknown_attempt_count": intent_only,
         "verified_image_input_histories": verified_inputs,

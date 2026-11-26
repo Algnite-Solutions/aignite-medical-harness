@@ -13,7 +13,8 @@ from pathlib import Path
 
 from ama.cli import _eval_run, _load_dotenv
 from ama.data import load_dataset, validate_dataset
-from ama.importers.vqa_rad import _json, _jsonl, _sha
+from ama.recorder import write_json
+from ama.regression.inputs import digest as _sha
 from ama.runner import execute, run_protocol
 
 BENCH = Path(__file__).resolve().parents[1] / "benchmarks" / "pmc-vqa"
@@ -30,18 +31,30 @@ def fingerprint(value):
     return hashlib.sha256(raw).hexdigest()
 
 
+def _jsonl(path, rows):
+    path.write_text("".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows),
+                    encoding="utf-8")
+
+
+def _episode_index(path):
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    index = {row["id"]: row for row in rows}
+    if len(index) != len(rows):
+        raise ValueError(f"duplicate IDs in {path.name}")
+    return index
+
+
+def _verify_split(folder, ids):
+    if read(folder / "dataset.json")["splits"] != {"test": ids}:
+        raise ValueError("dataset split does not match ordered records")
+
+
 def tables(folder):
-    result = {}
-    for name in TABLES:
-        rows = [json.loads(line) for line in (folder / name).read_text(encoding="utf-8").splitlines()]
-        result[name] = {row["id"]: row for row in rows}
-        if len(result[name]) != len(rows):
-            raise ValueError(f"duplicate IDs in {name}")
+    result = {name: _episode_index(folder / name) for name in TABLES}
     ids = list(result[TABLES[0]])
     if any(list(table) != ids for table in result.values()):
         raise ValueError("episode, target and provenance IDs or order differ")
-    if read(folder / "dataset.json")["splits"] != {"test": ids}:
-        raise ValueError("dataset split does not match ordered records")
+    _verify_split(folder, ids)
     if read(folder / "eval.json")["scorer"] != SCORER:
         raise ValueError("unexpected PMC-VQA scorer")
     return result
@@ -101,21 +114,32 @@ def selected_ids(ids, excluded):
         hashlib.sha256(f"42:{eid}".encode()).digest(), eid))[:200]
 
 
-def package_identity(folder, indexed, ids):
-    episodes, targets, provenance = indexed.values()
+def _image_hashes(folder, episodes, ids):
     image_hashes = {}
+    folder = folder.resolve()
     for eid in ids:
         evidence = episodes[eid]["turns"][0]["evidence"][0]
         image_path = (folder / evidence["file"]).resolve()
-        if folder.resolve() not in image_path.parents:
+        if folder not in image_path.parents:
             raise ValueError("image outside dataset")
         if evidence["file"] not in image_hashes:
             image_hashes[evidence["file"]] = _sha(image_path)
-        if image_hashes[evidence["file"]] != provenance[eid]["image_sha256"]:
+    return image_hashes
+
+
+def _input_digest(folder, episodes, ids, image_hashes):
+    return fingerprint([_sha(folder / "instructions.txt"), [episodes[e] for e in ids], image_hashes])
+
+
+def package_identity(folder, indexed, ids):
+    episodes, targets, provenance = indexed.values()
+    image_hashes = _image_hashes(folder, episodes, ids)
+    for eid in ids:
+        figure = episodes[eid]["turns"][0]["evidence"][0]["file"]
+        if image_hashes[figure] != provenance[eid]["image_sha256"]:
             raise ValueError(f"image checksum mismatch for {eid}")
     return {
-        "input_sha256": fingerprint([_sha(folder / "instructions.txt"),
-                                     [episodes[e] for e in ids], image_hashes]),
+        "input_sha256": _input_digest(folder, episodes, ids, image_hashes),
         "evaluator_sha256": fingerprint([_sha(folder / "eval.json"), [targets[e] for e in ids]]),
         "provenance_sha256": fingerprint([provenance[e] for e in ids]),
     }
@@ -174,7 +198,7 @@ def export_subset(source, ids, out, *, name, identity=None, attribution=None):
             dest = stage / filename
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source / filename, dest)
-        _json(stage / "dataset.json", {"schema": "ama-dataset", "name": name, "splits": {"test": ids}})
+        write_json(stage / "dataset.json", {"name": name, "schema": "ama-dataset", "splits": {"test": ids}})
         if attribution:
             approval = read(attribution)
             report = read(source / "import_report.json")["source"]
@@ -193,11 +217,25 @@ def export_subset(source, ids, out, *, name, identity=None, attribution=None):
     return {"questions": len(ids), "images": len(paths), **actual}
 
 
+def _verify_frozen_order(episodes, lock):
+    ids = lock["episode_ids"]
+    if not ids or list(episodes) != ids or lock["count"] != len(ids):
+        raise ValueError("dataset coverage/order differs from frozen cohort")
+    return ids
+
+
+def verify_frozen_input(folder, lock):
+    """Bind model-visible episodes, instructions and image bytes to the existing lock."""
+    episodes = _episode_index(folder / "episodes.jsonl")
+    ids = _verify_frozen_order(episodes, lock)
+    _verify_split(folder, ids)
+    if _input_digest(folder, episodes, ids, _image_hashes(folder, episodes, ids)) != lock["input_sha256"]:
+        raise ValueError("dataset input differs from frozen cohort")
+
+
 def verify_frozen(folder, lock):
     indexed = tables(folder)
-    ids = lock["episode_ids"]
-    if not ids or list(indexed["episodes.jsonl"]) != ids or lock["count"] != len(ids):
-        raise ValueError("dataset coverage/order differs from frozen cohort")
+    ids = _verify_frozen_order(indexed["episodes.jsonl"], lock)
     if any(lock[k] != v for k, v in package_identity(folder, indexed, ids).items()):
         raise ValueError("dataset input, evaluator or provenance differs from frozen cohort")
 
@@ -259,7 +297,8 @@ def main():
             p.add_argument("--limit", type=int, help="only process the first N frozen IDs, including earlier attempts")
         if name in ("run", "batch"):
             p.add_argument("--config", type=Path, default=Path("ama.json"))
-            p.add_argument("--workers", type=int, default=2)
+            p.add_argument("--workers", type=int, default=1,
+                           help="one worker runs in the foreground for prompt Ctrl+C (default: 1)")
             p.add_argument("--timeout", type=float, default=180, help="one-request timeout in seconds")
         if name == "eval":
             p.add_argument("--run", required=True, type=Path)
@@ -288,10 +327,12 @@ def main():
     elif a.cmd in ("run", "batch"):
         lock = read(a.lock)
         if a.cmd == "run" and a.fixed_a:
-            verify_frozen(a.dataset, lock)
+            verify_frozen_input(a.dataset, lock)
             run = execute(a.dataset, FixedA(), episode_ids=lock["episode_ids"], runs_root=a.runs_root,
                           max_calls=1, concurrency=1, output_contract_version=3)
-            _json(run / "pmc-vqa-cohort.json", {"lock_sha256": fingerprint(lock)})
+            if read(run / "manifest.json")["termination"] == "interrupted":
+                raise KeyboardInterrupt
+            write_json(run / "pmc-vqa-cohort.json", {"lock_sha256": fingerprint(lock)})
             result = {"run": str(run), "metrics": evaluate(run, lock)}
         else:
             from scripts.pmc_vqa_batch import merge_campaign, run_batch
@@ -311,4 +352,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("PMC-VQA interrupted.", file=sys.stderr)
+        raise SystemExit(130) from None
