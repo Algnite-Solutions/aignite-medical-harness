@@ -147,10 +147,13 @@ from .vqa_rad_score import SCORER as VQA_RAD_SCORER, score_vqa_rad
 from .cxr_report import SCORER as CXR_REPORT_SCORER, score_mimic_cxr_report
 from .pathvqa_score import score_pathvqa
 from .slake_score import score_slake
+from .slake_delegated_score import SCORER as SLAKE_DELEGATED_SCORER, score_slake_delegated
+from .hcc_score import SCORER as HCC_SCORER, score_hcc
 
 REGISTRY = {VQA_RAD_SCORER: score_vqa_rad, "rocov2": score_rocov2, "unscored": score_unscored,
             "mimic_cdm": score_mimic_cdm, "mimic_cdm_open": score_mimic_cdm_open,
             SYMPTOM2DISEASE_SCORER: score_symptom2disease,
             CXR_REPORT_SCORER: score_mimic_cxr_report,
             "medagentbench": score_medagentbench,
-            "pathvqa_v1": score_pathvqa, "slake_v1": score_slake}
+            "pathvqa_v1": score_pathvqa, "slake_v1": score_slake, SLAKE_DELEGATED_SCORER: score_slake_delegated,
+            HCC_SCORER: score_hcc}

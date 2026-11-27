@@ -49,8 +49,15 @@ files in bounded chunks. Large matrices stay in `/input` or `/work`, not the mod
 conversation. Only released observation/diagnostic material enters `context.json`.
 Chat follow-ups retain the current turn; `/next` releases the next observation.
 
+Set `require_sealed_research: true` to make delegation mandatory in `ama run`. A completed
+turn whose episode has no sealed research submission is then recorded with
+`termination: delegation_missing`, an empty decision and no output validation; the reply
+stays in `messages.json` for audit. One sealed job satisfies every later turn of the same
+episode. The default is `false`, and chat mode is not affected.
+
 Defaults: 4 GiB memory, 2 CPUs, 40 child model calls (maximum 40), 24 commands, 120 seconds per
-command, 900 seconds per run case including a 30-second cleanup reserve. In chat,
+command, 900 seconds per run case including a 30-second cleanup reserve, 120 seconds for one
+model request of the child (`model_call_seconds`, at most 600). In chat,
 the 900-second deadline starts at the research invocation; human idle outside the
 active research job is excluded. The child retries transient model request failures
 up to twice per request by default (`model_retries`, integer 0–3; 0 disables retries).
@@ -136,6 +143,90 @@ policy hashes and expires after 24 hours. Private configuration fails closed on
 missing/stale/mismatched/incomplete receipts, before a model request. Synthetic
 configuration is for explicitly synthetic fixtures only. Re-run contracts after
 changing runtime/policy sources or the image; do not hand-edit passing receipts.
+
+When using a local RootlessKit Docker engine whose container IPs are only
+reachable within its network namespace, set `AMA_RESEARCH_ROOTLESS_PID` to
+that engine's local `dockerd` PID for both validation and inference. The
+controller relays SWE-ReX traffic through a case-local loopback socket. The
+container remains non-root and uses the same internal network and firewall.
+
+### Look up original material
+
+An onboarded dataset can attach an `origins` path and SHA-256 to a research input.
+AMA saves that map with the exact staged input version. The controller retains the
+map while the sandbox receives only the approved input files.
+`research_read_fields` records each scalar JSON or JSONL field returned to the model.
+Look up its evidence ID with the original data root to verify the source file hash
+and the original row and column. Calculations that execute arbitrary Python or R
+record input files and report the field-read scope as unknown.
+
+With `--grounding`, a vision-capable research model can call
+`research_read_image(path, bbox)` on an image listed in `/input/bundle.json`.
+Omit `bbox` for the full image or supply `[left, top, right, bottom]` in
+the staged image's pixel coordinates for a crop. The tool accepts single-frame
+PNG, JPEG, WebP and GIF up to 5 MiB and 16,777,216 pixels. The next child model
+request carries the image attachment. Once that request includes the image, a
+child can submit findings without executing code and cite the returned evidence
+ID. The same evidence lookup follows the handoff to the staged source and maps
+a crop back to that file's coordinates.
+
+Review a sealed delivery by the `research:...` evidence ID returned by
+`research_run`. Optionally pass `--evidence` to select a citation in that
+delivery. The lookup returns its matching sealed claims. An image reference
+reports `image_read.status=verified` when the tool succeeded and its image
+attachment is verified in the captured child model request for the claim.
+The returned IDs locate the tool call, result, and request. Missing or
+invalid records leave the read unconfirmed.
+
+```sh
+ama evidence lookup RUN --episode EP --submission 'research:JOB:DIGEST' --evidence IMAGE_EVIDENCE
+```
+
+For HCC, use `prepare-case --grounding --source-root /mnt/nas/data` or the same
+`--source-root` with `scripts.hcc_grounding`. Preparation checks the approved
+clinical workbook, baseline alignment and MRI feature tables against the import
+lock, then binds their selectors to `target.json` and `cohort.jsonl`. Query a
+specific input field from a calculated claim with the normal evidence command.
+
+```sh
+ama evidence lookup RUN --episode EP --claim CLAIM --evidence EVIDENCE \
+  --source-root /mnt/nas/data --input /input/cohort/target.json --pointer /clinical/Age
+```
+
+For JSONL inputs, pass `--row` with the one-based input line number. Original CSV
+rows count records including the header. XLSX locations include the worksheet and
+one-based row and column. Install `ama[hcc]` to read XLSX source cells. Lookup
+reports unavailable source maps and changes to original file versions.
+
+### Claims as evidence
+
+With `--grounding`, every claim an agent records becomes evidence that a later
+claim can cite. A claim is its text with the evidence IDs it rests on.
+`record_claims` returns the evidence ID of each claim it records. The result of
+`research_run` carries a `claim_evidence` list with the evidence ID of each
+sealed claim, next to the delivery's own ID, so the main agent can cite one sealed
+claim instead of the whole delivery.
+
+The final reply of the main agent is one JSON object. `answer` is
+`{"value": <the dataset-defined answer or null>, "evidence_ids": [...]}` and
+`reasoning` is an array of `{"text": <one sentence>, "evidence_ids": [...]}`
+items, which may also carry fields the dataset instructions define, such as
+localization boxes. The answer and every sentence are recorded as claims. From
+them AMA writes the decision that the scorers read, with `answer`, `citations` and
+`reasoning_summary`. A reply that does not follow this shape is recorded as
+invalid and its text is scored as it stands. A reply wrapped in one Markdown code fence is
+read the same way, and the episode record notes it (`reply_notes`). A claims array beside
+`answer` and `reasoning` is dropped and noted the same way.
+
+A lookup of a claim cited as evidence returns a `chain`: the claim it records and
+that claim's own references, followed recursively without a limit on depth. Every
+link must be a claim recorded strictly earlier than the claim citing it, so a
+chain cannot loop back. A claim cited as evidence is traceable only when every
+link of its chain is.
+
+```sh
+ama evidence lookup RUN --episode EP --claim CLAIM
+```
 
 ## Isolation, limits and sealing
 
