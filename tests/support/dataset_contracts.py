@@ -219,7 +219,16 @@ def vqa_rad(root, monkeypatch):
     return source, generic_lock(root, 'vqa-rad', source, ids), {}
 
 
-BUILDERS = {'vqa-rad': vqa_rad, 'mimic-cdm': mimic_cdm, 'mimic-cxr': mimic_cxr, 'pathvqa': pathvqa, 'slake': slake,
+def pmc_vqa(root, monkeypatch):
+    from ama.importers.pmc_vqa import import_pmc_vqa
+    from tests.support.pmc_vqa import source_fixture
+    raw, source_lock = source_fixture(root)
+    source = root / 'imported'
+    import_pmc_vqa(raw, source, source_lock=source_lock)
+    return source, generic_lock(root, 'pmc-vqa', source), {}
+
+
+BUILDERS = {'pmc-vqa': pmc_vqa, 'vqa-rad': vqa_rad, 'mimic-cdm': mimic_cdm, 'mimic-cxr': mimic_cxr, 'pathvqa': pathvqa, 'slake': slake,
             'slake-delegated': slake_delegated,
             'rocov2': rocov2, 'symptom2disease': symptom2disease, 'medagentbench': medagentbench}
 

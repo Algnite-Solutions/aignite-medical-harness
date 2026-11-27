@@ -1,0 +1,9 @@
+{
+  "name": "pmc_vqa_demo",
+  "schema": "ama-dataset",
+  "splits": {
+    "test": [
+      "pmc-vqa-test-clean-000036"
+    ]
+  }
+}

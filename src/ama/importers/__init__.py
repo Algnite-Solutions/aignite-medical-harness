@@ -19,8 +19,10 @@ def register_importers(subparsers: Any) -> None:
     from . import (medagentbench, medframeqa, medxpertqa_mm, mimic_cdm, mimic_cxr_cli, pathvqa,
                    rocov2_cli, slake, slake_delegated, symptom2disease, vqa_rad)
     from ..catalog import REGISTRY
+    from . import pmc_vqa
 
     commands = (
+        ImportCommand("pmc-vqa", pmc_vqa.configure_cli, pmc_vqa.import_from_cli),
         ImportCommand("vqa-rad", vqa_rad.configure_cli, vqa_rad.import_from_cli),
         ImportCommand("medframeqa", medframeqa.configure_cli, medframeqa.import_from_cli),
         ImportCommand("medxpertqa-mm", medxpertqa_mm.configure_cli, medxpertqa_mm.import_from_cli),
