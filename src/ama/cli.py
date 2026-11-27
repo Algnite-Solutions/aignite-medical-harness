@@ -101,6 +101,9 @@ def main(argv=None):
         command.add_argument("--research-config", type=Path, help="optional isolated delegated research config (serial v3 only)")
         command.add_argument("--remote-tools", type=Path, help="explicit versioned remote tools client config")
         command.add_argument("--tools", type=Path, help="trusted Python file exporting TOOLS")
+        command.add_argument("--retrieval-mode", choices=["off", "tool", "prefetch"])
+        command.add_argument("--retrieval-config", type=Path,
+                             help="JSON file fixing image_search dataset, modality and/or top_k")
         command.add_argument("--max-calls", type=int, default=8, help="model calls per input")
         command.add_argument("--timeout", type=float, default=60, help="seconds per API request")
     evaluate = sub.add_parser("eval", help="separate scoring; reads references only here")
@@ -122,6 +125,7 @@ def main(argv=None):
                            episode_ids=[args.episode] if args.command == "chat" else args.episode,
                            split=getattr(args, "split", None), runs_root=args.runs_root,
                            instruction_file=args.instruction_file, tools_path=args.tools, max_calls=args.max_calls,
+                           retrieval_config=args.retrieval_config, retrieval_mode=args.retrieval_mode,
                            remote_tools=args.remote_tools, concurrency=getattr(args, 'concurrency', 1),
                            max_run_seconds=getattr(args, 'max_run_seconds', None),
                            recovery=json.loads(args.recovery_config.read_text()) if getattr(args, 'recovery_config', None) else None,

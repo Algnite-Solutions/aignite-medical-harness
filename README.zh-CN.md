@@ -49,8 +49,19 @@ Qwen 纯文本工具及追问通过，但本次图像输出未满足 Decision �
 
 两者自动检查可见数据，默认使用数据集的 `instructions.txt`。
 `--instruction-file 文件` 替换任务说明；`--tools examples/tools.py` 显式启用工具。
-默认没有工具，没有摘要或历史裁剪，没有自动重试或 JSON 纠错对话。
+默认没有工具和格式纠正对话。普通请求及 research 子 agent 的恢复策略见各自说明。
 `--max-calls 8` 是每条输入的模型调用上限；`--timeout 60` 是单次请求超时秒数。
+
+## 相似胸片检索工具
+
+通过 `--tools src/ama/image_search_tools.py` 启用与当前病例绑定的
+`image_search(image_id, top_k=5, dataset=None, modality=None)`。
+工具把当前可见图片 ID 通过 SHA256 清单映射到服务端路径，再调用 MedHEB API，
+返回原始参考报告/标签、来源、余弦相似度和可引用证据 ID，不上传本地图片、不直接连接 Qdrant。
+配置 `MEDHEB_SEARCH_URL`、`MEDHEB_QUERY_LOOKUP` 和 `MEDHEB_SEARCH_KEY`
+（或使用 `MEDHEB_SEARCH_KEY_FILE`）。通过 `--retrieval-config` 固定检索范围和数量，
+通过 `--retrieval-mode off|tool|prefetch` 选择不开启、自主调用或提前检索。
+连接、配置和本地测试见[使用说明](docs/image-search-tools.md)。
 
 ## 阅读顺序
 

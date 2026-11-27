@@ -79,6 +79,18 @@ Tool errors go back to the model. API errors terminate the episode instead of pr
 
 The [Chinese code walkthrough](docs/minimal-agent.zh-CN.md) includes runnable review examples.
 
+### Similar MIMIC-CXR image retrieval
+
+Use `--tools src/ama/image_search_tools.py` for the episode-bound
+`image_search(image_id, top_k=5, dataset=None, modality=None)` tool. It resolves a
+currently visible image ID through an exact SHA256 lookup, then sends its prepared
+server path to the MedHEB API. Results include original reference reports/labels,
+provenance, cosine scores and citeable evidence IDs. No local image is uploaded.
+Configure `MEDHEB_SEARCH_URL`, `MEDHEB_QUERY_LOOKUP`, and `MEDHEB_SEARCH_KEY`
+(or `MEDHEB_SEARCH_KEY_FILE`). `--retrieval-config` fixes search arguments;
+`--retrieval-mode off|tool|prefetch` controls whether/how retrieval runs.
+See [connection, configuration and tests](docs/image-search-tools.md).
+
 ## Data and results
 
 ```bash
