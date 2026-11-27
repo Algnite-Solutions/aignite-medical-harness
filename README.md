@@ -91,15 +91,6 @@ Configure `MEDHEB_SEARCH_URL`, `MEDHEB_QUERY_LOOKUP`, and `MEDHEB_SEARCH_KEY`
 `--retrieval-mode off|tool|prefetch` controls whether/how retrieval runs.
 See [connection, configuration and tests](docs/image-search-tools.md).
 
-The optional [backend encoding examples](examples/medheb_backend/README.md) cover
-configurable GPU batches and exploratory NIfTI-to-volume embeddings, independently
-of AMA's lightweight dependencies. HTTP multi-image batching and the experimental
-MRI endpoint are **not** connected to this AMA tool.
-
-Invalid decisions are kept. By default no correction dialogue runs;
-`ama run --decision-retries 1` (maximum 2) enables bounded, recorded correction
-attempts within the same `--max-calls` budget. Failed/missing turns remain in evaluation.
-
 ## Data and results
 
 ```bash

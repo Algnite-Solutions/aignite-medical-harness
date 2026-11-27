@@ -156,7 +156,7 @@ def load_tools(path: str | Path | None, *, dataset_dir: Path | None = None,
     factory = getattr(module, "make_tools", None)
     if callable(factory):
         kwargs = ({"disabled_tools": disabled_tools}
-                  if "disabled_tools" in inspect.signature(factory).parameters else {})
+                  if disabled_tools and "disabled_tools" in inspect.signature(factory).parameters else {})
         tools = factory(dataset_dir, episode_id, **kwargs)
     else:
         tools = getattr(module, "TOOLS", None)

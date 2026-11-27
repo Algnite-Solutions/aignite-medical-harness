@@ -23,7 +23,7 @@ Set DATASET_DIR, CONFIG, RUNS_DIR or PYTHON_BIN to override paths.
 The dataset directory contains dataset.json, episodes.jsonl, targets.jsonl,
 instructions.txt, eval.json and copied artifacts. Run records stay separate.
 import/reuse default to SPLIT=test; set SPLIT=validate for validation data.
-run defaults to TIMEOUT=180 and MAX_CALLS=8 (includes tool round trips and optional format corrections). Import never overwrites data.
+run defaults to TIMEOUT=180 and MAX_CALLS=1. Import never overwrites data.
 Default findings-only scoring uses the pinned AutoMedBench lightweight backend.
 No Docker or clinical model download is required.
 
@@ -51,7 +51,7 @@ case "$command" in
     if [[ $# -lt 1 ]]; then usage >&2; exit 2; fi
     model=$1; shift
     exec "$PYTHON_BIN" -m ama.cli run "$DATASET_DIR" --model "$model" --config "$CONFIG" \
-      --runs-root "$RUNS_DIR" --max-calls "${MAX_CALLS:-8}" --timeout "${TIMEOUT:-180}" "$@"
+      --runs-root "$RUNS_DIR" --max-calls "${MAX_CALLS:-1}" --timeout "${TIMEOUT:-180}" "$@"
     ;;
   eval)
     if [[ $# -lt 1 ]]; then usage >&2; exit 2; fi

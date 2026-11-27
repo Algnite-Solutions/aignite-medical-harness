@@ -1,4 +1,5 @@
 """Dummy HTTP service + FakeModel only; no DGX, real keys, images or patient data."""
+from contextlib import contextmanager
 import copy
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -11,8 +12,9 @@ import pytest
 
 from ama import image_search_tools as search
 from ama.agent import Agent
-from ama.tools import load_tools
+from ama.tools import Tool, load_tools
 from tests.support.fakes import FakeModel, call, calls, decision
+from tests.support.remote_tools import environment as remote_environment
 
 
 # Synthetic format fixtures, not actual prepared-manifest paths or clinical data.
@@ -578,6 +580,27 @@ def test_off_needs_no_lookup_or_api_credentials(dummy, bound_dataset, tmp_path, 
     execute(root, model, tools_path="src/ama/image_search_tools.py", retrieval_mode="off",
             runs_root=tmp_path / "runs")
     assert not dummy["requests"] and not model.requests[0][1]
+
+
+def test_off_hides_remote_image_search_but_retains_other_tools(remote_environment, tmp_path, monkeypatch):
+    from ama.runner import execute
+
+    dataset, _, _, client = remote_environment
+    original_session = client.session
+
+    @contextmanager
+    def session_with_search(*args):
+        with original_session(*args) as session:
+            session.tools.append(Tool("image_search", "Synthetic search", {"type": "object"}, dict))
+            yield session
+
+    monkeypatch.setattr(client, "session", session_with_search)
+    model = FakeModel(decision("t1"), decision("t2"))
+    execute(dataset, model, episode_ids=["case-A"], remote_tools=client, retrieval_mode="off",
+            runs_root=tmp_path / "runs")
+    assert len(model.requests) == 2
+    for _, definitions in model.requests:
+        assert [tool["function"]["name"] for tool in definitions] == ["read"]
 
 
 def test_prefetch_failure_is_visible_without_releasing_citations(dummy, bound_dataset, tmp_path):

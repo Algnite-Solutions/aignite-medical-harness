@@ -63,9 +63,6 @@ Qwen 纯文本工具及追问通过，但本次图像输出未满足 Decision �
 通过 `--retrieval-mode off|tool|prefetch` 选择不开启、自主调用或提前检索。
 连接、配置和本地测试见[使用说明](docs/image-search-tools.md)。
 
-[独立后端编码示例](examples/medheb_backend/README.md)包括可配置 GPU batch 和实验性 MRI
-切片聚合，不给 AMA 主程序增加 GPU 依赖。HTTP 多图批量查询和 MRI 实验接口尚未接入此工具。
-
 ## 阅读顺序
 
 按“模型请求 → 多轮历史 → 工具循环 → 数据与 CLI”阅读
@@ -117,7 +114,7 @@ AutoMedBench findings-only 任务适配、已配置的 API 模型和轻量报告
 
 `chat` chat模式下没有关于decision格式的prompt指引，作为交互和数据集观察用。
 
-`run` 的 JSON 无效时保留原文，默认不追加纠错对话。设置 `--decision-retries 1`（最多 2）可在原调用预算内纠正格式。
+`run` 的 JSON 无效时保留原文、记失败，不追加纠错对话。
 API 错误或调用上限终止当前样本，继续下一例；Ctrl-C 保存后停止整个批次。
 失败和缺失回答不会从评分分母中消失。部分失败时 CLI 返回非零状态，仍可独立 eval。
 

@@ -89,8 +89,6 @@ def main(argv=None):
                              required=mode == "chat")
         if mode == "run":
             command.add_argument("--split")
-            command.add_argument("--decision-retries", type=int, choices=range(3), default=0,
-                                 help="format correction attempts within max-calls (default: 0)")
             command.add_argument('--concurrency', type=int, default=1, help='independent episode workers (1–128)')
             command.add_argument('--max-run-seconds', type=float, help='shared wall-time budget; includes every model request')
             command.add_argument('--recovery-config', type=Path, help='explicit bounded serial episode recovery and pacing policy')
@@ -128,7 +126,6 @@ def main(argv=None):
                            split=getattr(args, "split", None), runs_root=args.runs_root,
                            instruction_file=args.instruction_file, tools_path=args.tools, max_calls=args.max_calls,
                            retrieval_config=args.retrieval_config, retrieval_mode=args.retrieval_mode,
-                           decision_retries=getattr(args, "decision_retries", 0),
                            remote_tools=args.remote_tools, concurrency=getattr(args, 'concurrency', 1),
                            max_run_seconds=getattr(args, 'max_run_seconds', None),
                            recovery=json.loads(args.recovery_config.read_text()) if getattr(args, 'recovery_config', None) else None,
