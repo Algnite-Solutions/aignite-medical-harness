@@ -139,13 +139,11 @@ def _table_origins(root, material, row, columns):
     return [{**{k: v for k, v in item.items() if k != "value"}, "status": status} for item in locations]
 
 
-def locate_origins(store, entry, pointer, row=None, source_root=None, *, transform=None):
+def locate_origins(store, entry, pointer, row=None, source_root=None):
     if not entry.get("origins_sha256"):
         return {"status": "not_recorded"}
     try:
         value = _map(store, entry)
-        if transform:
-            value = transform(value)
         if (value["format"] == "jsonl") != (row is not None):
             raise ValueError("input row is required only for JSONL")
         field = json_value(store.get(entry["sha256"]), pointer, row)

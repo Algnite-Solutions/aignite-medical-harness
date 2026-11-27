@@ -7,6 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ..data import NON_VISIBLE_DATA_FILES
+
 
 class InputOriginMap(BaseModel):
     model_config = ConfigDict(extra='forbid')
@@ -52,8 +54,8 @@ class ResearchConfig(BaseModel):
             raise ValueError('cleanup reserve must be shorter than case budget')
         if len({x.name for x in self.inputs}) != len(self.inputs):
             raise ValueError('duplicate research input names')
-        forbidden = {'targets.jsonl', 'eval.json', 'provenance.jsonl'}
-        if any(x.name in forbidden or x.path.name in forbidden for x in self.inputs):
+        if any(x.name.casefold() in NON_VISIBLE_DATA_FILES or x.path.name.casefold() in NON_VISIBLE_DATA_FILES
+               for x in self.inputs):
             raise ValueError('evaluator files are not research inputs')
         if self.data_class == 'private' and self.isolation_receipt is None:
             raise ValueError('private data requires a passing Docker isolation receipt')

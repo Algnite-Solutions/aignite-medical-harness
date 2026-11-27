@@ -1,4 +1,4 @@
-"""CLI wiring: run / chat / eval / dataset importers."""
+"""CLI wiring: run / chat / eval / dataset validation and importers."""
 from __future__ import annotations
 
 import argparse
@@ -83,6 +83,25 @@ def main(argv=None):
     if arguments and arguments[0] == 'deployment':
         from .deployment import main as deployment_main
         return deployment_main(arguments[1:])
+    if arguments and arguments[0] == "validate":
+        from .data import resolve_dataset_dir, validate_dataset
+
+        validate = argparse.ArgumentParser(prog="ama validate", description="Validate a dataset offline")
+        validate.add_argument("dataset_dir")
+        args = validate.parse_args(arguments[1:])
+        try:
+            folder = resolve_dataset_dir(args.dataset_dir)
+            errors = validate_dataset(folder)
+            if not (folder / "instructions.txt").is_file():
+                errors.append("missing instructions.txt")
+            for error in errors:
+                print(f"ERROR: {error}", file=sys.stderr)
+            if not errors:
+                print(f"valid dataset: {folder}")
+            return int(bool(errors))
+        except (OSError, ValueError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
     _load_dotenv()
     parser = argparse.ArgumentParser(prog="ama", description="One Agent, dataset runs and exploratory chat")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -116,6 +135,7 @@ def main(argv=None):
     sub.add_parser("tools", help="versioned remote tools init / check / serve / probe")
     sub.add_parser("deployment", help="explicit isolated tools candidate plan / deploy / status / stop")
     sub.add_parser("regression", help="offline list / check / prepare (see ama regression --help)")
+    sub.add_parser("validate", help="validate a dataset offline")
     sub.add_parser("evidence", help="offline claim and evidence lookup")
     sub.add_parser("process-eval", help="offline process evaluation of grounded runs (see ama process-eval --help)")
     from .importers import register_importers

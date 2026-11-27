@@ -46,7 +46,7 @@ def _check_event(row, seq, run_id, episodes):
 
 
 class Resolver:
-    def __init__(self, run_dir, *, source_root=None, origin_transform=None):
+    def __init__(self, run_dir, *, source_root=None):
         run = Path(run_dir)
         manifest = json.loads((run / "manifest.json").read_bytes())
         self.schema = manifest.get("grounding_schema_version")
@@ -56,7 +56,6 @@ class Resolver:
         self.root = run / "grounding"
         self.store = BlobStore(self.root)
         self.source_root = source_root
-        self.origin_transform = origin_transform
         self.events = {}
         self.incomplete_reason = None
         if self.recorded:
@@ -253,7 +252,7 @@ class Resolver:
                 self._context_origin(claim, source, resolved["value"], releases)
                 if source.get("path") == "/input/context.json"
                 else locate_origins(self.store, source, selector["pointer"], selector.get("row"),
-                                    self.source_root, transform=self.origin_transform)
+                                    self.source_root)
             )
         if source.get("derivation") and resolved["status"] == "resolved":
             derived = dict(source["derivation"])
@@ -282,8 +281,7 @@ class Resolver:
                     path, pointer, row = input_location
                     entry = next((entry for entry in derived["inputs"] if entry["path"] == path), None)
                     derived["input_location"] = (
-                        {"path": path, **locate_origins(self.store, entry, pointer, row, self.source_root,
-                                                        transform=self.origin_transform)}
+                        {"path": path, **locate_origins(self.store, entry, pointer, row, self.source_root)}
                         if entry else {"status": "input_not_recorded", "path": path})
             except (ValueError, OSError, KeyError, TypeError):
                 derived["status"] = "missing_or_invalid"

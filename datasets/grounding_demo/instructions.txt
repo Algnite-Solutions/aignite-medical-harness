@@ -1,0 +1,1 @@
+Report the square color and the numeric calibration value. Ask the research agent to verify a crop of the staged image and the field /metrics/amount on line 1 of /input/cohort/calibration.jsonl. Use one object with color and calibration as answer fields. Cite the sealed research claim or its evidence IDs.

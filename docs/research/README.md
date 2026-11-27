@@ -14,6 +14,8 @@ run/chat only; recovery, resume, concurrency and `--max-run-seconds` are rejecte
 Existing local or remote diagnostic tools still compose with the research tool.
 The diagnostic agent has no research shell tool. Recursive delegation is absent.
 
+For claim-level tracing and dataset setup, see the [Grounding onboarding guide](grounding.md).
+
 ## Configuration
 
 By default the research child inherits the current parent's model alias and exact
@@ -182,21 +184,9 @@ invalid records leave the read unconfirmed.
 ama evidence lookup RUN --episode EP --submission 'research:JOB:DIGEST' --evidence IMAGE_EVIDENCE
 ```
 
-For HCC, use `prepare-case --grounding --source-root /mnt/nas/data` or the same
-`--source-root` with `scripts.hcc_grounding`. Preparation checks the approved
-clinical workbook, baseline alignment and MRI feature tables against the import
-lock, then binds their selectors to `target.json` and `cohort.jsonl`. Query a
-specific input field from a calculated claim with the normal evidence command.
-
-```sh
-ama evidence lookup RUN --episode EP --claim CLAIM --evidence EVIDENCE \
-  --source-root /mnt/nas/data --input /input/cohort/target.json --pointer /clinical/Age
-```
-
-For JSONL inputs, pass `--row` with the one-based input line number. Original CSV
-rows count records including the header. XLSX locations include the worksheet and
-one-based row and column. Install `ama[hcc]` to read XLSX source cells. Lookup
-reports unavailable source maps and changes to original file versions.
+For a complete structured input example, see the [Grounding guide](grounding.md#3-choose-the-evidence-path).
+Install the grounding extra to review XLSX source cells. Preserve any origin map
+with the staged byte hashes and supply the approved original root during lookup.
 
 ### Claims as evidence
 
@@ -210,8 +200,7 @@ claim instead of the whole delivery.
 The final reply of the main agent is one JSON object. `answer` is
 `{"value": <the dataset-defined answer or null>, "evidence_ids": [...]}` and
 `reasoning` is an array of `{"text": <one sentence>, "evidence_ids": [...]}`
-items, which may also carry fields the dataset instructions define, such as
-localization boxes. The answer and every sentence are recorded as claims. From
+items, with optional localization boxes when the task defines them. The answer and every sentence are recorded as claims. From
 them AMA writes the decision that the scorers read, with `answer`, `citations` and
 `reasoning_summary`. A reply that does not follow this shape is recorded as
 invalid and its text is scored as it stands. A reply wrapped in one Markdown code fence is
@@ -219,7 +208,7 @@ read the same way, and the episode record notes it (`reply_notes`). A claims arr
 `answer` and `reasoning` is dropped and noted the same way.
 
 A lookup of a claim cited as evidence returns a `chain`: the claim it records and
-that claim's own references, followed recursively without a limit on depth. Every
+that claim's own references, followed recursively. Every
 link must be a claim recorded strictly earlier than the claim citing it, so a
 chain cannot loop back. A claim cited as evidence is traceable only when every
 link of its chain is.
@@ -251,8 +240,8 @@ memory peak/events and CPU counters when available, and final Docker OOM state.
 Timeouts attempt ReX interruption, independently record process groups, and remove
 the whole container rather than assuming SIGINT cleaned up descendants.
 
-Submission requires at least one successful command and a bounded, finite JSON
-object with `findings`, `method`, `limitations`, and artifact paths. Writers are
+Submission requires evidence from a successful command or a completed Grounding
+read, and a bounded, finite JSON object with `findings`, `method`, `limitations`, and artifact paths. Writers are
 paused before safe file reads. Exact accepted bytes and hashes are copied into
 host-only sealed storage. Invalid submission resumes the workspace for repair.
 Successful submission removes all writers before evidence release and stops the
