@@ -159,6 +159,10 @@ comparability with the paper's leaderboard.
 
 ## Report scoring
 
+An optional, separately versioned assertion scorer and read-only comparison
+script are documented in [CXR report scoring](../../docs/cxr-report-scoring.md).
+The default v1 scorer and historical results remain unchanged.
+
 The lightweight pair metrics and format checker are retained from upstream revision
 a4e64e5502c728cee744edce2b596000fcd60fdd. Unused backend imports and corpus helpers
 are removed; pair-scoring functions are unchanged. Upstream and retained-file hashes,

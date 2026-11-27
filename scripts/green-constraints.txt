@@ -1,0 +1,11 @@
+# Optional GREEN runtime, validated on Python 3.12 / Linux CUDA.
+green_score==0.0.13
+torch==2.5.1
+torchvision==0.20.1
+transformers==4.40.0
+numpy==1.26.4
+datasets==3.2.0
+pyarrow==18.1.0
+pandas==2.2.3
+sentence-transformers==3.0.1
+opencv-python==4.11.0.86

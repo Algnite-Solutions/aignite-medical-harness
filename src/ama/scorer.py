@@ -145,6 +145,7 @@ from .importers.medagentbench import score_medagentbench
 from .importers.symptom2disease import SCORER as SYMPTOM2DISEASE_SCORER, score_symptom2disease
 from .vqa_rad_score import SCORER as VQA_RAD_SCORER, score_vqa_rad
 from .cxr_report import SCORER as CXR_REPORT_SCORER, score_mimic_cxr_report
+from .cxr_report_v2 import SCORER as CXR_V2_SCORER, score_mimic_cxr_report_v2
 from .pathvqa_score import score_pathvqa
 from .slake_score import score_slake
 
@@ -152,5 +153,6 @@ REGISTRY = {VQA_RAD_SCORER: score_vqa_rad, "rocov2": score_rocov2, "unscored": s
             "mimic_cdm": score_mimic_cdm, "mimic_cdm_open": score_mimic_cdm_open,
             SYMPTOM2DISEASE_SCORER: score_symptom2disease,
             CXR_REPORT_SCORER: score_mimic_cxr_report,
+            CXR_V2_SCORER: score_mimic_cxr_report_v2,
             "medagentbench": score_medagentbench,
             "pathvqa_v1": score_pathvqa, "slake_v1": score_slake}
