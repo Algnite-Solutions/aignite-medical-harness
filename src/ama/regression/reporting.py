@@ -11,7 +11,7 @@ from pathlib import Path
 from .inputs import canonical, digest, read_json
 
 POLICY = 'ama-check-performance-v1'
-SCORES = {'diagnosis_accuracy_auto', 'case_mean_score', 'mean_observation_f1', 'mean_rouge_l_f1',
+SCORES = {'answer_accuracy', 'diagnosis_accuracy_auto', 'case_mean_score', 'mean_observation_f1', 'mean_rouge_l_f1',
           'binary_accuracy', 'open_exact_match', 'open_token_f1'}
 COMPARISON_KEYS = ('suite', 'benchmark', 'regression_config_version', 'input_lock_sha256', 'scoring_lock_sha256', 'scorer',
     'scorer_implementation_sha256', 'model_config_sha256', 'inference_sha256', 'output_contract_version',
@@ -25,7 +25,7 @@ def number(v):
 def scorer_identity(source):
     """Conservatively hash scoring, schema and importer dependencies, excluding runner code."""
     root = Path(source)/'ama'
-    files = [root/'scorer.py', root/'cli.py', root/'data.py', root/'cxr_report.py', root/'pathvqa_score.py', root/'decisions.py',
+    files = [root/'scorer.py', root/'cli.py', root/'data.py', root/'cxr_report.py', root/'pathvqa_score.py', root/'medframeqa_score.py', root/'decisions.py',
              *sorted((root/'importers').glob('*.py')), *sorted((root/'_vendor').rglob('*.py'))]
     return canonical({str(p.relative_to(root)): digest(p) for p in files})
 

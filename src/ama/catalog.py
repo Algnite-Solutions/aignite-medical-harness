@@ -28,6 +28,7 @@ class Benchmark:
 REGISTRY = {
     'vqa-rad': Benchmark('vqa_rad_automedbench_v1', 'vqa_rad', vision=True,
         unavailable='sample/full: standalone datasets exist; regression bundles not prepared'),
+    'medframeqa': Benchmark('medframeqa_v1', 'medframeqa', vision=True, unavailable='sample/full: shared standard suites not prepared'),
     'mimic-cdm': Benchmark('mimic_cdm_open', 'mimic_cdm', tools=True,
         sample_version='open100-interactive-v1', sample_count=100,
         tool_names=('physical_examination', 'laboratory_results', 'microbiology', 'list_imaging', 'imaging'),

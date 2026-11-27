@@ -69,6 +69,17 @@ def frozen_selection(source, benchmark, suite, source_lock, manifest=None, trust
                     and report.get('split_counts') == {'train': 19654, 'validation': 6259, 'test': 6719})
             ids = ds.info.splits['test']
             require(len(ids) == 6719)
+    elif benchmark == 'medframeqa':
+        from ..importers.medframeqa import cohort_identity
+        require(frozen.get('schema') == 'ama-regression-cohort-v1'
+                and frozen.get('benchmark') == benchmark and frozen.get('suite') == suite
+                and frozen.get('scorer') == spec.scorer and frozen.get('source_split') == 'test'
+                and frozen.get('version') == 'test-sha256-order-v1')
+        require(frozen.get('source_identity') == cohort_identity(source), 'source_lock_drift')
+        pool = sorted(ds.info.splits['test'])
+        ids = frozen['episode_ids']
+        require(ids == (pool[:100] if suite == 'sample' else pool))
+        require(suite != 'sample' or len(ids) == 100)
     elif benchmark == 'medagentbench':
         from ..importers.medagentbench import SMOKE_IDS
         require(frozen.get('schema') == 'ama-regression-cohort-v1'

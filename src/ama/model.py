@@ -112,9 +112,16 @@ def wire_messages(history: list[dict]) -> list[dict]:
 class Model:
     def __init__(self, name: str, config: dict, timeout: float = 60):
         allowed = {"base_url", "model", "api_key_env", "temperature", "max_tokens", "chat_template_kwargs", "tool_call_parser",
-                   "top_p", "top_k", "min_p", "presence_penalty", "repetition_penalty"}
+                   "top_p", "top_k", "min_p", "presence_penalty", "repetition_penalty",
+                   "max_completion_tokens", "reasoning_effort", "store"}
         if set(config) - allowed:
             raise ValueError(f"unsupported model options: {sorted(set(config) - allowed)}")
+        if "max_completion_tokens" in config:
+            limit = config["max_completion_tokens"]
+            if type(limit) is not int or limit <= 0 or "max_tokens" in config:
+                raise ValueError("max_completion_tokens must be positive and cannot accompany max_tokens")
+        if "store" in config and type(config["store"]) is not bool:
+            raise ValueError("invalid model option: store")
         for key, lower, upper, lower_open in (
                 ("top_p", 0, 1, True), ("min_p", 0, 1, False),
                 ("presence_penalty", -2, 2, False),
@@ -167,7 +174,7 @@ class Model:
         payload = {"model": self.config["model"], "messages": wire_messages(history),
                    "temperature": self.config.get("temperature", 0)}
         for key in ("max_tokens", "chat_template_kwargs", "top_p", "top_k", "min_p",
-                    "presence_penalty", "repetition_penalty"):
+                    "presence_penalty", "repetition_penalty", "max_completion_tokens", "reasoning_effort", "store"):
             if key in self.config:
                 payload[key] = self.config[key]
         if tools:

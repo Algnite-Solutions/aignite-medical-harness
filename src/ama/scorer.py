@@ -149,7 +149,9 @@ from .pathvqa_score import score_pathvqa
 from .slake_score import score_slake
 from .slake_delegated_score import SCORER as SLAKE_DELEGATED_SCORER, score_slake_delegated
 
-REGISTRY = {VQA_RAD_SCORER: score_vqa_rad, "rocov2": score_rocov2, "unscored": score_unscored,
+from .medframeqa_score import score_medframeqa
+
+REGISTRY = {VQA_RAD_SCORER: score_vqa_rad, "medframeqa_v1": score_medframeqa, "rocov2": score_rocov2, "unscored": score_unscored,
             "mimic_cdm": score_mimic_cdm, "mimic_cdm_open": score_mimic_cdm_open,
             SYMPTOM2DISEASE_SCORER: score_symptom2disease,
             CXR_REPORT_SCORER: score_mimic_cxr_report,

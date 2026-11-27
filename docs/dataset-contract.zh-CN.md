@@ -26,6 +26,7 @@ Mac 可使用 `/Volumes/nas-data`，Spark 可使用 `/mnt/nas/data`。旧配置�
 | mimic-cxr | findings100-v1，100 / 164 张图 | findings-test-v1，2138 / 3506 张图 | 同上 |
 | pathvqa | pr100，49 binary / 51 open | 固定来源 test 6719 | 同上 |
 | medagentbench | 原始 SMOKE_IDS 30，十类各 3 的明确例外 | 原始 test 300 | **关闭** |
+| medframeqa | 未准备，计划 100 | 指定快照 test 全部，未准备 | 关闭 |
 | rocov2 | 未准备 | 未准备 | 关闭 |
 | symptom2disease | 未准备 | 未准备 | 关闭 |
 

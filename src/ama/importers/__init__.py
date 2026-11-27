@@ -16,12 +16,13 @@ class ImportCommand(NamedTuple):
 
 def register_importers(subparsers: Any) -> None:
     """Register each importer's arguments and handler in one explicit catalog."""
-    from . import (mimic_cxr_cli, pathvqa, rocov2_cli, slake, slake_delegated, symptom2disease, mimic_cdm,
-                   medagentbench, vqa_rad)
+    from . import (medagentbench, medframeqa, mimic_cdm, mimic_cxr_cli, pathvqa,
+                   rocov2_cli, slake, slake_delegated, symptom2disease, vqa_rad)
     from ..catalog import REGISTRY
 
     commands = (
         ImportCommand("vqa-rad", vqa_rad.configure_cli, vqa_rad.import_from_cli),
+        ImportCommand("medframeqa", medframeqa.configure_cli, medframeqa.import_from_cli),
         ImportCommand("mimic-cxr", mimic_cxr_cli.configure_cli,
                       mimic_cxr_cli.import_from_cli),
         ImportCommand("pathvqa", pathvqa.configure_cli, pathvqa.import_from_cli),

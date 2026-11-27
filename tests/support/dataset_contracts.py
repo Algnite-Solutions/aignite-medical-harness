@@ -222,3 +222,31 @@ def vqa_rad(root, monkeypatch):
 BUILDERS = {'vqa-rad': vqa_rad, 'mimic-cdm': mimic_cdm, 'mimic-cxr': mimic_cxr, 'pathvqa': pathvqa, 'slake': slake,
             'slake-delegated': slake_delegated,
             'rocov2': rocov2, 'symptom2disease': symptom2disease, 'medagentbench': medagentbench}
+
+
+def medframeqa(root, monkeypatch):
+    """Synthetic colored frames, never real medical cases."""
+    from PIL import Image
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from ama.importers.medframeqa import import_medframeqa, REPOSITORY
+    raw = root / 'raw'; raw.mkdir()
+    frames = []
+    for color in ('red', 'blue'):
+        buffer = io.BytesIO(); Image.new('RGB', (4, 4), color).save(buffer, format='PNG')
+        frames.append({'bytes': buffer.getvalue(), 'path': 'SECRET-answer-A.png'})
+    rows = [{'question_id': f'synthetic-{i}', 'question': 'Compare frame 1 and frame 2.',
+             'options': ['Red then blue', 'Blue then red'], 'correct_answer': 'A',
+             'reasoning_chain': 'PRIVATE-EXPLANATION', 'image_1': frames[0], 'image_2': frames[1]}
+            for i in range(100)]
+    path = raw / 'test.parquet'; pq.write_table(pa.Table.from_pylist(rows), path)
+    write(raw / 'snapshot_manifest.json', {'repository': REPOSITORY, 'resolved_revision': 'a' * 40,
+        'files': [{'path': path.name, 'sha256': digest(path)}]})
+    source = root / 'imported'; import_medframeqa(raw, source)
+    from ama.importers.medframeqa import freeze_cohort
+    lock = root / 'cohort.json'
+    freeze_cohort(source, lock, suite='sample')
+    return source, lock, {}
+
+
+BUILDERS['medframeqa'] = medframeqa

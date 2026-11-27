@@ -187,3 +187,8 @@ AntAngelMed2 endpoints without a server tool parser can opt into
 `<tool_call>` / `<arg_key>` / `<arg_value>` output into standard tool calls. Raw assistant content
 is retained. It adds no prompts or model calls and does not alter final answers. This is an explicit
 endpoint compatibility mode, not a general fallback for providers that honor `none` by disabling tools.
+
+MedFrameQA supports `ama import medframeqa --source SNAPSHOT --out NEW_DATASET`.
+Try the [three-case real-data demo](datasets/medframeqa_demo/README.md), or see the
+[dataset card and reproduction commands](docs/medframeqa.md) and [中文说明](docs/medframeqa.zh-CN.md).
+Regression is disabled by default.
