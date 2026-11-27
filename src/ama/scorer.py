@@ -148,6 +148,7 @@ from .cxr_report import SCORER as CXR_REPORT_SCORER, score_mimic_cxr_report
 from .pathvqa_score import score_pathvqa
 from .slake_score import score_slake
 from .slake_delegated_score import SCORER as SLAKE_DELEGATED_SCORER, score_slake_delegated
+from .importers.medxpertqa_mm import score as score_medxpertqa_mm
 
 from .medframeqa_score import score_medframeqa
 
@@ -156,4 +157,5 @@ REGISTRY = {VQA_RAD_SCORER: score_vqa_rad, "medframeqa_v1": score_medframeqa, "r
             SYMPTOM2DISEASE_SCORER: score_symptom2disease,
             CXR_REPORT_SCORER: score_mimic_cxr_report,
             "medagentbench": score_medagentbench,
-            "pathvqa_v1": score_pathvqa, "slake_v1": score_slake, SLAKE_DELEGATED_SCORER: score_slake_delegated}
+            "pathvqa_v1": score_pathvqa, "slake_v1": score_slake, SLAKE_DELEGATED_SCORER: score_slake_delegated,
+            "medxpertqa_mm_v1": score_medxpertqa_mm}

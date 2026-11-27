@@ -80,6 +80,16 @@ def frozen_selection(source, benchmark, suite, source_lock, manifest=None, trust
         ids = frozen['episode_ids']
         require(ids == (pool[:100] if suite == 'sample' else pool))
         require(suite != 'sample' or len(ids) == 100)
+    elif benchmark == 'medxpertqa-mm':
+        from ..importers.medxpertqa_mm import cohort_identity
+        require(frozen.get('schema') == 'ama-regression-cohort-v1'
+                and frozen.get('benchmark') == benchmark and frozen.get('suite') == suite
+                and frozen.get('scorer') == spec.scorer)
+        require(frozen.get('source_identity') == cohort_identity(source), 'source_lock_drift')
+        ids = frozen['episode_ids']
+        require(set(ids) <= set(ds.info.splits['test']))
+        if suite == 'full':
+            require(ids == ds.info.splits['test'])
     elif benchmark == 'medagentbench':
         from ..importers.medagentbench import SMOKE_IDS
         require(frozen.get('schema') == 'ama-regression-cohort-v1'

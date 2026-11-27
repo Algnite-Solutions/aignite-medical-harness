@@ -98,8 +98,19 @@ def wire_messages(history: list[dict]) -> list[dict]:
             for part in message["content"]:
                 if part["type"] == "image":
                     path = Path(part["path"])
+                    data = path.read_bytes()
+                    # Upstream files can have a misleading extension. Declare the
+                    # byte format while preserving every image byte and its order.
                     mime = mimetypes.guess_type(path.name)[0]
-                    encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+                    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+                        mime = "image/png"
+                    elif data.startswith(b"\xff\xd8\xff"):
+                        mime = "image/jpeg"
+                    elif data[:6] in (b"GIF87a", b"GIF89a"):
+                        mime = "image/gif"
+                    elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+                        mime = "image/webp"
+                    encoded = base64.b64encode(data).decode("ascii")
                     parts.append({"type": "image_url", "image_url": {
                         "url": f"data:{mime};base64,{encoded}"}})
                 else:

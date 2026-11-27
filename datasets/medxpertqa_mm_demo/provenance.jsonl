@@ -1,0 +1,3 @@
+{"id": "MM-2000", "split": "dev", "images": ["MM-2000-a.jpeg"], "image_sha256": ["35082586ba0b7457db2495f651de8729afdb6d2833b25eb5f19904737ff2610d"]}
+{"id": "MM-2001", "split": "dev", "images": ["MM-2001-a.jpeg"], "image_sha256": ["de27bbfa3f3a4b35de72b5de47b605f3ad349f248ff04e5149889b9e4ecaffa9"]}
+{"id": "MM-2004", "split": "dev", "images": ["MM-2004-a.jpeg", "MM-2004-b.jpeg"], "image_sha256": ["6eef83073296a127d11064d660ef4003415cc9bba2a30179a279f832706e05ad", "2a49ca21a3aad3d930459409ac6de9681b0532af2a7dc20e3359aee2bbac81b4"]}

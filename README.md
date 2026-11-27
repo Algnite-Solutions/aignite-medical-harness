@@ -19,7 +19,7 @@ Replay the terminal recording with `asciinema play assets/ama-demo.cast`.
 ## Get started
 
 ```bash
-python3 -m pip install -e ".[dev,research]"
+python3 -m pip install -e ".[medxpertqa-mm]"
 python3 -m pytest -q
 # Put your API key in local .env (see .env.example).
 ama run datasets/rocov2_demo --model qwen36
@@ -192,3 +192,7 @@ MedFrameQA supports `ama import medframeqa --source SNAPSHOT --out NEW_DATASET`.
 Try the [three-case real-data demo](datasets/medframeqa_demo/README.md), or see the
 [dataset card and reproduction commands](docs/medframeqa.md) and [中文说明](docs/medframeqa.zh-CN.md).
 Regression is disabled by default.
+
+### MedXpertQA-MM
+
+Single-turn multimodal medical multiple choice; offline demo: `python scripts/medxpertqa_mm_demo.py` after `pip install -e ".[medxpertqa-mm]"`. NAS `/mnt/nas/data/processed/ama-evaluation/medxpertqa-mm/{sample,full}/`: 100/2000 questions, prepared and verified; default real-model CI remains disabled. See [source evidence, data locations and reproduction commands](docs/medxpertqa-mm.md).

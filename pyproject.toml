@@ -19,6 +19,7 @@ mimic-cxr = ["Pillow>=10"]
 medframeqa = ["pyarrow>=17", "Pillow>=10"]
 pathvqa = ["pyarrow>=17", "Pillow>=10"]
 slake = ["Pillow>=10"]
+medxpertqa-mm = ["Pillow>=10"]
 
 [project.scripts]
 ama = "ama.cli:main"
