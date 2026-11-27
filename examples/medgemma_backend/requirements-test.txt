@@ -1,0 +1,5 @@
+pytest>=8
+pydantic>=2.7
+numpy>=2
+nibabel>=5.3
+Pillow>=10
