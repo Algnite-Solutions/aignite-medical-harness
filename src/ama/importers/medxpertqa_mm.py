@@ -103,32 +103,22 @@ def import_medxpertqa_mm(source, out, *, source_lock):
     return report
 
 
+def _choice_reference(target):
+    labels, wanted = target['options'], target['answer']['choice']
+    if wanted not in labels:
+        raise ValueError('invalid target')
+    return wanted, labels
+
+
 def score(dataset, decisions, *, histories=None):
-    """Exact label accuracy; never mine free text or remove failed items."""
-    from ..scorer import expected_rows, _rate
-    if set(decisions) - {e.id for e in dataset.episodes}:
-        raise ValueError('unknown prediction episode')
-    per, correct, valid, compliant = {}, 0, 0, 0
-    for ep in dataset.episodes:
-        if len(ep.turns) != 1 or len(decisions.get(ep.id, [])) > 1:
-            raise ValueError('expected one turn and at most one prediction')
-        if any(r['turn_id'] != ep.turns[0].id for r in decisions.get(ep.id, [])):
-            raise ValueError('unknown prediction turn')
-        target = dataset.targets[ep.id].turns[ep.turns[0].id]
-        labels = target['options']; wanted = target['answer']['choice']
-        if wanted not in labels:
-            raise ValueError('invalid target')
-        row = expected_rows(ep, decisions)[0]; d = row['decision']
-        a = d.get('answer') if isinstance(d, dict) else None
-        choice = a.get('choice') if isinstance(a, dict) and set(a) == {'choice'} else a if isinstance(a, str) else None
-        ok = isinstance(choice, str) and choice in labels
-        fmt = isinstance(a, dict) and ok and (row.get('output_validation') or {}).get('strict_compliance') is True
-        hit = ok and choice == wanted
-        correct += hit; valid += ok; compliant += fmt
-        per[ep.id] = {'correct': hit, 'valid_answer': ok, 'ama_format': fmt, 'termination': row['termination']}
-    n = len(dataset.episodes)
-    return {'scorer': SCORER, 'per_episode': per, 'aggregate': {
-        'accuracy': _rate(correct, n), 'valid_answer_rate': _rate(valid, n), 'ama_format_rate': _rate(compliant, n)}}
+    """Compatibility entry point for the MedXpertQA-MM scorer."""
+    from ..choice_score import evaluate_choices, single_turn_report
+
+    per_episode, aggregate = evaluate_choices(
+        dataset, decisions, _choice_reference, task='MedXpertQA-MM', single_turn=True,
+        require_completed=False,
+    )
+    return single_turn_report(SCORER, per_episode, aggregate, include_execution=False)
 
 
 def cohort_identity(source):

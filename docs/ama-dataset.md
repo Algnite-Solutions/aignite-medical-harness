@@ -39,6 +39,26 @@ A ROCOv2 target line:
 
 Use `{"scorer":"rocov2"}` in `eval.json`. Without an evaluation configuration, the runner reports completion only.
 
+### Reuse the closed-QA choice scorer
+
+Set `eval.json` to `{"scorer":"closed_qa_choice_v1"}`. For each expected turn,
+record its allowed labels and reference choice in `targets.jsonl`.
+
+```json
+{"id":"question-1","turns":{"t1":{"options":["A","B","C"],"answer":{"choice":"B"}}}}
+```
+
+Use the same labels in the prompt. A completed Decision can submit `{"choice":"B"}`
+or the string `"B"` as its answer. Matching is exact and case-sensitive. Missing,
+failed and invalid answers contribute zero to accuracy on the full expected cohort.
+Unknown or duplicate prediction turns are rejected. The CLI reports Decision
+format compliance separately in `output_quality`.
+
+Use this scorer for comparable choice tasks. Record any dataset-specific final
+metric and its configuration in the dataset's documentation. The existing
+PMC-VQA, MedFrameQA and MedXpertQA-MM scorer IDs still support their frozen
+`eval.json` files and historical report formats.
+
 Both run and chat use the same Agent. The runner owns the final envelope; dataset instructions describe only the task and answer fields. Run requests a concise 2–4 sentence evidence-based `reasoning_summary`. Chat remains exploratory.
 
 Contract version 2 preserves the raw reply and records `output_validation` alongside the normalized Decision. A complete Decision takes precedence over a matching shorter answer, even when surrounded by prose. Conflicting conclusions and explicitly wrong turn IDs fail extraction. An unambiguous bare answer is recoverable, but absent citations and summary remain marked missing. Only an explicit summary field or a labeled “Reasoning summary” block supplies the summary. No additional model calls are made.

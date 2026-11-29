@@ -1,30 +1,32 @@
-"""MedFrameQA exact-label scoring and output validity metrics."""
+"""Compatibility entry point for MedFrameQA exact-label scoring."""
+
 import string
+
+from .choice_score import evaluate_choices
+
+
+def _reference(target):
+    labels = target.get("labels")
+    gold = target.get("answer")
+    if (not isinstance(labels, list) or not 2 <= len(labels) <= 26
+            or labels != list(string.ascii_uppercase[:len(labels)]) or gold not in labels):
+        raise ValueError("invalid MedFrameQA labels")
+    return gold, labels
 
 
 def score_medframeqa(dataset, decisions, *, histories=None):
-    """Exact labels only; missing/conflicting submissions stay in the denominator."""
-    from .scorer import _rate
-    per = {}
-    correct = valid = strict = total = 0
-    for ep in dataset.episodes:
-        target = dataset.targets.get(ep.id)
-        turns = []
-        for turn in ep.turns:
-            gold = target.turns.get(turn.id) if target else None
-            if (not gold or gold.get('labels') not in [list(string.ascii_uppercase[:n]) for n in range(2, 27)]
-                    or gold.get('answer') not in gold['labels']):
-                raise ValueError(f'invalid MedFrameQA reference: {ep.id}/{turn.id}')
-            rows = [r for r in decisions.get(ep.id, []) if r.get('turn_id') == turn.id]
-            row = rows[0] if len(rows) == 1 else {}
-            decision = row.get('decision') or {}
-            answer = decision.get('answer') if isinstance(decision, dict) else None
-            is_valid = isinstance(answer, str) and answer in gold['labels']
-            hit = is_valid and answer == gold['answer']
-            compliant = (row.get('output_validation') or {}).get('strict_compliance') is True
-            total += 1; valid += is_valid; correct += hit; strict += compliant
-            turns.append({'turn_id': turn.id, 'correct': bool(hit), 'valid_answer': is_valid, 'strict_output_compliance': compliant})
-        per[ep.id] = {'turns': turns}
-    return {'scorer': 'medframeqa_v1', 'per_episode': per, 'aggregate': {
-        'answer_accuracy': _rate(correct, total), 'valid_answer_rate': _rate(valid, total),
-        'strict_output_compliance': _rate(strict, total)}}
+    per_episode, aggregate = evaluate_choices(
+        dataset, decisions, _reference, task="MedFrameQA", allow_choice_object=False,
+        require_completed=False, reject_extra_predictions=False,
+    )
+    fields = ("turn_id", "correct", "valid_answer", "strict_output_compliance")
+    return {
+        "scorer": "medframeqa_v1",
+        "per_episode": {eid: {"turns": [{key: row[key] for key in fields} for row in turns]}
+                        for eid, turns in per_episode.items()},
+        "aggregate": {
+            "answer_accuracy": aggregate["accuracy"],
+            "valid_answer_rate": aggregate["valid_answer_rate"],
+            "strict_output_compliance": aggregate["strict_output_compliance"],
+        },
+    }
