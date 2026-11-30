@@ -80,12 +80,20 @@ def ask(model, spec: JudgeSpec, view: dict) -> dict:
         raise ValueError(f"{spec.id} view needs exactly the keys {list(spec.keys)}")
     if FORBIDDEN_KEYS & set(view):
         raise ValueError(f"{spec.id} view must not name the run or the condition")
+    return request_judgment(model, spec.id, spec.prompt, view, lambda text: parse_answer(spec, text, view))
+
+
+def request_judgment(model, name, prompt, view, parse, *, capture=False):
+    """Send a fixed judge view and validate its response with the caller's schema."""
     pictures = [Path(item["path"]) for item in view.get("images", [])]
-    request = [{"role": "system", "content": spec.prompt},
-               {"role": "user", "content": content([shown_text(view), *(image(path) for path in pictures)])}]
-    record: dict[str, Any] = {"spec": spec.id, "valid": False, "error": None, "response_id": None, "usage": None,
+    body = shown_text(view)
+    request = [{"role": "system", "content": prompt},
+               {"role": "user", "content": content([body, *(image(path) for path in pictures)])}]
+    record: dict[str, Any] = {"spec": name, "valid": False, "error": None, "response_id": None, "usage": None,
                               "request_sha256": sha256(canonical(
-                                  [spec.prompt, shown_text(view), [sha256(path.read_bytes()).hexdigest() for path in pictures]])).hexdigest()}
+                                  [prompt, body, [sha256(path.read_bytes()).hexdigest() for path in pictures]])).hexdigest()}
+    if capture:
+        record["input"] = body
     for attempt in range(1, REQUEST_ATTEMPTS + 1):
         try:
             reply = model.complete(request)
@@ -102,8 +110,10 @@ def ask(model, spec: JudgeSpec, view: dict) -> dict:
     record.update(response_sha256=sha256((text if isinstance(text, str) else json.dumps(text)).encode("utf-8")).hexdigest(),
                   response_id=(getattr(model, "last_response_metadata", None) or {}).get("response_id"),
                   usage=getattr(model, "last_usage", None))
+    if capture:
+        record["response"] = text
     try:
-        record.update(parse_answer(spec, text, view), valid=True)
+        record.update(parse(text), valid=True)
     except JudgeOutputError as exc:
         record["error"] = str(exc)
     return record

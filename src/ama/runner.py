@@ -134,8 +134,10 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
             concurrency=1, max_run_seconds=None, recovery=None, resume_runs=(), _dataset=None,
             output_contract_version=CURRENT_OUTPUT_CONTRACT_VERSION,
             decision_prompt: str | None = None, research_config=None, research_display=None, grounding=False) -> Path:
-    if grounding and research_config is None:
-        raise ValueError("--grounding requires --research-config")
+    if grounding and (concurrency != 1 or recovery is not None or resume_runs
+                      or max_run_seconds is not None or output_contract_version != 3
+                      or decision_prompt is not None):
+        raise ValueError("--grounding requires serial execution with the v3 output contract and no recovery")
     if grounding and research_display == "verbose":
         raise ValueError("--grounding does not support visible verbose research output")
     if research_display is not None and (mode != 'chat' or research_config is None or

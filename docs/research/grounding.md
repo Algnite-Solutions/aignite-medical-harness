@@ -54,7 +54,7 @@ Follow the [dataset format](../ama-dataset.md). Start with one representative ep
 | provenance.jsonl | Optional importer provenance for human or offline processing. The Grounding runtime receives source maps through research input configuration. |
 | research.json | Configure the child model, sandbox image, budgets, and input manifest. Place the example or public config alongside the dataset, and resolve paths relative to that file. |
 
-Grounding composes with serial ama run or ama chat and a research configuration. Use ama run for scored experiments. Chat uses the same evidence ledger for exploration. The parent can see its released episode evidence. The child receives the released context at delegation time, successful diagnostic outputs, and the explicitly configured inputs. A sealed job returns a delivery evidence ID plus an individual ID for each sealed claim. One research delegation is available per episode.
+Grounding works with serial ama run or ama chat. Add a research configuration when the task permits delegated research. Use ama run for scored experiments. Chat uses the same evidence ledger for exploration. The parent can see its released episode evidence. The child receives the released context at delegation time, successful diagnostic outputs, and the explicitly configured inputs. A sealed job returns a delivery evidence ID plus an individual ID for each sealed claim. One research delegation is available per episode.
 
 Visible evidence paths reject the standard evaluator and provenance files. Keep answer keys, future observations, evaluation output and patient identifiers out of instructions, observations, tool input and staged research files. A research config's input list is shared by the episodes it runs. A dataset with per-case fixtures should release those through the corresponding episode, or run each case with its own frozen input config. Keep private material and runs outside the repository and use the [private-data isolation receipt procedure](README.md#build-and-validate-without-patient-data).
 
@@ -121,7 +121,43 @@ Start with visibility and source status, then read the binding's chain and hando
 
 The current writer emits Grounding schema 2. The offline resolver also reads historical schema 1 ledgers. Keep a run's manifest, ledger, and blobs together. The [source map resolver](../../src/ama/evidence/origins.py) and [ledger resolver](../../src/ama/evidence/lookup.py) define the verified statuses.
 
-## 6. Dataset PR checklist
+## 6. Review recorded assertions
+
+For a main-agent-only task, run `ama run DATASET --model MODEL --grounding`. For
+delegated research, also supply the research configuration used by the task.
+
+Review a schema 2 run after it finishes:
+
+```sh
+ama grounding-eval RUN --out replay.json
+ama grounding-eval RUN --model JUDGE --episode EPISODE --out review.json
+```
+
+Omit the model to examine the selected assertions, received evidence IDs, and
+confirmed citations by replaying the ledger. With a judge, review uses the task
+context for the assertion's own turn, then distinguishes all received materials
+from explicit citations and their resolved sources. The judge's evidence
+locations are checked against the materials in its view. The output records
+the prompt version and digests, the first local failure if any, and the origin
+of a final citation error when its evidence chain locates the source. Use
+`--include-judge-io` to retain the exact judge text input and response in a
+private review directory.
+
+The role mistake rate divides the number of local failures by the number of
+recorded assertions that needed evidence and could be judged as either passing
+or failing. An absent role has no rate. Global Citation Recall averages across
+the final units that could be verified, including those that need no citation.
+Complete, partial and absent support to cited source materials score 1, 0.5 and
+0. Explicit contradictions remain visible in review output. A compound
+statement can score 0.5 when other substantive parts are supported. Delegation
+success is measured by the task's existing capability evaluator.
+
+The optional `scripts/run_grounding_codex.py` pilot uses a Codex CLI already
+signed into ChatGPT. Its adapter calls the configured CLI with images and
+routes tool requests through AMA. It records Codex thread IDs, token usage
+and request hashes. Use public or approved data with the chosen provider.
+
+## 7. Dataset PR checklist
 
 1. Target the research/ama-eval branch. Add a data card with the dataset source, license, freeze/version information, split derivation, evidence/target visibility and evaluation unit.
 2. Provide a public or synthetic fixture, a reproducible import or preparation command, and a run command with a configured model alias. For a registered importer, update the [importer registry](../../src/ama/importers/__init__.py) and [catalog](../../src/ama/catalog.py). A formatted dataset directory works by path.

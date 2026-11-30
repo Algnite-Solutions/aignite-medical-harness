@@ -99,17 +99,23 @@ class Resolver:
                 "claims": [{**row, "claim_id": row["event_id"]} for row in self.events.values()
                            if row["kind"] == "claim" and row["episode_id"] == episode]}
 
-    def _releases(self, claim, evidence_id):
+    def _request_context(self, claim):
         request = self.events.get(claim["request_id"])
         if (not request or request["kind"] != "model_request" or request["status"] != "received"
                 or request["episode_id"] != claim["episode_id"] or request["agent_id"] != claim["agent_id"]
                 or request["seq"] >= claim["seq"]):
-            return []
+            return None
         try:
             payload = json.loads(self.store.get(request["payload_sha256"]))
         except (ValueError, OSError):
+            return None
+        replay = payload.get("messages", payload.get("input")) if isinstance(payload, dict) else None
+        return (request, replay) if isinstance(replay, list) else None
+
+    def _releases(self, claim, evidence_id, context):
+        if context is None:
             return []
-        replay = payload.get("messages", payload.get("input", []))
+        request, replay = context
         releases = []
         for key in request["releases"].get(evidence_id, []):
             row = self.events.get(key)
@@ -299,25 +305,46 @@ class Resolver:
             raise ValueError("unknown claim in this episode")
         if evidence_id is not None and evidence_id not in claim["evidence_ids"]:
             raise ValueError("evidence ID is not cited by this claim")
-        bindings = []
-        for eid in claim["evidence_ids"]:
-            if evidence_id is not None and eid != evidence_id:
-                continue
-            releases = self._releases(claim, eid)
-            handoff = self._handoff(releases)
-            if handoff["status"] == "handoff":
-                handoff["child_claim_ids"] = [row["event_id"] for row in self.events.values()
-                                             if row["kind"] == "claim" and row["stage"] == "sealed"
-                                             and row["episode_id"] == episode
-                                             and row["agent_id"] == handoff["job_id"]
-                                             and eid in row["evidence_ids"]]
-            source = self._source(claim, eid, releases, input_location)
-            binding = {"evidence_id": eid, "visibility": "visible" if releases else "unconfirmed",
-                       "release_ids": [row["event_id"] for row in releases], "handoff": handoff, "source": source}
-            if source.get("access") == "image_read":
-                binding["image_read"] = self._image_read(claim, releases, source)
-            bindings.append(binding)
-        return {"status": "recorded", "claim": {**claim, "claim_id": claim_id}, "references": bindings}
+        ids = claim["evidence_ids"] if evidence_id is None else [evidence_id]
+        context = self._request_context(claim)
+        return {"status": "recorded", "claim": {**claim, "claim_id": claim_id},
+                "references": [self._binding(claim, eid, context, input_location) for eid in ids]}
+
+    def received(self, episode, claim_id):
+        """Evidence carried by the recorded request, including items the claim did not cite."""
+        self._scope(episode)
+        if self.incomplete_reason:
+            return {"status": "incomplete", "reason": self.incomplete_reason, "references": []}
+        claim = self.events.get(claim_id)
+        if not claim or claim["episode_id"] != episode or claim["kind"] != "claim":
+            raise ValueError("unknown claim in this episode")
+        context = self._request_context(claim)
+        if context is None:
+            return {"status": "incomplete", "reason": "request_unavailable", "references": []}
+        results = [self._binding(claim, eid, context, None, received_only=True)
+                   for eid in context[0]["releases"]]
+        return {"status": "recorded", "request_id": context[0]["event_id"],
+                "references": [binding for binding in results if binding is not None],
+                "unconfirmed": [eid for eid, binding in zip(context[0]["releases"], results)
+                                if binding is None]}
+
+    def _binding(self, claim, eid, context, input_location, *, received_only=False):
+        releases = self._releases(claim, eid, context)
+        if received_only and not releases:
+            return None
+        handoff = self._handoff(releases)
+        if handoff["status"] == "handoff":
+            handoff["child_claim_ids"] = [row["event_id"] for row in self.events.values()
+                                         if row["kind"] == "claim" and row["stage"] == "sealed"
+                                         and row["episode_id"] == claim["episode_id"]
+                                         and row["agent_id"] == handoff["job_id"]
+                                         and eid in row["evidence_ids"]]
+        source = self._source(claim, eid, releases, input_location)
+        binding = {"evidence_id": eid, "visibility": "visible" if releases else "unconfirmed",
+                   "release_ids": [row["event_id"] for row in releases], "handoff": handoff, "source": source}
+        if source.get("access") == "image_read":
+            binding["image_read"] = self._image_read(claim, releases, source)
+        return binding
 
     def lookup_submission(self, episode, submission_id, evidence_id=None):
         self._scope(episode)

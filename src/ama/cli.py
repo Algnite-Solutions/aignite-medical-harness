@@ -74,6 +74,9 @@ def main(argv=None):
     if arguments and arguments[0] == 'process-eval':
         from .process_eval.cli import main as process_eval_main
         return process_eval_main(arguments[1:])
+    if arguments and arguments[0] == "grounding-eval":
+        from .process_eval.grounding_cli import main as grounding_eval_main
+        return grounding_eval_main(arguments[1:])
     if arguments and arguments[0] == 'regression':
         from .regression.cli import main as regression_main
         return regression_main(arguments[1:])
@@ -124,7 +127,7 @@ def main(argv=None):
         command.add_argument("--runs-root", type=Path, default=Path("runs"))
         command.add_argument("--instruction-file", type=Path)
         command.add_argument("--research-config", type=Path, help="optional isolated delegated research config (serial v3 only)")
-        command.add_argument("--grounding", action="store_true", help="record claim-level evidence for delegated research")
+        command.add_argument("--grounding", action="store_true", help="record claim-level evidence for serial runs, with optional delegated research")
         command.add_argument("--remote-tools", type=Path, help="explicit versioned remote tools client config")
         command.add_argument("--tools", type=Path, help="trusted Python file exporting TOOLS")
         command.add_argument("--max-calls", type=int, default=8, help="model calls per input")
@@ -137,6 +140,7 @@ def main(argv=None):
     sub.add_parser("regression", help="offline list / check / prepare (see ama regression --help)")
     sub.add_parser("validate", help="validate a dataset offline")
     sub.add_parser("evidence", help="offline claim and evidence lookup")
+    sub.add_parser("grounding-eval", help="replay and review recorded claim-level evidence")
     sub.add_parser("process-eval", help="offline process evaluation of grounded runs (see ama process-eval --help)")
     from .importers import register_importers
     importer = sub.add_parser("import")
