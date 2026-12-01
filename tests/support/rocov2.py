@@ -3,6 +3,7 @@ import csv
 import json
 from pathlib import Path
 import pytest
+from PIL import Image
 from ama.cli import main
 from ama.data import load_dataset, validate_dataset
 from ama.importers.rocov2 import import_rocov2
@@ -18,8 +19,8 @@ def source_fixture(tmp_path: Path) -> Path:
     source = tmp_path / "source"
     images = source / "test"
     images.mkdir(parents=True)
-    for image_id in ("ROCO_test_001", "ROCO_test_002"):
-        (images / f"{image_id}.jpg").write_bytes(f"jpeg-{image_id}".encode())
+    for image_id, color in (("ROCO_test_001", "red"), ("ROCO_test_002", "blue")):
+        Image.new("RGB", (4, 4), color).save(images / f"{image_id}.jpg", format="JPEG")
     write_csv(source / "test_captions.csv", ["ID", "Caption"], [
         {"ID": "ROCO_test_001", "Caption": "CT chest axial view."},
         {"ID": "ROCO_test_002", "Caption": "T2 weighted MRI."},
