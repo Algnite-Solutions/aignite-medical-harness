@@ -39,7 +39,12 @@ A ROCOv2 target line:
 
 Use `{"scorer":"rocov2"}` in `eval.json`. Without an evaluation configuration, the runner reports completion only.
 
-Both run and chat use the same Agent. The runner owns the final envelope; dataset instructions describe only the task and answer fields. Run requests a concise 2–4 sentence evidence-based `reasoning_summary`. Chat remains exploratory.
+Both run and chat use the same Agent. The runner owns the final response envelope.
+Dataset instructions describe the task and the answer type. Standard serial
+`ama run` requests a Grounding response with an evidence-linked `answer.value`
+and a `reasoning` array. AMA normalizes it to the existing decision shape for
+task scoring. Runs using the legacy response contract request an evidence-based
+`reasoning_summary`. Chat remains exploratory.
 
 Contract version 2 preserves the raw reply and records `output_validation` alongside the normalized Decision. A complete Decision takes precedence over a matching shorter answer, even when surrounded by prose. Conflicting conclusions and explicitly wrong turn IDs fail extraction. An unambiguous bare answer is recoverable, but absent citations and summary remain marked missing. Only an explicit summary field or a labeled “Reasoning summary” block supplies the summary. No additional model calls are made.
 

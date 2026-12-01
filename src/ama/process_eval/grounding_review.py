@@ -77,6 +77,8 @@ class GroundingJudge:
     def __init__(self, model, *, capture=False):
         self.model = model
         self.capture = capture
+        self.requests = 0
+        self.invalid_requests = 0
 
     def screen(self, context):
         return self._ask("needs_evidence", context, parse_screening)
@@ -93,4 +95,6 @@ class GroundingJudge:
 
     def _ask(self, step, view, parse):
         result = request_judgment(self.model, step, PROMPTS[step], view, parse, capture=self.capture)
+        self.requests += 1
+        self.invalid_requests += int(not result["valid"])
         return {**result, "prompt_version": VERSION, "prompt_sha256": prompt_digest(step)}

@@ -181,7 +181,9 @@ def evaluate(run_dir, *, model=None, episodes=(), source_root=None, capture=Fals
         origin_counts = Counter(row["error_origin"] for row in rows if "error_origin" in row)
         return {"run_id": replay.manifest["run_id"], "episodes": ids, "prompt_version": VERSION,
                 "prompt_sha256": {name: prompt_digest(name) for name in PROMPTS},
-                "judge": model.name if model else None, "claims": rows, "unavailable_final_replies": unavailable,
+                "judge": model.name if model else None,
+                "judge_requests": {"total": judge.requests, "invalid": judge.invalid_requests} if judge else None,
+                "claims": rows, "unavailable_final_replies": unavailable,
                 "aggregate": {"role_mistake_rate": {role: _rate(rows, role) for role in ("main", "sub")},
                               "global_citation_recall": {"units": len(final), "points": sum(final),
                                                          "value": sum(final) / len(final) if final else None},

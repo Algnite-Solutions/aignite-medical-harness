@@ -32,7 +32,7 @@ ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36
 
 GitHub Actions 为主分支和评测团队分支运行 Python 3.11 确定性测试与 CLI 安装检查。CI 无需模型 API 密钥。
 
-接入新数据集并验证断言到原始证据的链路，见 [Grounding 接入指南](docs/research/grounding.md)和配套的合成示例。
+标准串行 `ama run` 会记录断言级证据。在运行环境中配置 Codex Judge 后，AMA 在运行结束后自动评审。接入数据集、查阅评测记录和完整提示词，见 [Grounding 接入指南](docs/research/grounding.md)和[提示词附录](docs/research/grounding-prompts.md)。
 
 内网回归的数据准备、双镜像部署、远端工具、DGX Qwen CI 与共享环境提升见
 [回归评测指南](docs/regression/README.zh-CN.md)，其中包含当前实测结果及其适用边界。

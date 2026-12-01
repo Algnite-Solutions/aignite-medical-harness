@@ -127,7 +127,8 @@ def main(argv=None):
         command.add_argument("--runs-root", type=Path, default=Path("runs"))
         command.add_argument("--instruction-file", type=Path)
         command.add_argument("--research-config", type=Path, help="optional isolated delegated research config (serial v3 only)")
-        command.add_argument("--grounding", action="store_true", help="record claim-level evidence for serial runs, with optional delegated research")
+        command.add_argument("--grounding", action=argparse.BooleanOptionalAction, default=None,
+                             help="record claim-level evidence (default for standard serial runs)")
         command.add_argument("--remote-tools", type=Path, help="explicit versioned remote tools client config")
         command.add_argument("--tools", type=Path, help="trusted Python file exporting TOOLS")
         command.add_argument("--max-calls", type=int, default=8, help="model calls per input")
@@ -150,19 +151,34 @@ def main(argv=None):
         if args.command in ("run", "chat"):
             if getattr(args, 'research_display', None) is not None and args.research_config is None:
                 raise ValueError('--research-display requires --research-config')
+            concurrency = getattr(args, "concurrency", 1)
+            max_run_seconds = getattr(args, "max_run_seconds", None)
+            recovery_config = getattr(args, "recovery_config", None)
+            resume_runs = getattr(args, "resume_run", ())
+            grounding = args.grounding if args.grounding is not None else (
+                args.command == "run" and concurrency == 1 and max_run_seconds is None
+                and recovery_config is None and not resume_runs)
             model = Model.from_config(args.model, args.config, timeout=args.timeout)
             path = execute(args.dataset_dir, model, mode=args.command,
                            episode_ids=[args.episode] if args.command == "chat" else args.episode,
                            split=getattr(args, "split", None), runs_root=args.runs_root,
                            instruction_file=args.instruction_file, tools_path=args.tools, max_calls=args.max_calls,
-                           remote_tools=args.remote_tools, concurrency=getattr(args, 'concurrency', 1),
-                           max_run_seconds=getattr(args, 'max_run_seconds', None),
-                           recovery=json.loads(args.recovery_config.read_text()) if getattr(args, 'recovery_config', None) else None,
-                           resume_runs=getattr(args, 'resume_run', ()), research_config=args.research_config,
-                           research_display=getattr(args, 'research_display', None), grounding=args.grounding)
+                           remote_tools=args.remote_tools, concurrency=concurrency, max_run_seconds=max_run_seconds,
+                           recovery=json.loads(recovery_config.read_text()) if recovery_config else None,
+                           resume_runs=resume_runs, research_config=args.research_config,
+                           research_display=getattr(args, 'research_display', None), grounding=grounding)
             manifest = json.loads((path / "manifest.json").read_text())
             print(f"{args.command}: {manifest['termination']} — {path}")
             if args.command == "run":
+                if grounding:
+                    from .process_eval.grounding_cli import review_after_run
+
+                    report, status, error = review_after_run(path, termination=manifest["termination"])
+                    print(f"grounding ({status}): {report}")
+                    if error:
+                        print(f"Grounding Judge: {error}", file=sys.stderr)
+                elif args.grounding is None:
+                    print("grounding skipped: this execution mode does not support a grounding ledger", file=sys.stderr)
                 print(f"next: ama eval {path}")
             return 0 if manifest["termination"] in {"completed", "quit", "eof"} else 1
         if args.command == "eval":

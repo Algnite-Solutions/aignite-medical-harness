@@ -25,8 +25,9 @@ DECISION_PROMPT = ('Return one JSON object with exactly two fields, answer and r
                    '<the dataset-defined answer or null>, "evidence_ids": [...]}, "reasoning": [{"text": '
                    '<one sentence>, "evidence_ids": [...]}]}: the value and its evidence sit inside answer, and '
                    'reasoning is an array of sentences, which may also carry the fields the dataset instructions '
-                   'define. Cite only evidence IDs shown to you, including the '
-                   'IDs of claims you recorded earlier with record_claims.')
+                   'define. Apply the dataset-defined answer type to answer.value. Use this outer response format '
+                   'even if the dataset instructions describe a different envelope. Cite only evidence IDs shown '
+                   'to you, including the IDs of claims you recorded earlier with record_claims.')
 BOXES_LIMIT = 8
 NON_MATERIAL_TOOLS = frozenset({"record_claims", "research_run"})
 # A claim is text with its evidence; a final reply adds where the claim sits in that reply.

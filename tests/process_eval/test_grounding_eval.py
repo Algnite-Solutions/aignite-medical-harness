@@ -1,12 +1,17 @@
 """Regression coverage for independent Grounding replay and scoring."""
 
+import base64
 import json
+from pathlib import Path
+import subprocess
 
 import pytest
 
 from ama.cli import main
 from ama.evidence.lookup import Resolver
+from ama.process_eval.codex_worker import dispatch
 from ama.process_eval.grounding import evaluate
+from ama.process_eval.grounding_codex import CodexCliModel, REPLY_SCHEMA
 from ama.process_eval.grounding_replay import Evidence, _turn_context
 from ama.process_eval.grounding_review import parse_support
 from ama.process_eval.judge import JudgeOutputError
@@ -147,3 +152,128 @@ def test_plain_tool_gets_a_citeable_result_id(tmp_path, monkeypatch):
     row, = [row for row in evaluate(legacy, model=GroundingTestJudge())["claims"] if row["part"] == "answer"]
     assert row["unregistered_tool_result_ids"]
     assert row["role_outcome"] == "unjudged"
+
+
+def test_standard_run_records_grounding_and_replays_without_a_judge(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("AMA_GROUNDING_SSH_HOST", raising=False)
+    dataset = _dataset(tmp_path)
+    model = FakeModel(_reply("yes", ["source"]), _reply("right", ["later"]))
+    monkeypatch.setattr("ama.cli.Model.from_config", lambda *args, **kwargs: model)
+
+    assert main(["run", str(dataset), "--model", "test"]) == 0
+    run, = (tmp_path / "runs").iterdir()
+    report = json.loads((run / "grounding" / "review.json").read_bytes())
+    assert report["review_status"] == "replay_only"
+    assert report["review_reason"] == "ssh_not_configured"
+    assert len(report["claims"]) == 4
+    assert report["aggregate"]["global_citation_recall"]["value"] is None
+    assert "Apply the dataset-defined answer type to answer.value" in model.requests[0][0][0]["content"]
+
+
+def test_standard_run_scores_after_finalizing_the_ledger(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AMA_GROUNDING_SSH_HOST", "test-judge")
+    dataset = _dataset(tmp_path)
+    model = FakeModel(_reply("yes", ["source"]), _reply("right", ["later"]))
+    monkeypatch.setattr("ama.cli.Model.from_config", lambda *args, **kwargs: model)
+    judge = GroundingTestJudge()
+    operations = []
+
+    def ssh(command, *, input, **kwargs):
+        assert command[0] == "ssh" and command[-2] == "test-judge"
+        run, = (tmp_path / "runs").iterdir()
+        manifest = json.loads((run / "manifest.json").read_bytes())
+        assert manifest["termination"] == "completed"
+        assert len(manifest["grounding_events_sha256"]) == 64
+        request = json.loads(input)
+        operations.append(request["operation"])
+        if request["operation"] == "probe":
+            reply = {"status": "ok", "version": "codex-cli test"}
+        else:
+            body = json.loads(request["prompt"].split("\n\n", 1)[1])
+            assert body["available_ama_tools"] == []
+            response = judge.complete(body["messages"])
+            reply = {"status": "ok", "result": {"content": response["content"], "tool_calls": []}}
+        return subprocess.CompletedProcess(command, 0, json.dumps(reply), "")
+
+    monkeypatch.setattr("ama.process_eval.grounding_codex.subprocess.run", ssh)
+    assert main(["run", str(dataset), "--model", "test"]) == 0
+    run, = (tmp_path / "runs").iterdir()
+    report = json.loads((run / "grounding" / "review.json").read_bytes())
+    assert report["review_status"] == "reviewed"
+    assert report["judge_config"]["transport"] == "ssh"
+    assert report["aggregate"]["global_citation_recall"] == {"units": 4, "points": 4, "value": 1.0}
+    assert report["claims"][0]["review"]["received"]["verified"]["valid"]
+    assert report["claims"][0]["review"]["received"]["verified"]["input"]
+    assert operations == ["probe"] + ["infer"] * report["judge_requests"]["total"]
+
+
+def test_unavailable_ssh_judge_preserves_the_ledger(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AMA_GROUNDING_SSH_HOST", "unavailable-judge")
+    dataset = _dataset(tmp_path)
+    model = FakeModel(_reply("yes", ["source"]), _reply("right", ["later"]))
+    monkeypatch.setattr("ama.cli.Model.from_config", lambda *args, **kwargs: model)
+
+    def unavailable(command, **kwargs):
+        return subprocess.CompletedProcess(command, 255, "", "test SSH failure")
+
+    monkeypatch.setattr("ama.process_eval.grounding_codex.subprocess.run", unavailable)
+    assert main(["run", str(dataset), "--model", "test"]) == 0
+    run, = (tmp_path / "runs").iterdir()
+    report = json.loads((run / "grounding" / "review.json").read_bytes())
+    assert report["review_status"] == "judge_unavailable"
+    assert "ssh_connection_failed" in report["review_error"]
+    assert report["claims"][0]["confirmed_cited_ids"] == ["source"]
+    assert report["claims"][0]["citation_score"] is None
+
+
+def test_ssh_adapter_transmits_attachment_bytes_instead_of_client_paths(tmp_path, monkeypatch):
+    image = tmp_path / "client-image.png"
+    image.write_bytes(b"image transport fixture")
+
+    def ssh(command, *, input, **kwargs):
+        request = json.loads(input)
+        if request["operation"] == "probe":
+            payload = {"status": "ok", "version": "codex-cli test"}
+        else:
+            actual, = request["attachments"]
+            assert actual["suffix"] == ".png"
+            assert base64.b64decode(actual["data"]) == image.read_bytes()
+            body = json.loads(request["prompt"].split("\n\n", 1)[1])
+            assert body["messages"][0]["content"] == [{"type": "image", "attachment": 1}]
+            assert "client-image.png" not in input
+            payload = {"status": "ok", "result": {"content": "review", "tool_calls": []},
+                       "events": [{"type": "thread.started", "thread_id": "test-thread"}]}
+        return subprocess.CompletedProcess(command, 0, json.dumps(payload), "")
+
+    monkeypatch.setattr("ama.process_eval.grounding_codex.subprocess.run", ssh)
+    model = CodexCliModel(timeout=30, log=tmp_path / "calls.jsonl", purpose="judge", ssh_host="test-judge")
+    result = model.complete([{"role": "user", "content": [{"type": "image", "path": str(image)}]}])
+    assert result["content"] == "review"
+    assert model.last_response_metadata == {"response_id": "test-thread"}
+
+
+def test_codex_worker_runs_subscription_cli_with_staged_attachment(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "unused-test-value")
+    attachment = None
+
+    def codex(command, *, input, env, **kwargs):
+        nonlocal attachment
+        assert "OPENAI_API_KEY" not in env
+        assert "--ephemeral" in command and "--ignore-user-config" in command
+        attachment = Path(command[command.index("--image") + 1])
+        assert attachment.read_bytes() == b"image transport fixture"
+        assert input == "test prompt"
+        answer = Path(command[command.index("--output-last-message") + 1])
+        answer.write_text('{"content":"review","tool_calls":[]}', encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, '{"type":"thread.started","thread_id":"test"}', "")
+
+    monkeypatch.setattr("ama.process_eval.codex_worker.subprocess.run", codex)
+    response = dispatch({"operation": "infer", "timeout": 30, "schema": REPLY_SCHEMA, "prompt": "test prompt",
+                         "attachments": [{"suffix": ".png", "data": base64.b64encode(b"image transport fixture").decode()}]})
+    assert response["status"] == "ok"
+    assert response["result"]["content"] == "review"
+    assert response["events"] == [{"type": "thread.started", "thread_id": "test"}]
+    assert not attachment.exists()

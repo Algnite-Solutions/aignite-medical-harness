@@ -33,7 +33,9 @@ GitHub Actions runs the deterministic tests and an installed-CLI check on Python
 and updates to `main`, with the same checks for the evaluation branch. The full test suite requires the `dev` and `research` extras;
 CI requires no model API keys or Docker daemon. Real Docker contracts remain opt-in.
 
-To onboard a dataset with claim-level evidence, use the [Grounding guide](docs/research/grounding.md) and its synthetic example.
+Standard serial runs record claim-level evidence. Configure the Codex Judge in
+the run environment for automatic semantic review. The [Grounding guide](docs/research/grounding.md)
+covers dataset onboarding, stored review results, and the [complete prompts](docs/research/grounding-prompts.md).
 
 The [regression guide (Chinese)](docs/regression/README.zh-CN.md) covers NAS input preparation,
 two-image deployment, remote tools, DGX Qwen regression CI, and shared promotion.
