@@ -1,13 +1,70 @@
 # Grounding and dataset onboarding
 
-Grounding records which evidence supports each claim made by the main Agent and its Research Sub-agent. An offline reviewer can follow a claim through the handoff to the exact text, image, table field, PDF extraction, or recorded computation. Evidence visibility, provenance integrity and semantic support are distinct checks. This guide describes the engineering contract. Dataset owners define the reference answers and evaluation criteria.
+Grounding records the evidence each Agent claim cites and checks what the Agent
+received when it made that claim. An offline reviewer can follow the recorded
+links to text, images, table fields, PDF extracts, and computation results.
+Semantic review checks whether those materials actually support the claim.
 
 The [prompt appendix](grounding-prompts.md) contains all fixed Agent, Judge and
 Codex adapter instructions with version information and message assembly rules.
 
+## Quickstart
+
+Use the [team evaluation branch](https://github.com/Algnite-Solutions/aignite-medical-harness/tree/research/ama-eval).
+A standard serial `ama run` records Grounding by default for any valid AMA
+dataset. The command below runs a public image question with the main Agent.
+Set `MODEL_ALIAS` to an image-capable model configured in `ama.json`.
+
+~~~sh
+python -m pip install -e ".[grounding]"
+ama validate datasets/slake_demo
+ama run datasets/slake_demo --model "$MODEL_ALIAS" --episode slake-train-000153
+~~~
+
+With the Judge environment configured, the same command automatically reviews
+the completed run. The CLI prints the run directory and a separate Grounding
+review status. Open `grounding/review.json` there for claim-level results and
+`grounding/events.jsonl` for the event trace.
+
+For another dataset, replace the directory and episode ID. Add `--tools` or
+`--remote-tools` when the task uses ordinary tools. Add `--research-config`
+only when the task offers delegated research. Use `--no-grounding` to select
+the legacy response contract. Concurrent scheduling, a run-wide time budget,
+and recovery currently use their existing run paths and report that Grounding
+was skipped.
+
+### Configure the automatic Judge
+
+Set `AMA_GROUNDING_SSH_HOST` in an approved run environment. It can be an SSH
+config alias with the server address, account, and authentication configured
+in OpenSSH. The server account needs `python3` and `codex` on its PATH in
+noninteractive SSH sessions. The Codex CLI must be signed in with ChatGPT.
+
+~~~sh
+export AMA_GROUNDING_SSH_HOST=ama-grounding-judge
+ssh -T -o BatchMode=yes "$AMA_GROUNDING_SSH_HOST" 'command -v python3 && codex login status'
+~~~
+
+On PowerShell, set the variable with
+`$env:AMA_GROUNDING_SSH_HOST = "ama-grounding-judge"`. In a local `.env` file,
+use `AMA_GROUNDING_SSH_HOST=ama-grounding-judge` without `export`. Use the
+batch-mode probe above for key or SSH-agent authentication. Environments with
+an approved OpenSSH password helper can set `SSH_ASKPASS` and
+`SSH_ASKPASS_REQUIRE=force` where supported, and omit `-o BatchMode=yes` from
+the probe. Keep credentials in the runtime environment's authentication
+mechanism.
+
+The Judge receives assertion-specific evidence views and any needed image
+attachments. The run environment controls which materials may be sent to the
+server's ChatGPT-backed Judge. Use the same access controls for the resulting
+review files as for the source run. The Agent model still comes from `--model`,
+and the Grounding evaluator does not load the dataset answer key.
+
 ## 1. Start with the synthetic dataset
 
-Use a checkout of the [team evaluation branch](https://github.com/Algnite-Solutions/aignite-medical-harness/tree/research/ama-eval). The [grounding demo](../../datasets/grounding_demo/) combines an image crop and a projected JSONL value from an original CSV. It contains one synthetic episode and a frozen research configuration.
+Use the [grounding demo](../../datasets/grounding_demo/) to check the optional
+research handoff. Its single synthetic episode combines an image crop and a
+projected JSONL value backed by an original CSV, with a frozen research config.
 
 From the repository root:
 
@@ -28,7 +85,7 @@ For a real local smoke test, build the isolated Docker image and use a model ali
 ~~~sh
 docker build -t ama-scientific-research:swerex-1.4.0 deploy/research
 ama run datasets/grounding_demo --episode synthetic-calibration \
-  --model "$MODEL_ALIAS" --grounding \
+  --model "$MODEL_ALIAS" \
   --research-config datasets/grounding_demo/research.json
 ~~~
 
@@ -57,7 +114,12 @@ Follow the [dataset format](../ama-dataset.md). Start with one representative ep
 | provenance.jsonl | Optional importer provenance for human or offline processing. The Grounding runtime receives source maps through research input configuration. |
 | research.json | Configure the child model, sandbox image, budgets, and input manifest. Place the example or public config alongside the dataset, and resolve paths relative to that file. |
 
-Grounding works with serial ama run or ama chat. Add a research configuration when the task permits delegated research. Use ama run for scored experiments. Chat uses the same evidence ledger for exploration. The parent can see its released episode evidence. The child receives the released context at delegation time, successful diagnostic outputs, and the explicitly configured inputs. A sealed job returns a delivery evidence ID plus an individual ID for each sealed claim. One research delegation is available per episode.
+Standard serial `ama run` records and reviews the evidence ledger.
+`ama chat --grounding` uses the same ledger for exploration. The parent can see
+its released episode evidence. The child receives the released context at
+delegation time, successful diagnostic outputs, and the explicitly configured
+inputs. A sealed job returns a delivery evidence ID and an individual ID for
+each sealed claim. One research delegation is available per episode.
 
 Visible evidence paths reject the standard evaluator and provenance files. Keep answer keys, future observations, evaluation output and patient identifiers out of instructions, observations, tool input and staged research files. A research config's input list is shared by the episodes it runs. A dataset with per-case fixtures should release those through the corresponding episode, or run each case with its own frozen input config. Keep private material and runs outside the repository and use the [private-data isolation receipt procedure](README.md#build-and-validate-without-patient-data).
 
@@ -116,6 +178,8 @@ Use a nonempty reasoning array. A null answer represents abstention. The runtime
 | decisions.jsonl and messages.json | Normalized task decisions and the conversation used for interpretation. |
 | grounding/events.jsonl | Ordered release, request, tool result, claim, delegation and handoff records. Claim event IDs are scoped to the run and episode. |
 | grounding/blobs/ | Content-addressed original materials and model requests used for offline replay. Treat the run directory as sensitive when its inputs are sensitive. |
+| grounding/review.json | Automatic review after run finalization. Contains received and cited evidence IDs, claim outcomes, final citation scores, aggregates, prompt digests, and `review_status`. A semantic review also contains the Judge inputs and responses. |
+| grounding/judge-calls.jsonl | Codex invocation status, request hashes, thread IDs and usage when available. |
 | research/JOB/ | Staged input manifest, child trajectory, tool records, and sealed submissions with content hashes. |
 
 Use ama evidence lookup with --claim to follow an answer or intermediate claim. Use --submission with the research: ID to review the sealed child claims, optionally adding --evidence to select one binding.
@@ -126,58 +190,33 @@ The current writer emits Grounding schema 2. The offline resolver also reads his
 
 ## 6. Review recorded assertions
 
-For any AMA dataset, a standard serial `ama run DATASET --model MODEL` records
-Grounding by default. Supply `--research-config` when the task offers delegated
-research. The same ledger and reviewer work with direct inputs, ordinary tools,
-and sealed findings. Use [`grounding-prompts.md`](grounding-prompts.md) to inspect
-the complete prompts. Use `--no-grounding` for the legacy response contract.
+Check `review_status` in the automatic report before reading aggregate scores.
 
-In an environment authorized to send its run material for review, set
-`AMA_GROUNDING_SSH_HOST` to the SSH destination for the team's Codex Judge.
-The destination can be an SSH config alias. Configure the user and noninteractive
-authentication in OpenSSH and keep credentials out of AMA configuration. Environments
-with an approved OpenSSH password helper can set `SSH_ASKPASS` and
-`SSH_ASKPASS_REQUIRE=force` where OpenSSH supports those variables. The
-remote account needs `python3` and a `codex` executable signed in with ChatGPT.
-
-```sh
-# Set this in the approved runtime environment or its local .env file.
-export AMA_GROUNDING_SSH_HOST=ama-grounding-judge
-ama run DATASET --model MODEL
-```
-
-After the run finalizes its ledger, AMA replays it and sends the Judge only the
-view required for each assertion, including image attachments when needed. The
-task's reference answer file stays outside the Grounding reviewer. The remote
-Codex process uses the server's ChatGPT login. The run directory contains
-`grounding/events.jsonl`, `grounding/blobs/` and `grounding/review.json`. The
-review includes the Judge inputs and replies, prompt digests, labels, scores and
-the `review_status` field. Keep these records under the same access controls as
-the source run. Judge call metadata is in `grounding/judge-calls.jsonl` when a
-Judge is invoked.
-
-Without an SSH destination, the report is `replay_only`. A failed Judge preflight
-produces `judge_unavailable` and retains the recorded evidence and unscored units.
-Invalid or failed Judge responses produce an `incomplete` report with the valid
-results still available. The main run status and the Grounding review status are
-reported separately. Concurrent scheduling, run-wide time budgets, and recovery
-currently use their existing execution paths and print a Grounding skip message.
+| Status | What to check |
+| --- | --- |
+| `reviewed` | Semantic review ran without invalid Judge replies. Check `claims`, `unavailable_final_replies` and the metric denominators for coverage. |
+| `replay_only` | The report has the replayable claims and references. See `review_reason` for a missing SSH configuration or an unfinished run. |
+| `judge_unavailable` | Judge preflight failed. See `review_error`, verify the configured SSH account and Codex login, then rerun review on the existing ledger. |
+| `incomplete` | One or more Judge requests failed or returned invalid output. Valid judgments remain available. Inspect `judge_requests` and each affected claim's `review`. |
 
 Successful ordinary tools with material but no evidence ID receive an ID for
 the recorded result. Existing IDs are kept. The model must receive the result
 before its citation can be verified. The ID identifies the tool response and
 its contents, while claims are judgments the agent records separately.
 
-Review a schema 2 run after it finishes:
+Set `RUN_DIR` to the directory printed by `ama run`. A schema 2 ledger can
+be replayed or sent to the configured Judge again without rerunning the Agent.
+Write retry results to a separate file to preserve the automatic report.
 
 ```sh
-ama grounding-eval RUN --out replay.json
-ama grounding-eval RUN --codex-ssh --include-judge-io --out review.json
-ama grounding-eval RUN --model JUDGE --episode EPISODE --out review.json
+ama grounding-eval "$RUN_DIR" --out "$RUN_DIR/grounding/replay.json"
+ama grounding-eval "$RUN_DIR" --codex-ssh --include-judge-io \
+  --out "$RUN_DIR/grounding/review-rerun.json"
 ```
 
-Omit the model to examine the selected assertions, received evidence IDs, and
-confirmed citations by replaying the ledger. With a judge, review uses the task
+Use `--episode EPISODE` to limit a review to one example. For a separate
+Judge experiment, `--model JUDGE` selects a configured AMA model alias in place
+of `--codex-ssh`. With a judge, review uses the task
 context for the assertion's own turn, then distinguishes all received materials
 from explicit citations and their resolved sources. The judge's evidence
 locations are checked against the materials in its view. The output records
@@ -185,6 +224,15 @@ the prompt version and digests, the first local failure if any, and the origin
 of a final citation error when its evidence chain locates the source. Use
 `--include-judge-io` to retain the exact judge text input and response in a
 private review directory.
+
+For a disputed result, find the claim in `claims` and inspect its
+`request_id`, `received_evidence_ids`, and `evidence_ids`. When the received
+evidence step ran a verification, `review.received.found` and
+`review.received.verified` contain the two judgments. The first failing local
+check sets `role_outcome` to `hallucination`, `uncited_input_reliance`,
+`uncited_output`, or `insufficient_citations`. `citation_score` separately
+reports how well a final answer or reasoning sentence is supported by the
+original sources reachable through its actual citations.
 
 The role mistake rate divides the number of local failures by the number of
 recorded assertions that needed evidence and could be judged as either passing
@@ -204,6 +252,6 @@ and request hashes. Use public or approved data with the chosen provider.
 
 1. Target the research/ama-eval branch. Add a data card with the dataset source, license, freeze/version information, split derivation, evidence/target visibility and evaluation unit.
 2. Provide a public or synthetic fixture, a reproducible import or preparation command, and a run command with a configured model alias. For a registered importer, update the [importer registry](../../src/ama/importers/__init__.py) and [catalog](../../src/ama/catalog.py). A formatted dataset directory works by path.
-3. Run ama validate and the synthetic Grounding integration test. For an image dataset, use one full image or crop and verify the actual attachment and the expected source rectangle. For a structured dataset, verify at least one source lookup and the behavior for changed source bytes.
-4. Exercise one real run on the intended model and provider when approved. Verify the complete path from the final decision through sealed claims to the source using the commands above. Include a sanitized example or deterministic test in the PR.
+3. Run `ama validate`, then choose 2–3 representative episodes. Cover the evidence types used by the dataset. Verify the captured attachment for an image, the exact field for structured data, or the returned value for a computation.
+4. Run the selected episodes in the intended environment. Open `grounding/review.json` and trace the final answer and a reasoning sentence back to the producing request and original evidence. Follow the sealed chain when the task delegates. Include a sanitized example or deterministic test in the PR.
 5. Define task scorer inputs and metrics separately. Use `ama eval` for the task scorer. Standard serial runs use the shared Grounding evaluator for any dataset. Add a separate process specification for benchmark-specific behaviors, such as the delegated SLAKE evaluation exposed by `ama process-eval`.
