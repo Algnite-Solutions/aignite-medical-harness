@@ -28,6 +28,7 @@ DECISION_PROMPT = ('Return one JSON object with exactly two fields, answer and r
                    'define. Cite only evidence IDs shown to you, including the '
                    'IDs of claims you recorded earlier with record_claims.')
 BOXES_LIMIT = 8
+NON_MATERIAL_TOOLS = frozenset({"record_claims", "research_run"})
 # A claim is text with its evidence; a final reply adds where the claim sits in that reply.
 UNIT_KEYS = {"claim", "evidence_ids", "part", "sentence", "boxes"}
 
@@ -235,8 +236,14 @@ class EvidenceLane:
                 sources[eid].append(self._inherited(event_id))
         return dict(sources)
 
+    def annotate_ordinary_tool(self, name, result):
+        """Assign evidence IDs to successful main-agent tool material that has none."""
+        if self.agent_id != "parent" or name in NON_MATERIAL_TOOLS or result.evidence_ids:
+            return result
+        return self.annotate_tool(name, result)
+
     def annotate_tool(self, name, result):
-        if result.status != "ok":
+        if result.status != "ok" or (not result.text.strip() and not result.images):
             return result
         try:
             value = json.loads(result.text)
@@ -245,7 +252,7 @@ class EvidenceLane:
         specs = _record_selectors(value)
         sources = dict(result.evidence_sources)
         ids = list(result.evidence_ids)
-        if not ids:
+        if not ids and result.text.strip():
             source = material(self.store, result.text.encode(), identity=f"tool:{name}",
                               selector={"kind": "json", "pointer": ""} if value is not None else {"kind": "whole"},
                               resolution="response_only")
@@ -265,7 +272,7 @@ class EvidenceLane:
             if eid not in sources:
                 ids.append(eid)
                 sources[eid] = source
-        return ToolResult(result.text, result.images, ids, result.status, result.error, sources)
+        return ToolResult(result.text, result.images, ids, result.status, result.error, sources, result.handoff)
 
     def tool_result(self, name, call_id, status, text, result, history_index):
         response = self.store.put(text.encode())

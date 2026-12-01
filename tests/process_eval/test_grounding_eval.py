@@ -105,3 +105,45 @@ def test_support_localizes_quotes_to_evidence_and_keeps_partial_contradiction():
 def test_grounding_options_cannot_silently_drop_the_ledger(tmp_path):
     with pytest.raises(ValueError, match="--grounding requires serial"):
         execute(tmp_path, FakeModel(), grounding=True, concurrency=2)
+
+
+
+class PlainToolModel(FakeModel):
+    def complete(self, history, tools=None):
+        from tests.support.fakes import call, calls
+
+        tool_result = next((message for message in history if message["role"] == "tool"), None)
+        if tool_result is None:
+            return calls(call(name="compute_mean", arguments="{}"))
+        _, marker, evidence = tool_result["content"].rpartition("\nCiteable evidence IDs: ")
+        return {"role": "assistant", "content": _reply(8, json.loads(evidence) if marker else [])}
+
+
+def test_plain_tool_gets_a_citeable_result_id(tmp_path, monkeypatch):
+    from ama.evidence.ledger import EvidenceLane
+
+    dataset = _dataset(tmp_path)
+    turn = {"id": "t1", "observation": "What is the mean duration in hours?", "evidence": []}
+    (dataset / "episodes.jsonl").write_text(json.dumps({"id": "case", "turns": [turn]}) + "\n",
+                                          encoding="utf-8")
+    tools = tmp_path / "plain_tools.py"
+    tools.write_text(
+        'from ama.tools import Tool\n'
+        'TOOLS = [Tool("compute_mean", "Calculate a mean", {"type":"object","properties":{}}, '
+        'lambda: {"mean": 8, "unit": "h"})]\n', encoding="utf-8")
+
+    run = execute(dataset, PlainToolModel(), tools_path=tools, runs_root=tmp_path / "runs", grounding=True)
+    resolver = Resolver(run)
+    answer, = [row for row in resolver.claims("case")["claims"] if row.get("part") == "answer"]
+    binding, = resolver.lookup("case", answer["claim_id"])["references"]
+    assert binding["evidence_id"].startswith("ev_")
+    assert binding["visibility"] == "visible"
+    assert binding["source"]["status"] == "response_only"
+    assert binding["source"]["value"] == {"mean": 8, "unit": "h"}
+    assert resolver.received("case", answer["claim_id"])["unregistered_tool_results"] == []
+
+    monkeypatch.setattr(EvidenceLane, "annotate_ordinary_tool", lambda self, name, result: result)
+    legacy = execute(dataset, PlainToolModel(), tools_path=tools, runs_root=tmp_path / "runs", grounding=True)
+    row, = [row for row in evaluate(legacy, model=GroundingTestJudge())["claims"] if row["part"] == "answer"]
+    assert row["unregistered_tool_result_ids"]
+    assert row["role_outcome"] == "unjudged"

@@ -8,7 +8,7 @@ import re
 import sys
 
 from .sources import BlobStore, canonical, resolve_source, stable_id
-from .ledger import _sent_at, claims_from
+from .ledger import NON_MATERIAL_TOOLS, _sent_at, claims_from
 from .origins import describe_origins, locate_origins
 
 # A claim may rest on evidence that is itself a claim. Nothing limits how far a chain is followed:
@@ -326,7 +326,24 @@ class Resolver:
         return {"status": "recorded", "request_id": context[0]["event_id"],
                 "references": [binding for binding in results if binding is not None],
                 "unconfirmed": [eid for eid, binding in zip(context[0]["releases"], results)
-                                if binding is None]}
+                                if binding is None],
+                "unregistered_tool_results": self._unregistered_tool_results(claim, context)}
+
+    def _unregistered_tool_results(self, claim, context):
+        """Flag historical tool outputs that reached the model without a recorded evidence ID."""
+        request, replay = context
+        earlier = [row for row in self.events.values() if row["seq"] < request["seq"]
+                   and row["episode_id"] == claim["episode_id"] and row["agent_id"] == claim["agent_id"]]
+        released_calls = {row.get("tool_call_id") for row in earlier if row["kind"] == "release"}
+        found = []
+        for row in earlier:
+            if (row["kind"] != "tool_result" or row["status"] != "ok" or row["name"] in NON_MATERIAL_TOOLS
+                    or row["tool_call_id"] in released_calls):
+                continue
+            binding = {"tool_call_id": row["tool_call_id"], "message_sha256": row["response_sha256"]}
+            if any(_sent_at(replay, index, binding) for index in range(len(replay))):
+                found.append(row["event_id"])
+        return found
 
     def _binding(self, claim, eid, context, input_location, *, received_only=False):
         releases = self._releases(claim, eid, context)

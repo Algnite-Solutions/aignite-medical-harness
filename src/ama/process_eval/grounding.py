@@ -48,7 +48,8 @@ class GroundingEvaluation:
             return "not_required"
         if received["status"] != "recorded":
             return "unjudged"
-        unavailable = received.get("unconfirmed") or len(received["references"]) != len(all_material)
+        unavailable = (received.get("unconfirmed") or received.get("unregistered_tool_results")
+                       or len(received["references"]) != len(all_material))
         full = self._support(row, context, all_material, "received", verify=True)
         if full["support"] == "uncertain":
             return "unjudged"
@@ -99,6 +100,7 @@ class GroundingEvaluation:
                "stage": claim["stage"], "part": claim.get("part"), "sentence": claim.get("sentence"),
                "claim": claim["claim"], "task": context["task"], "request_id": received.get("request_id"),
                "replay_status": received["status"], "replay_reason": received.get("reason"),
+               "unregistered_tool_result_ids": received.get("unregistered_tool_results", []),
                "received_evidence_ids": [item.data["evidence_id"] for item in all_material],
                "confirmed_cited_ids": [item.data["evidence_id"] for item in cited_material],
                "evidence_ids": claim["evidence_ids"], "references": [_reference(binding) for binding in cited],

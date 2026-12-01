@@ -126,6 +126,11 @@ The current writer emits Grounding schema 2. The offline resolver also reads his
 For a main-agent-only task, run `ama run DATASET --model MODEL --grounding`. For
 delegated research, also supply the research configuration used by the task.
 
+Successful ordinary tools with material but no evidence ID receive an ID for
+the recorded result. Existing IDs are kept. The model must receive the result
+before its citation can be verified. The ID identifies the tool response and
+its contents, while claims are judgments the agent records separately.
+
 Review a schema 2 run after it finishes:
 
 ```sh

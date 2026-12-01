@@ -139,6 +139,8 @@ class Agent:
                         if name not in self.tools:
                             raise ValueError(f"unknown tool: {name}")
                         result = self.tools[name].invoke_call(function.get("arguments", "{}"), request["id"])
+                        if self.evidence:
+                            result = self.evidence.annotate_ordinary_tool(name, result)
                         text = result.text or "Image result attached."
                         if result.status != "ok":
                             text = json.dumps({"status": result.status, "error": result.error, "text": text}, ensure_ascii=False)
