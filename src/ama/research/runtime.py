@@ -21,8 +21,6 @@ from pathlib import Path
 from uuid import uuid4
 
 from .files import RESPONSE_LIMIT, SOURCE_LIMIT, json_bytes, read_bytes, write_bytes, bounded_text
-from .rootless_files import RootlessFiles
-from .rootless_rpc import RootlessRPC, daemon_pid
 
 
 class LoopBridge:
@@ -64,17 +62,12 @@ def docker(*args, timeout=20, check=True):
 
 def engine_identity(timeout=20):
     value = json.loads(docker('info', '--format', '{{json .}}', timeout=timeout).stdout)
-    identity = {key: value.get(key) for key in ('ID', 'ServerVersion', 'Architecture', 'KernelVersion', 'Name')}
-    if daemon_pid() is not None:
-        if 'name=rootless' not in (value.get('SecurityOptions') or []):
-            raise ValueError('namespaced controller RPC requires a Rootless Docker engine')
-        identity['rpc_transport'] = 'rootless_network_namespace'
-    return identity
+    return {key: value.get(key) for key in ('ID', 'ServerVersion', 'Architecture', 'KernelVersion', 'Name')}
 
 
 def policy_identity():
     package = Path(__file__).parent
-    files = [*sorted(package.glob('*.py')), *sorted((package.parent / 'evidence').glob('*.py')),
+    files = [*sorted(package.glob('*.py')),
              *(package.parent / n for n in ('agent.py', 'runner.py', 'model.py', 'responses_model.py'))]
     sources = {str(p.relative_to(package.parent)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
     return hashlib.sha256(json_bytes(sources)).hexdigest()
@@ -106,8 +99,6 @@ class DockerRuntime:
         self.network = self.name + '-net'
         self.firewall_name = self.name + '-firewall'
         self.bridge = None
-        self.rootless_rpc = None
-        self.rootless_files = None
         self.remote = None
         self.closed = False
         self.started = False
@@ -156,13 +147,6 @@ class DockerRuntime:
         token = uuid4().hex + uuid4().hex
         self.display_secrets.append(token)
         try:
-            rootless_pid = daemon_pid()
-            if rootless_pid is not None:
-                self.rootless_files = RootlessFiles(rootless_pid, os.getuid())
-                self.rootless_files.input(self.input)
-                for path in self.input.rglob('*'):
-                    self.rootless_files.input(path)
-                self.rootless_files.workspace(self.work)
             self.network_created = True
             docker('network', 'create', '--internal', self.network, timeout=self._time())
             args = ['run', '-d', '--name', self.name, '--network', self.network,
@@ -201,12 +185,8 @@ class DockerRuntime:
             self.ip = network['IPAddress']
             if not self.ip:
                 raise RuntimeError('no direct container IP; published ports are not allowed')
-            host, port = self.ip, 8000
-            if rootless_pid is not None:
-                self.rootless_rpc = RootlessRPC(rootless_pid, self.ip)
-                host, port = '127.0.0.1', self.rootless_rpc.port
             self.bridge = LoopBridge()
-            self.remote = RemoteRuntime(host='http://' + host, port=port, auth_token=token, timeout=1)
+            self.remote = RemoteRuntime(host='http://' + self.ip, port=8000, auth_token=token, timeout=1)
             self.bridge.call(self.remote.wait_until_alive(timeout=self._time(20)), self._time(22))
             self.bridge.call(self.remote.create_session(CreateBashSessionRequest(session='case')), self._time())
             self.monitor = threading.Thread(target=self._monitor, daemon=True, name='ama-work-monitor')
@@ -269,67 +249,12 @@ class DockerRuntime:
             raise ValueError('file content must be text')
         name = path.removeprefix('/work/')
         data = text.encode()
-        write_bytes(self.work, name, data, access=self.rootless_files.workspace if self.rootless_files else None)
+        write_bytes(self.work, name, data)
         # Host audit is not mounted in the sandbox; preserve every tool write.
         index = len(list(self.audit.glob('write-*.json')))
         write_bytes(self.audit, f'write-{index:04d}.json', json_bytes({'path': name, 'text': text}))
         self._workspace_size()
         return {'path': '/work/' + name, 'bytes': len(data)}
-
-    def execute_python(self, program, arguments):
-        return self._execute_frozen(program, arguments, '.py', ['python3', '-I'], 'tracked_python')
-
-    def execute_r(self, program, arguments):
-        return self._execute_frozen(program, arguments, '.R', ['Rscript', '--vanilla'], 'tracked_r')
-
-    def _execute_frozen(self, program, arguments, extension, interpreter, mode):
-        """Execute frozen code and collect bounded stdout and stderr over the engine."""
-        import selectors
-
-        self._active()
-        if self.commands >= self.config.exec_calls:
-            raise ValueError('research execution budget exhausted')
-        self.commands += 1
-        script = f'.ama-grounding/program-{self.commands:04d}{extension}'
-        write_bytes(self.input, script, program, limit=RESPONSE_LIMIT,
-                    access=self.rootless_files.input if self.rootless_files else None)
-        command = [*interpreter, '/input/' + script, *arguments]
-        until = time.monotonic() + self._time(self.config.command_seconds)
-        output = {'stdout': bytearray(), 'stderr': bytearray()}
-
-        def remaining():
-            seconds = until - time.monotonic()
-            if seconds <= 0:
-                raise TimeoutError('tracked execution timed out')
-            return seconds
-
-        with subprocess.Popen(['docker', 'exec', self.name, *command],
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
-            try:
-                with selectors.DefaultSelector() as mux:
-                    for stream, name in ((process.stdout, 'stdout'), (process.stderr, 'stderr')):
-                        mux.register(stream, selectors.EVENT_READ, name)
-                    while mux.get_map():
-                        for key, _ in mux.select(remaining()):
-                            data = os.read(key.fd, 8192)
-                            if data:
-                                output[key.data].extend(data)
-                                if len(output[key.data]) > RESPONSE_LIMIT:
-                                    raise ValueError('tracked execution output exceeds byte limit')
-                            else:
-                                mux.unregister(key.fileobj)
-                result = process.wait(timeout=remaining())
-            except BaseException:
-                process.kill()
-                self.abort_reason = 'tracked execution failed or ambiguous'
-                self.abort_kind = 'tracked_execution_error'
-                self.close()
-                raise
-        self._active()
-        self.event('sandbox_exec', command_number=self.commands, exit_code=result,
-                   mode=mode, output_bytes=len(output['stdout']))
-        return {'exit_code': result, 'command': command, 'stdout': bytes(output['stdout']),
-                'stderr': bytes(output['stderr']), 'image_id': self.image_id}
 
     def execute(self, command):
         self._active()
@@ -343,7 +268,7 @@ class DockerRuntime:
         script = '.ama/command-' + number + '.sh'
         log = '.ama/log-' + number + '.txt'
         raw = command.encode() + b'\n'
-        write_bytes(self.work, script, raw, access=self.rootless_files.workspace if self.rootless_files else None)
+        write_bytes(self.work, script, raw)
         write_bytes(self.audit, 'command-' + number + '.sh', raw)
         # setsid removes the controlling terminal; output does not enter ReX JSON.
         wrapped = (f'setsid --wait bash --noprofile --norc {shlex.quote("/work/" + script)} '
@@ -489,9 +414,6 @@ class DockerRuntime:
             if self.bridge:
                 self.bridge.close()
                 self.bridge = None
-            if self.rootless_rpc:
-                self.rootless_rpc.close()
-                self.rootless_rpc = None
         if errors:
             self.abort_kind = 'cleanup_failed'
             self.abort_reason = '; '.join(errors)

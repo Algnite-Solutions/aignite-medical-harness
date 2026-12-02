@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, research/ama-eval]
+    branches: [main]
   push:
-    branches: [main, research/ama-eval]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -38,5 +38,3 @@ jobs:
           ama regression list
           ama import mimic-cdm --help
           ama import medagentbench --help
-          ama validate datasets/grounding_demo
-          ama evidence lookup --help

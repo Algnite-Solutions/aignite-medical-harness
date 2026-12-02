@@ -1,6 +1,2 @@
 # Keep the SLAKE executable wrapper portable across Windows and Linux checkouts.
 scripts/run_slake.sh text eol=lf
-
-# The Grounding demo pins the exact input and origin-map bytes.
-datasets/grounding_demo/** text=auto eol=lf
-datasets/grounding_demo/**/*.png -text

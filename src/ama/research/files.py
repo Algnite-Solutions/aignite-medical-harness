@@ -24,24 +24,20 @@ def relative_name(value: str) -> tuple[str, ...]:
 
 
 @contextmanager
-def parent_fd(root: Path, name: str, *, create=False, access=None):
+def parent_fd(root: Path, name: str, *, create=False):
     parts = relative_name(name)
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     fd = os.open(root, flags)
     try:
         for part in parts[:-1]:
-            created = False
             if create:
                 try:
                     os.mkdir(part, mode=0o700, dir_fd=fd)
-                    created = True
                 except FileExistsError:
                     pass
             nxt = os.open(part, flags, dir_fd=fd)
             os.close(fd)
             fd = nxt
-            if created and access:
-                access(fd)
         yield fd, parts[-1]
     finally:
         os.close(fd)
@@ -65,18 +61,16 @@ def read_bytes(root: Path, name: str, *, source_limit=SOURCE_LIMIT, limit=RESPON
             os.close(fd)
 
 
-def write_bytes(root: Path, name: str, data: bytes, *, limit=SOURCE_LIMIT, access=None):
+def write_bytes(root: Path, name: str, data: bytes, *, limit=SOURCE_LIMIT):
     if len(data) > limit:
         raise ValueError('write exceeds byte limit')
-    with parent_fd(root, name, create=True, access=access) as (parent, leaf):
+    with parent_fd(root, name, create=True) as (parent, leaf):
         temporary = '.ama-' + uuid4().hex
         fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
         try:
             with os.fdopen(fd, 'wb') as stream:
                 stream.write(data)
                 stream.flush()
-                if access:
-                    access(stream.fileno())
                 os.fsync(stream.fileno())
             # Replacement never follows an existing leaf symlink.
             os.rename(temporary, leaf, src_dir_fd=parent, dst_dir_fd=parent)

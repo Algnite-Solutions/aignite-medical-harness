@@ -80,9 +80,6 @@ class ToolResult:
     evidence_ids: list[str] = field(default_factory=list)
     status: str = "ok"
     error: str | None = None
-    # Inherited evidence lists the exact upstream releases instead of picking a version by ID.
-    evidence_sources: dict[str, dict | list[dict]] = field(default_factory=dict)
-    handoff: dict | None = None
 
 
 @dataclass
@@ -131,8 +128,7 @@ class Tool:
             raise ValueError("failed tool result cannot release evidence")
         # 在记为成功工具结果之前检查图像路径；错误可回传模型修正。
         return ToolResult(result.text, [image(path)["path"] for path in result.images],
-                          list(dict.fromkeys(result.evidence_ids)), result.status, result.error,
-                          result.evidence_sources, result.handoff)
+                          list(dict.fromkeys(result.evidence_ids)), result.status, result.error)
 
 
 def load_tools(path: str | Path | None, *, dataset_dir: Path | None = None,

@@ -14,7 +14,6 @@ import urllib.error
 import urllib.request
 
 from .model import Model, ModelError, connection_model_error, http_model_error, wire_messages
-from .evidence.transport import observe_request
 
 
 def response_input(history):
@@ -87,7 +86,6 @@ class ResponsesModel(Model):
                     headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + self._key}, method='POST')
         self._before_request()
         try:
-            observe_request("responses", payload)
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 data = json.loads(response.read().decode())
         except urllib.error.HTTPError as exc:

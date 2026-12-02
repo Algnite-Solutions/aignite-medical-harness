@@ -145,19 +145,12 @@ class Dataset:
         return self.episodes
 
 
-NON_VISIBLE_DATA_FILES = frozenset({"targets.jsonl", "eval.json", "provenance.jsonl"})
-
-
 def _safe_file(dataset_dir: Path, file: str) -> bool:
     raw = Path(file)
     if raw.is_absolute():
         return False
-    root = dataset_dir.resolve()
-    resolved = (root / raw).resolve()
-    if not resolved.is_relative_to(root):
-        return False
-    return (raw.name.casefold() not in NON_VISIBLE_DATA_FILES
-            and resolved.relative_to(root).as_posix().casefold() not in NON_VISIBLE_DATA_FILES)
+    resolved = (dataset_dir / raw).resolve()
+    return resolved == dataset_dir.resolve() or dataset_dir.resolve() in resolved.parents
 
 
 def load_dataset(folder: Path, with_targets: bool = False) -> Dataset:

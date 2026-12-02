@@ -30,12 +30,8 @@ ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36
 For a four-question medical VQA image chat check, use the [SLAKE demo](datasets/slake_demo/DATASET_CARD.md).
 
 GitHub Actions runs the deterministic tests and an installed-CLI check on Python 3.11 for PRs to `main`
-and updates to `main`, with the same checks for the evaluation branch. The full test suite requires the `dev` and `research` extras;
+and updates to `main`. The full test suite requires the `dev` and `research` extras;
 CI requires no model API keys or Docker daemon. Real Docker contracts remain opt-in.
-
-Standard serial runs record claim-level evidence. Configure the Codex Judge in
-the run environment for automatic semantic review. The [Grounding guide](docs/research/grounding.md)
-covers dataset onboarding, stored review results, and the [complete prompts](docs/research/grounding-prompts.md).
 
 The [regression guide (Chinese)](docs/regression/README.zh-CN.md) covers NAS input preparation,
 two-image deployment, remote tools, DGX Qwen regression CI, and shared promotion.
