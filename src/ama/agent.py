@@ -6,6 +6,7 @@ import json
 import time
 
 from .model import ModelError, content, image
+from .evidence.transport import request_capture
 from .tools import Tool
 
 
@@ -15,7 +16,7 @@ class CallLimitExceeded(RuntimeError):
 
 class Agent:
     def __init__(self, model, system: str = "", tools: list[Tool] | None = None, max_calls: int = 8,
-                 on_event=None, stop_after_tool=None, on_response=None, on_model_error=None):
+                 on_event=None, stop_after_tool=None, on_response=None, on_model_error=None, evidence=None):
         if max_calls < 1:
             raise ValueError("max_calls must be positive")
         self.model, self.max_calls = model, max_calls
@@ -36,6 +37,7 @@ class Agent:
         self.evidence_releases: list[dict] = []
         self.tool_events: list[dict] = []
         self.tool_call_ids: set[str] = set()
+        self.evidence = evidence
 
     def _emit(self, kind: str, value=None) -> None:
         if self.on_event is not None:
@@ -53,6 +55,8 @@ class Agent:
                 started = time.monotonic()
                 call = {"message_index": len(self.history), "usage": None, "error": None}
                 request_error = None
+                capture = []
+                token = request_capture.set(capture) if self.evidence else None
                 try:
                     self._emit("model_start")
                     reply = self.model.complete(self.history, tools=definitions or None)
@@ -74,6 +78,9 @@ class Agent:
                         call['transport_error'] = exc.transport_error
                     request_error = exc
                 finally:
+                    if self.evidence:
+                        request_capture.reset(token)
+                        self.evidence.request(self.history, definitions, capture, call["message_index"], call["error"])
                     call["duration_ms"] = int((time.monotonic() - started) * 1000)
                     call["usage"] = getattr(self.model, "last_usage", None)
                     metadata = getattr(self.model, 'last_response_metadata', None)
@@ -120,7 +127,11 @@ class Agent:
                     function = request.get("function") or {}
                     self._emit("tool_call", function)
                     event = {"tool_call_id": request["id"], "name": function.get("name"), "status": "error"}
+                    if self.evidence:
+                        self.evidence.event("tool_request", tool_call_id=request["id"], function=function,
+                                           request_id=self.evidence.last_request)
                     pending = None
+                    result = None
                     try:
                         if request.get("type") != "function":
                             raise ValueError("unsupported tool call type")
@@ -128,6 +139,8 @@ class Agent:
                         if name not in self.tools:
                             raise ValueError(f"unknown tool: {name}")
                         result = self.tools[name].invoke_call(function.get("arguments", "{}"), request["id"])
+                        if self.evidence:
+                            result = self.evidence.annotate_ordinary_tool(name, result)
                         text = result.text or "Image result attached."
                         if result.status != "ok":
                             text = json.dumps({"status": result.status, "error": result.error, "text": text}, ensure_ascii=False)
@@ -149,6 +162,9 @@ class Agent:
                     self.history.append({"role": "tool", "tool_call_id": request["id"], "content": text})
                     self.tool_events.append(event)
                     self._emit("tool_result", text)
+                    if self.evidence:
+                        self.evidence.tool_result(event["name"], request["id"], event["status"],
+                                                  self.history[-1]["content"], result, len(self.history) - 1)
                     if pending is not None:
                         raise pending
                     if self.stop_after_tool is not None and self.stop_after_tool():
@@ -156,11 +172,18 @@ class Agent:
                         # call/result pairing while refusing later actions in this batch.
                         self.terminated = True
                         for skipped in requests[requests.index(request) + 1:]:
+                            if self.evidence:
+                                self.evidence.event("tool_request", tool_call_id=skipped["id"],
+                                                    function=skipped.get("function") or {},
+                                                    request_id=self.evidence.last_request)
                             self.history.append({"role": "tool", "tool_call_id": skipped["id"],
                                                  "content": '{"status":"error","error":"session_terminated"}'})
                             self.tool_events.append({"tool_call_id": skipped["id"],
                                 "name": (skipped.get("function") or {}).get("name"),
                                 "status": "error", "error": "session_terminated"})
+                            if self.evidence:
+                                self.evidence.tool_result(self.tool_events[-1]["name"], skipped["id"], "error",
+                                                          self.history[-1]["content"], None, len(self.history) - 1)
                         return text
                 if attachments:
                     self.history.append({"role": "user", "content": content(attachments)})

@@ -74,18 +74,34 @@ def test_rocov2_scorer_treats_malformed_answer_as_empty(tmp_path):
 
 
 def test_rocov2_import_run_eval(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("AMA_GROUNDING_SSH_HOST", raising=False)
     out = tmp_path / "out"
     import_rocov2(source_fixture(tmp_path), out, ids=["ROCO_test_001"])
     assert validate_dataset(out) == []
-    from ama.model import Model
-    from tests.support.fakes import FakeModel, decision
-    model = FakeModel(decision(answer={"caption": "CT chest axial view.",
-                                       "cuis": ["C0040405", "C0000001"]},
-                               citations=["image-ROCO_test_001"]))
+    from ama.evidence.transport import observe_request
+    from ama.model import Model, wire_messages
+    from tests.support.fakes import FakeModel
+
+    class ImageModel(FakeModel):
+        def complete(self, history, tools=None):
+            observe_request("chat_completions", {"messages": wire_messages(history), "tools": tools or []})
+            return super().complete(history, tools)
+
+    evidence_id = "image-ROCO_test_001"
+    model = ImageModel(json.dumps({
+        "answer": {"value": {"caption": "CT chest axial view.", "cuis": ["C0040405", "C0000001"]},
+                   "evidence_ids": [evidence_id]},
+        "reasoning": [{"text": "The image shows an axial view of the chest.", "evidence_ids": [evidence_id]}],
+    }))
     monkeypatch.setattr(Model, "from_config", lambda *a, **kw: model)
     runs = tmp_path / "runs"
     assert main(["run", str(out), "--model", "test-model", "--runs-root", str(runs)]) == 0
     run_dir = next(runs.iterdir())
+    review = json.loads((run_dir / "grounding" / "review.json").read_bytes())
+    assert review["review_status"] == "replay_only"
+    assert [claim["part"] for claim in review["claims"]] == ["answer", "reasoning"]
+    assert all(claim["confirmed_cited_ids"] == [evidence_id] for claim in review["claims"])
     assert main(["eval", str(run_dir)]) == 0
     metrics = json.loads((run_dir / "metrics.json").read_text())
     assert metrics["scored"]["aggregate"]["caption_token_f1"]["value"] == 1

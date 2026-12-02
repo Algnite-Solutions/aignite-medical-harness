@@ -1,0 +1,9 @@
+{
+  "schema": "ama-dataset",
+  "name": "grounding-demo",
+  "splits": {
+    "test": [
+      "synthetic-calibration"
+    ]
+  }
+}

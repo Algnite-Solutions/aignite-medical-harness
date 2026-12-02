@@ -12,6 +12,7 @@ from ama.research.budget import Deadline
 from ama.research.config import ResearchConfig
 from ama.research.files import digest, json_bytes
 from ama.research.runtime import DockerRuntime, docker, engine_identity, policy_identity
+from ama.research.rootless_rpc import daemon_pid
 from ama.research.session import ResearchSession
 from tests.research.test_research import SUBMISSION
 
@@ -67,7 +68,7 @@ def test_native_persistence_exit_codes_logs_and_proxy(factory,report,monkeypatch
     assert runtime.execute("python -c \"import os; assert os.getuid()!=0; assert not any(os.environ.get(x) for x in ['HTTP_PROXY','HTTPS_PROXY','ALL_PROXY'])\"")['exit_code']==0
     inspect=json.loads(docker('inspect',runtime.name).stdout)[0]
     assert inspect['HostConfig']['ReadonlyRootfs'] and inspect['HostConfig']['CapDrop']==['ALL']
-    assert inspect['HostConfig']['PortBindings']=={}
+    assert not inspect['HostConfig']['PortBindings']
     assert inspect['HostConfig']['Memory']==4*1024**3
     assert any(x['kind']=='cgroup_resources' and 'memory.peak' in x['measurements'] for x in runtime.test_events)
     report['checks']['proxy']=True
@@ -162,11 +163,14 @@ def test_positive_control_network_isolation(factory,report):
     thread=threading.Thread(target=accept,daemon=True);thread.start()
     try:
         # Normal-bridge control proves the exact host listener address works.
-        code="import socket,json;ip=socket.gethostbyname('host.docker.internal');s=socket.create_connection((ip,"+str(port)+"),2);s.close();print(json.dumps(ip))"
-        control=docker('run','--rm','--network','bridge',IMAGE,'python','-c',code,timeout=20)
+        host = endpoints['dgx'][0] if daemon_pid() is not None else 'host.docker.internal'
+        code=("import socket,json,sys;ip=socket.gethostbyname(sys.argv[1]);"
+              "s=socket.create_connection((ip,int(sys.argv[2])),2);s.close();print(json.dumps(ip))")
+        control=docker('run','--rm','--network','bridge',IMAGE,'python','-c',code,host,str(port),timeout=20)
         host_ip=json.loads(control.stdout)
         a,b=factory(),factory()
-        assert connect(b.ip,8000),'Positive other-case control unavailable'
+        endpoint = ('127.0.0.1', b.rootless_rpc.port) if b.rootless_rpc else (b.ip, 8000)
+        assert connect(*endpoint),'Positive other-case control unavailable'
         endpoints['host_gateway']=(host_ip,port)
         endpoints['other_case']=(b.ip,8000)
         for name,(host,service) in endpoints.items():

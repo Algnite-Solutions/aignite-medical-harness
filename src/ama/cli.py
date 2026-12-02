@@ -1,4 +1,4 @@
-"""CLI wiring: run / chat / eval / dataset importers."""
+"""CLI wiring: run / chat / eval / dataset validation and importers."""
 from __future__ import annotations
 
 import argparse
@@ -68,6 +68,15 @@ def main(argv=None):
     # Regression preflight must not load .env, instantiate models or run tools.
     import sys
     arguments = sys.argv[1:] if argv is None else argv
+    if arguments and arguments[0] == "evidence":
+        from .evidence.lookup import main as evidence_main
+        return evidence_main(arguments[1:])
+    if arguments and arguments[0] == 'process-eval':
+        from .process_eval.cli import main as process_eval_main
+        return process_eval_main(arguments[1:])
+    if arguments and arguments[0] == "grounding-eval":
+        from .process_eval.grounding_cli import main as grounding_eval_main
+        return grounding_eval_main(arguments[1:])
     if arguments and arguments[0] == 'regression':
         from .regression.cli import main as regression_main
         return regression_main(arguments[1:])
@@ -77,6 +86,25 @@ def main(argv=None):
     if arguments and arguments[0] == 'deployment':
         from .deployment import main as deployment_main
         return deployment_main(arguments[1:])
+    if arguments and arguments[0] == "validate":
+        from .data import resolve_dataset_dir, validate_dataset
+
+        validate = argparse.ArgumentParser(prog="ama validate", description="Validate a dataset offline")
+        validate.add_argument("dataset_dir")
+        args = validate.parse_args(arguments[1:])
+        try:
+            folder = resolve_dataset_dir(args.dataset_dir)
+            errors = validate_dataset(folder)
+            if not (folder / "instructions.txt").is_file():
+                errors.append("missing instructions.txt")
+            for error in errors:
+                print(f"ERROR: {error}", file=sys.stderr)
+            if not errors:
+                print(f"valid dataset: {folder}")
+            return int(bool(errors))
+        except (OSError, ValueError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
     _load_dotenv()
     parser = argparse.ArgumentParser(prog="ama", description="One Agent, dataset runs and exploratory chat")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -99,6 +127,8 @@ def main(argv=None):
         command.add_argument("--runs-root", type=Path, default=Path("runs"))
         command.add_argument("--instruction-file", type=Path)
         command.add_argument("--research-config", type=Path, help="optional isolated delegated research config (serial v3 only)")
+        command.add_argument("--grounding", action=argparse.BooleanOptionalAction, default=None,
+                             help="record claim-level evidence (default for standard serial runs)")
         command.add_argument("--remote-tools", type=Path, help="explicit versioned remote tools client config")
         command.add_argument("--tools", type=Path, help="trusted Python file exporting TOOLS")
         command.add_argument("--max-calls", type=int, default=8, help="model calls per input")
@@ -109,6 +139,10 @@ def main(argv=None):
     sub.add_parser("tools", help="versioned remote tools init / check / serve / probe")
     sub.add_parser("deployment", help="explicit isolated tools candidate plan / deploy / status / stop")
     sub.add_parser("regression", help="offline list / check / prepare (see ama regression --help)")
+    sub.add_parser("validate", help="validate a dataset offline")
+    sub.add_parser("evidence", help="offline claim and evidence lookup")
+    sub.add_parser("grounding-eval", help="replay and review recorded claim-level evidence")
+    sub.add_parser("process-eval", help="offline process evaluation of grounded runs (see ama process-eval --help)")
     from .importers import register_importers
     importer = sub.add_parser("import")
     register_importers(importer.add_subparsers(dest="import_kind", required=True))
@@ -117,18 +151,34 @@ def main(argv=None):
         if args.command in ("run", "chat"):
             if getattr(args, 'research_display', None) is not None and args.research_config is None:
                 raise ValueError('--research-display requires --research-config')
+            concurrency = getattr(args, "concurrency", 1)
+            max_run_seconds = getattr(args, "max_run_seconds", None)
+            recovery_config = getattr(args, "recovery_config", None)
+            resume_runs = getattr(args, "resume_run", ())
+            grounding = args.grounding if args.grounding is not None else (
+                args.command == "run" and concurrency == 1 and max_run_seconds is None
+                and recovery_config is None and not resume_runs)
             model = Model.from_config(args.model, args.config, timeout=args.timeout)
             path = execute(args.dataset_dir, model, mode=args.command,
                            episode_ids=[args.episode] if args.command == "chat" else args.episode,
                            split=getattr(args, "split", None), runs_root=args.runs_root,
                            instruction_file=args.instruction_file, tools_path=args.tools, max_calls=args.max_calls,
-                           remote_tools=args.remote_tools, concurrency=getattr(args, 'concurrency', 1),
-                           max_run_seconds=getattr(args, 'max_run_seconds', None),
-                           recovery=json.loads(args.recovery_config.read_text()) if getattr(args, 'recovery_config', None) else None,
-                           resume_runs=getattr(args, 'resume_run', ()), research_config=args.research_config, research_display=getattr(args, 'research_display', None))
+                           remote_tools=args.remote_tools, concurrency=concurrency, max_run_seconds=max_run_seconds,
+                           recovery=json.loads(recovery_config.read_text()) if recovery_config else None,
+                           resume_runs=resume_runs, research_config=args.research_config,
+                           research_display=getattr(args, 'research_display', None), grounding=grounding)
             manifest = json.loads((path / "manifest.json").read_text())
             print(f"{args.command}: {manifest['termination']} — {path}")
             if args.command == "run":
+                if grounding:
+                    from .process_eval.grounding_cli import review_after_run
+
+                    report, status, error = review_after_run(path, termination=manifest["termination"])
+                    print(f"grounding ({status}): {report}")
+                    if error:
+                        print(f"Grounding Judge: {error}", file=sys.stderr)
+                elif args.grounding is None:
+                    print("grounding skipped: this execution mode does not support a grounding ledger", file=sys.stderr)
                 print(f"next: ama eval {path}")
             return 0 if manifest["termination"] in {"completed", "quit", "eof"} else 1
         if args.command == "eval":

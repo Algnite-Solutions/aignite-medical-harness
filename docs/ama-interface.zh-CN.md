@@ -310,62 +310,49 @@
 | 字段 | 定义 |
 |---|---|
 | 调用签名 | ① `sandbox_exec(command)`<br>② `sandbox_exec(command=None, program=None, inputs=None, pointers=None)` |
-| 调用方 | 研究子 Agent 或 HCC MCP 客户端，按下面所列运行协议调用 |
-| 输入 | 标准和 MCP 接受 command；溯源版另接受 program、inputs、pointers，与 command 二选一。 |
+| 调用方 | 研究子 Agent |
+| 输入 | 标准运行接受 command；溯源版另接受 program、inputs、pointers，与 command 二选一。 |
 | 处理规则 | 在隔离工作区执行命令，溯源模式还可把程序输出的指定字段绑定到证据。 |
-| 成功输出 | 命令结果含退出码及受限输出；跟踪模式可返回 execution_id 和字段证据。MCP 另附预算。 |
+| 成功输出 | 命令结果含退出码及受限输出；跟踪模式可返回 execution_id 和字段证据。研究工具响应附带预算。 |
 | 失败行为 | 预算耗尽、命令超限或混用两组参数时失败。 |
 | 调用示例 | `{"command":"pwd"}` |
-| 注册位置 | ① AMA 研究运行时 · [注册](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/8594059a400f7c4487614616352c96ecafb4ff38/src/ama/research/session.py#L366)<br>② 证据溯源 · [注册](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/60872b25f9e332ae870ad3141b89e117330d69ce/src/ama/research/session.py#L428)<br>① HCC MCP · [注册](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/de41c80621be897b44490a2e27d2bb5dce37a7ee/src/ama/hcc_sandbox.py#L26) |
-| 实现位置 | ① AMA 研究运行时 · [`src/ama/research/session.py:279 · ResearchSession.execute`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/8594059a400f7c4487614616352c96ecafb4ff38/src/ama/research/session.py#L279)<br>② 证据溯源 · [`src/ama/evidence/research_tools.py:77 · ResearchSources.execute`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/60872b25f9e332ae870ad3141b89e117330d69ce/src/ama/evidence/research_tools.py#L77)<br>① HCC MCP · [`src/ama/research/runtime.py:260 · DockerRuntime.execute`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/de41c80621be897b44490a2e27d2bb5dce37a7ee/src/ama/research/runtime.py#L260) |
-| 源码版本 | `main@8594059`、`feature/multi-agent-grounding@60872b2`、`codex/hcc-prognosis-dataset@de41c80` |
+| 注册位置 | ① AMA 研究运行时 · [注册](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/8594059a400f7c4487614616352c96ecafb4ff38/src/ama/research/session.py#L366)|
+| 实现位置 | ① AMA 研究运行时 · [`src/ama/research/session.py:279 · ResearchSession.execute`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/8594059a400f7c4487614616352c96ecafb4ff38/src/ama/research/session.py#L279)|
+| 源码版本 | `main@8594059`、`feature/multi-agent-grounding@60872b2` |
 
 #### `sandbox_read_file`
 
 | 字段 | 定义 |
 |---|---|
 | 调用签名 | `sandbox_read_file(path, offset=0, limit=65536)` |
-| 调用方 | 研究子 Agent 或 HCC MCP 客户端，按下面所列运行协议调用 |
+| 调用方 | 研究子 Agent |
 | 输入 | path 指向允许的文件；offset 为字节偏移；limit 默认为 65536 字节。 |
 | 处理规则 | 从指定偏移读取受限长度的 UTF-8 文本。 |
-| 成功输出 | text、bytes_read、size、offset、truncated；MCP 版本另附预算。 |
+| 成功输出 | text、bytes_read、size、offset、truncated；研究工具响应附带预算。 |
 | 失败行为 | limit 越界、路径越界或文件不可读时失败。 |
 | 调用示例 | `{"path":"/input/context.json","offset":0,"limit":256}` |
-| 注册位置 | AMA 研究运行时 · [注册](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/8594059a400f7c4487614616352c96ecafb4ff38/src/ama/research/session.py#L368)<br>证据溯源 · [开启证据记录时](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/60872b25f9e332ae870ad3141b89e117330d69ce/src/ama/research/session.py#L407)<br>HCC MCP · [注册](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/de41c80621be897b44490a2e27d2bb5dce37a7ee/src/ama/hcc_sandbox.py#L22) |
-| 实现位置 | AMA 研究运行时 · [`src/ama/research/runtime.py:233 · DockerRuntime.read`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/8594059a400f7c4487614616352c96ecafb4ff38/src/ama/research/runtime.py#L233)<br>证据溯源 · [`src/ama/research/session.py:301 · ResearchSession.read`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/60872b25f9e332ae870ad3141b89e117330d69ce/src/ama/research/session.py#L301)<br>HCC MCP · [`src/ama/research/runtime.py:234 · DockerRuntime.read`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/de41c80621be897b44490a2e27d2bb5dce37a7ee/src/ama/research/runtime.py#L234) |
-| 源码版本 | `main@8594059`、`feature/multi-agent-grounding@60872b2`、`codex/hcc-prognosis-dataset@de41c80` |
+| 注册位置 | AMA 研究运行时 · [注册](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/8594059a400f7c4487614616352c96ecafb4ff38/src/ama/research/session.py#L368)|
+| 实现位置 | AMA 研究运行时 · [`src/ama/research/runtime.py:233 · DockerRuntime.read`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/8594059a400f7c4487614616352c96ecafb4ff38/src/ama/research/runtime.py#L233)|
+| 源码版本 | `main@8594059`、`feature/multi-agent-grounding@60872b2` |
 
 #### `sandbox_write_file`
 
 | 字段 | 定义 |
 |---|---|
 | 调用签名 | `sandbox_write_file(path, text)` |
-| 调用方 | 研究子 Agent 或 HCC MCP 客户端，按下面所列运行协议调用 |
+| 调用方 | 研究子 Agent |
 | 输入 | path 为 /work 下的目标，text 为 UTF-8 文本。 |
 | 处理规则 | 把文本写入获准的工作区。 |
-| 成功输出 | 确认写入的 path 和字节数 bytes；MCP 版本另附预算。 |
+| 成功输出 | 确认写入的 path 和字节数 bytes；研究工具响应附带预算。 |
 | 失败行为 | 禁止写入位置或非文本输入会被拒绝。 |
 | 调用示例 | `{"path":"/work/note.txt","text":"sample"}` |
-| 注册位置 | AMA 研究运行时 · [注册](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/8594059a400f7c4487614616352c96ecafb4ff38/src/ama/research/session.py#L371)<br>HCC MCP · [注册](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/de41c80621be897b44490a2e27d2bb5dce37a7ee/src/ama/hcc_sandbox.py#L24) |
-| 实现位置 | AMA 研究运行时 · [`src/ama/research/runtime.py:246 · DockerRuntime.write`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/8594059a400f7c4487614616352c96ecafb4ff38/src/ama/research/runtime.py#L246)<br>HCC MCP · [`src/ama/research/runtime.py:247 · DockerRuntime.write`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/de41c80621be897b44490a2e27d2bb5dce37a7ee/src/ama/research/runtime.py#L247) |
-| 源码版本 | `main@8594059`、`codex/hcc-prognosis-dataset@de41c80` |
-
-#### `sandbox_budget`
-
-| 字段 | 定义 |
-|---|---|
-| 调用签名 | `sandbox_budget()` |
-| 调用方 | HCC MCP 客户端 |
-| 输入 | 无参数；绑定当前 HCC 科研会话。 |
-| 处理规则 | 读取运行时命令计数及截止时间，扣除清理预留时间。 |
-| 成功输出 | 已用、上限及剩余命令数，可用秒数、单命令时限和清理预留秒数。 |
-| 失败行为 | 截止时间已过时，MCP 分发层返回错误。 |
-| 调用示例 | `{}` |
-| 注册位置 | HCC MCP · [注册](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/de41c80621be897b44490a2e27d2bb5dce37a7ee/src/ama/hcc_sandbox.py#L28) |
-| 实现位置 | HCC MCP · [`src/ama/hcc_sandbox.py:44 · Adapter.budget`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/de41c80621be897b44490a2e27d2bb5dce37a7ee/src/ama/hcc_sandbox.py#L44) |
-| 源码版本 | `codex/hcc-prognosis-dataset@de41c80` |
+| 注册位置 | AMA 研究运行时 · [注册](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/8594059a400f7c4487614616352c96ecafb4ff38/src/ama/research/session.py#L371)|
+| 实现位置 | AMA 研究运行时 · [`src/ama/research/runtime.py:246 · DockerRuntime.write`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/8594059a400f7c4487614616352c96ecafb4ff38/src/ama/research/runtime.py#L246)|
+| 源码版本 | `main@8594059` |
 
 ### 结构化证据读取与诊断复核
+
+评测分支的读图、证据链与数据集接入契约见 [Grounding 接入指南](research/grounding.md)。
 
 #### `research_read_fields`
 
@@ -397,20 +384,28 @@
 | 实现位置 | 证据溯源 · [`src/ama/evidence/research_tools.py:131 · ResearchSources.read_pdf`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/60872b25f9e332ae870ad3141b89e117330d69ce/src/ama/evidence/research_tools.py#L131) |
 | 源码版本 | `feature/multi-agent-grounding@60872b2` |
 
+#### `research_read_image`
+
+| 字段 | 定义 |
+|---|---|
+| 调用签名 | `research_read_image(path, bbox=None)` |
+| 调用方 | 开启 Grounding 的研究子 Agent |
+| 输入 | 暂存清单里的图像路径，可选原图像素坐标 [left, top, right, bottom]。 |
+| 成功输出 | 证据 ID、尺寸及图像附件。后续模型请求收到图像后可核验附件字节和原图区域。 |
+| 调用示例 | `{"path":"/input/resources/FILE.png","bbox":[8,8,16,16]}` |
+| 实现位置 | [ResearchSources.read_image](../src/ama/evidence/research_tools.py) |
+
 #### `record_claims`
 
 | 字段 | 定义 |
 |---|---|
 | 调用签名 | `record_claims(claims)` |
-| 调用方 | 开启证据记录的诊断 Agent 与研究子 Agent |
-| 输入 | claims 为判断列表，每条关联所引用的 evidence_ids。 |
-| 处理规则 | 校验每项判断的结构，记录判断文本和调用者提供的证据 ID。此处只检查 ID 是非空字符串，允许空列表。 |
-| 成功输出 | ToolResult.text 包含 recorded，值为已记录判断数。 |
-| 失败行为 | 字段缺失或多余、判断文本为空、evidence_ids 类型错误或其中含空白 ID 时记录 invalid_claims 并抛出 ValueError。 |
-| 调用示例 | `{"claims":[{"claim":"材料中列有该字段。","evidence_ids":["E1"]}]}`（假设 E1 已释放） |
-| 注册位置 | 证据溯源 · [注册](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/60872b25f9e332ae870ad3141b89e117330d69ce/src/ama/evidence/ledger.py#L251) |
-| 实现位置 | 证据溯源 · [`src/ama/evidence/ledger.py:247 · EvidenceLane.record_claims_tool.record_claims`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/60872b25f9e332ae870ad3141b89e117330d69ce/src/ama/evidence/ledger.py#L247) |
-| 源码版本 | `feature/multi-agent-grounding@60872b2` |
+| 调用方 | 开启 Grounding 的诊断 Agent 与研究子 Agent |
+| 输入 | 断言列表。每项包含 claim 和 evidence_ids。 |
+| 成功输出 | recorded 和 evidence_ids。后续断言可引用返回的断言证据 ID。 |
+| 失败行为 | 结构或字段类型不合法时记录 invalid_claims。引用可见性由证据回查核验。 |
+| 调用示例 | `{"claims":[{"claim":"材料中列有该字段。","evidence_ids":["E1"]}]}` |
+| 实现位置 | [EvidenceLane.record_claims_tool](../src/ama/evidence/ledger.py) |
 
 #### `EvidenceAggregator`
 
@@ -773,48 +768,6 @@
 | 实现位置 | [`src/ama/importers/medxpertqa_mm.py:30 · import_medxpertqa_mm`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/7a5ce74582d02d4bfc32a25c444b96f4a86f7102/src/ama/importers/medxpertqa_mm.py#L30) |
 | 源码版本 | `feature/medxpertqa-mm-onboarding@7a5ce74` |
 
-#### 临床表和序列级特征表 → 对齐后的病例字段
-
-| 字段 | 定义 |
-|---|---|
-| 实现签名 | `_clinical_rows(path)`<br>`_features(folder)`<br>`align_rows(clinical, baseline)` |
-| 调用方 | HCC 病例构建器 |
-| 输入 | 临床表和序列级特征表 |
-| 转换规则 | 读取临床表、序列特征表，以临床元组精确匹配病例并记录来源摘要。 |
-| 成功输出 | 对齐后的病例字段 |
-| 失败行为 | 表头不符、患者序列重复或病例匹配不唯一时失败。 |
-| 转换示例 | 同一病例的临床行和两个序列记录 → 一份关联结果 |
-| 实现位置 | [`src/ama/importers/hcc_source.py:134 · _clinical_rows`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/de41c80621be897b44490a2e27d2bb5dce37a7ee/src/ama/importers/hcc_source.py#L134)<br>[`src/ama/importers/hcc_source.py:148 · _features`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/de41c80621be897b44490a2e27d2bb5dce37a7ee/src/ama/importers/hcc_source.py#L148)<br>[`src/ama/importers/hcc_source.py:79 · align_rows`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/de41c80621be897b44490a2e27d2bb5dce37a7ee/src/ama/importers/hcc_source.py#L79) |
-| 源码版本 | `codex/hcc-prognosis-dataset@de41c80` |
-
-#### 临床字段与六序列 MRI 数值特征 → 病例、序列清单、特征输入
-
-| 字段 | 定义 |
-|---|---|
-| 实现签名 | `build(clinical_path, radiomics_root, out, *, identity_key, split_lock, image_root=None)` |
-| 调用方 | HCC 数据集导入器 |
-| 输入 | 临床字段与六序列 MRI 数值特征 |
-| 转换规则 | 按 split 锁与病例标识构建数值资料；按实际可用性登记各 MRI 序列。 |
-| 成功输出 | 病例、序列清单、特征输入 |
-| 失败行为 | 源文件摘要漂移或标识密钥长度不足时失败。 |
-| 转换示例 | 病例仅有部分序列 → available_sequences 仅列出实际存在者 |
-| 实现位置 | [`src/ama/importers/hcc_prognosis.py:103 · build`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/de41c80621be897b44490a2e27d2bb5dce37a7ee/src/ama/importers/hcc_prognosis.py#L103) |
-| 源码版本 | `codex/hcc-prognosis-dataset@de41c80` |
-
-#### 放射组学表与锁定病例 → 研究用 target.json、按条件提供的 cohort.jsonl
-
-| 字段 | 定义 |
-|---|---|
-| 实现签名 | `stage_radiomics(source, out)`<br>`prepare_case(source, episode_id, out, *, image='ama-scientific-research:swerex-1.4.0', isolation_receipt=None, condition='research', references=None, reference_hashes=None)` |
-| 调用方 | HCC 实验准备程序 |
-| 输入 | 放射组学表与锁定病例 |
-| 转换规则 | 锁定影像组学表，按病例和实验条件生成工作区输入与研究配置。 |
-| 成功输出 | 研究用 target.json、按条件提供的 cohort.jsonl |
-| 失败行为 | 输出已存在、病例在锁定队列外或来源锁不符时失败。 |
-| 转换示例 | 研究条件下准备一个病例 → target.json 与对应研究配置 |
-| 实现位置 | [`src/ama/hcc_dataset.py:22 · stage_radiomics`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/de41c80621be897b44490a2e27d2bb5dce37a7ee/src/ama/hcc_dataset.py#L22)<br>[`src/ama/hcc_dataset.py:63 · prepare_case`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/de41c80621be897b44490a2e27d2bb5dce37a7ee/src/ama/hcc_dataset.py#L63) |
-| 源码版本 | `codex/hcc-prognosis-dataset@de41c80` |
-
 ### 图像分发、模态标签与视觉专家
 
 #### 图像证据 → 直接图像或视觉工具可见的 ID 与路径
@@ -1091,7 +1044,7 @@
 
 | 字段 | 定义 |
 |---|---|
-| 实现签名 | `locate_origins(store, entry, pointer, row=None, source_root=None, *, transform=None)` |
+| 实现签名 | `locate_origins(store, entry, pointer, row=None, source_root=None)` |
 | 调用方 | 证据溯源查询 |
 | 输入 | 投影字段与行选择器 |
 | 转换规则 | 依据已锁定的材料和映射，将投影条目追溯到原始表格的行或列。 |
@@ -1099,20 +1052,6 @@
 | 失败行为 | 来源不可读、映射损坏或定位不唯一时返回相应状态。 |
 | 转换示例 | 有来源映射的队列行加字段指针 → 对应原表位置 |
 | 实现位置 | [`src/ama/evidence/origins.py:142 · locate_origins`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/60872b25f9e332ae870ad3141b89e117330d69ce/src/ama/evidence/origins.py#L142) |
-| 源码版本 | `feature/multi-agent-grounding@60872b2` |
-
-#### HCC 病例和队列字段 → 原始表格位置映射
-
-| 字段 | 定义 |
-|---|---|
-| 实现签名 | `build_origin_maps(source, source_root, target, cohort=None)` |
-| 调用方 | HCC 溯源准备流程 |
-| 输入 | HCC 病例和队列字段 |
-| 转换规则 | 检查版本锁、病例身份和映射唯一性，构造待测病例及队列的字段来源。 |
-| 成功输出 | 原始表格位置映射 |
-| 失败行为 | 版本锁不一致、病例身份重叠或原记录映射不唯一时失败。 |
-| 转换示例 | 准备好的 target 与 cohort → 可用于来源定位的映射 |
-| 实现位置 | [`src/ama/hcc_origins.py:36 · build_origin_maps`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/60872b25f9e332ae870ad3141b89e117330d69ce/src/ama/hcc_origins.py#L36) |
 | 源码版本 | `feature/multi-agent-grounding@60872b2` |
 
 ### 检索索引与评测侧表征

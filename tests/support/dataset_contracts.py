@@ -145,6 +145,46 @@ def slake(root, monkeypatch):
     return source, generic_lock(root, 'slake', source, load_dataset(source).info.splits['test']), {}
 
 
+def slake_delegated(root, monkeypatch):
+    from PIL import Image
+    from ama.importers.slake import REPOSITORY, REVISION
+    from ama.importers.slake_delegated import import_slake_delegated
+    raw = root / 'raw'; raw.mkdir()
+    detection = [{'Liver': [1, 1, 2, 2], 'Atelectasis': [1, 0, 1, 1]}]
+    folders = [f'{prefix}{index:02d}' for prefix in ('test', 'other') for index in range(34)]
+    with zipfile.ZipFile(raw / 'imgs.zip', 'w') as archive:
+        for folder in folders:
+            buffer = io.BytesIO(); Image.new('RGB', (4, 4), 'grey').save(buffer, format='PNG')
+            archive.writestr(f'imgs/{folder}/source.jpg', buffer.getvalue())
+            if not folder.startswith('test'):
+                continue
+            mask = Image.new('L', (4, 4), 0)
+            for value, (_, (x, y, width, height)) in zip((100, 200), detection[0].items()):
+                for column in range(x, x + width):
+                    for row in range(y, y + height):
+                        mask.putpixel((column, row), value)
+            buffer = io.BytesIO(); mask.save(buffer, format='PNG')
+            archive.writestr(f'imgs/{folder}/mask.png', buffer.getvalue())
+            archive.writestr(f'imgs/{folder}/detection.json', json.dumps(detection))
+    templates = [('Where is the liver?', 'Left', 'Position'), ('How many organs are there in this image?', '2', 'Quantity'),
+                 ('What modality is used to take this image?', 'CT', 'Modality')]
+    # 100 test rows on 34 annotated images and 100 train/validation rows on 34 unannotated ones.
+    sizes = {'train': (1, 84), 'validation': (201, 16), 'test': (1001, 100)}
+    for split, (first, total) in sizes.items():
+        write(raw / f'{split}.json', [{
+            'qid': first + offset, 'q_lang': 'en', 'question': templates[offset % 3][0],
+            'img_name': f'{"test" if split == "test" else "other"}{28 + offset // 3 if split == "validation" else offset // 3:02d}/source.jpg',
+            'answer': templates[offset % 3][1], 'answer_type': 'OPEN', 'base_type': 'vqa',
+            'content_type': templates[offset % 3][2], 'modality': 'CT', 'location': 'Abdomen'} for offset in range(total)])
+    files = [{'path': name, 'size': (raw / name).stat().st_size, 'sha256': digest(raw / name)}
+             for name in ('imgs.zip', 'train.json', 'validation.json', 'test.json')]
+    source_lock = raw / 'source.lock.json'
+    write(source_lock, {'repository': REPOSITORY, 'revision': REVISION, 'files': files})
+    source = root / 'imported'
+    import_slake_delegated(raw, source, source_lock=source_lock)
+    return source, generic_lock(root, 'slake-delegated', source, load_dataset(source).info.splits['test']), {}
+
+
 def medagentbench(root, monkeypatch):
     from tests.support.medagentbench import write_snapshot
     from ama.importers.medagentbench import import_medagentbench, SMOKE_IDS, _EVAL_TIME
@@ -189,6 +229,7 @@ def pmc_vqa(root, monkeypatch):
 
 
 BUILDERS = {'pmc-vqa': pmc_vqa, 'vqa-rad': vqa_rad, 'mimic-cdm': mimic_cdm, 'mimic-cxr': mimic_cxr, 'pathvqa': pathvqa, 'slake': slake,
+            'slake-delegated': slake_delegated,
             'rocov2': rocov2, 'symptom2disease': symptom2disease, 'medagentbench': medagentbench}
 
 

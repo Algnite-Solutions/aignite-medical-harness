@@ -1,0 +1,1 @@
+{"id":"synthetic-calibration","turns":[{"id":"t1","observation":"What color is the small square, and what is the recorded calibration value?","evidence":[{"id":"pattern","type":"image","file":"artifacts/pattern.png"}]}]}
