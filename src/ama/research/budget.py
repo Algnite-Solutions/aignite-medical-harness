@@ -1,6 +1,5 @@
 """Monotonic deadlines and request backoff within the active research budget."""
 from email.utils import parsedate_to_datetime
-from contextvars import copy_context
 import math
 import queue
 import threading
@@ -67,7 +66,7 @@ class DeadlineModel:
                 result.put((True, self.wrapped.complete(history, tools=tools)))
             except BaseException as exc:
                 result.put((False, exc))
-        threading.Thread(target=copy_context().run, args=(request,), daemon=True, name='ama-research-model').start()
+        threading.Thread(target=request, daemon=True, name='ama-research-model').start()
         self.last_usage = None
         self.last_response_metadata = None
         try:

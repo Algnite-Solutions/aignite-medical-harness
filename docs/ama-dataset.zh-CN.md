@@ -38,7 +38,7 @@ ROCOv2 的 `targets.jsonl` 一行：
 `eval.json` 为 `{"scorer":"rocov2"}`。没有评分配置时，只记录完成情况。
 
 run 与 chat 共用 Agent。runner 负责最终输出格式，数据集说明只描述任务及 answer 字段。
-标准串行 `ama run` 要求回复使用 Grounding 结构，给 `answer.value` 和 `reasoning` 中的每个句子附证据 ID。运行器将回复转换成任务评分器读取的 Decision 结构。使用传统回复协议时，`run` 要求基于证据的 `reasoning_summary`。`chat` 默认用于探索和交流。
+run 要求 2–4 句基于证据的 reasoning_summary；chat 保持自由交流。
 
 输出协议 v2 保留原始回复，并在 Decision 旁记录 output_validation。完整 Decision 优先于
 重复的简短答案，允许 JSON 前后有解释。冲突结论和明确错误的 turn ID 会导致提取失败。

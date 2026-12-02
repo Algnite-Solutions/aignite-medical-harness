@@ -30,9 +30,8 @@ ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36
 
 医学影像问答可用 [SLAKE 四题小样本](datasets/slake_demo/DATASET_CARD.zh-CN.md)抽测 `ama chat`。
 
-GitHub Actions 为主分支和评测团队分支运行 Python 3.11 确定性测试与 CLI 安装检查。CI 无需模型 API 密钥。
-
-标准串行 `ama run` 会记录断言级证据。在运行环境中配置 Codex Judge 后，AMA 在运行结束后自动评审。接入数据集、查阅评测记录和完整提示词，见 [Grounding 接入指南](docs/research/grounding.md)和[提示词附录](docs/research/grounding-prompts.md)。
+GitHub Actions 在发往 `main` 的 PR 和 `main` 更新时，使用 Python 3.11 运行确定性测试与 CLI 安装检查。
+CI 无需模型 API 密钥。
 
 内网回归的数据准备、双镜像部署、远端工具、DGX Qwen CI 与共享环境提升见
 [回归评测指南](docs/regression/README.zh-CN.md)，其中包含当前实测结果及其适用边界。

@@ -17,7 +17,6 @@ from ama.research.session import ResearchSession, validate_submission
 from ama.runner import execute
 from ama.tools import Tool, ToolResult
 from tests.support.fakes import FakeModel, call, calls
-from tests.support.portable_io import portable_fixture_io
 
 
 def config(**kw):
@@ -178,76 +177,6 @@ def test_no_evidence_when_child_fails_and_parent_continues(tmp_path, monkeypatch
     assert not list((run / 'research').glob('*/sealed'))
     assert len(list((run / 'research').iterdir())) == 1
     assert 'research_already_attempted' in (run / 'messages.json').read_text()
-
-
-def _rows(run):
-    return [json.loads(x) for x in (run / 'decisions.jsonl').read_text().splitlines()]
-
-
-class ShelllessRuntime(SyntheticRuntime):
-    """Accept every command without a shell, so sealing needs no bash or python3."""
-
-    def execute(self, command):
-        assert not self.closed and not self.paused
-        self.executions.append(command)
-        self.commands += 1
-        return {'exit_code': 0, 'output': ''}
-
-    def write(self, path, text):
-        assert not self.closed and not self.paused
-        (self.work / path.removeprefix('/work/')).write_text(text, encoding='utf-8')
-        return {'written': True}
-
-
-def _sealing_child():
-    summary = {'findings': {'mean': 4.0}, 'method': 'Reported the prepared summary.',
-               'limitations': ['Synthetic three-value sample.'], 'artifacts': []}
-    return FakeModel(calls(call('sandbox_exec', json.dumps({'command': 'true'}), 'exec')),
-                     calls(call('sandbox_write_file', json.dumps({'path': 'summary.json', 'text': json.dumps(summary)}), 'write')),
-                     calls(call('research_submit', '{"path":"summary.json"}', 'submit')))
-
-
-def test_require_sealed_research_rejects_answers_without_a_sealed_job(tmp_path, monkeypatch):
-    import ama.research.session as module
-    portable_fixture_io(monkeypatch)
-    monkeypatch.setattr(module, 'DockerRuntime', ShelllessRuntime)
-    monkeypatch.setattr(module.Model, 'from_config', lambda *a, **kw: _sealing_child())
-    reply = '{"answer":{"mean":4},"citations":[],"reasoning_summary":"Answered without research."}'
-    # Off by default: a direct answer still completes.
-    run = execute(dataset(tmp_path / 'off'), FakeModel(reply, reply), research_config=config(),
-                  runs_root=tmp_path / 'runs-off')
-    assert [r['termination'] for r in _rows(run)] == ['completed', 'completed']
-    # On: the same replies are missing delegations and cannot score.
-    run = execute(dataset(tmp_path / 'on'), FakeModel(reply, reply),
-                  research_config=config(require_sealed_research=True), runs_root=tmp_path / 'runs-on')
-    rows = _rows(run)
-    assert [r['termination'] for r in rows] == ['delegation_missing'] * 2
-    assert all(r['decision'] is None and 'output_validation' not in r for r in rows)
-    assert all('sealed research submission' in r['error'] for r in rows)
-    assert not (run / 'research').exists()
-    assert json.loads((run / 'manifest.json').read_text())['termination'] == 'completed_with_errors'
-    assert json.loads((run / 'messages.json').read_text())['case'][-1]['content'] == reply
-    # On: a delegation that ends without a sealed submission fails the same way.
-    monkeypatch.setattr(module.Model, 'from_config', lambda *a, **kw: FakeModel('I could not complete the analysis.'))
-    parent = FakeModel(calls(call('research_run', '{"question":"Analyze."}', 'job')), reply, reply)
-    run = execute(dataset(tmp_path / 'failed'), parent, research_config=config(require_sealed_research=True),
-                  runs_root=tmp_path / 'runs-failed')
-    rows = _rows(run)
-    assert rows[0]['termination'] == 'delegation_missing' and rows[0]['decision'] is None
-    assert len(list((run / 'research').iterdir())) == 1
-
-
-def test_require_sealed_research_accepts_a_job_sealed_earlier_in_the_episode(tmp_path, monkeypatch):
-    import ama.research.session as module
-    portable_fixture_io(monkeypatch)
-    monkeypatch.setattr(module, 'DockerRuntime', ShelllessRuntime)
-    monkeypatch.setattr(module.Model, 'from_config', lambda *a, **kw: _sealing_child())
-    run = execute(dataset(tmp_path / 'data'), Parent(), research_config=config(require_sealed_research=True),
-                  runs_root=tmp_path / 'runs')
-    rows = _rows(run)
-    assert [r['termination'] for r in rows] == ['completed', 'completed']
-    assert all(r['decision']['citations'][0].startswith('research:') for r in rows)
-    assert len(list((run / 'research').iterdir())) == 1
 
 
 def test_bounded_files_symlinks_fifo_and_large_input(tmp_path):

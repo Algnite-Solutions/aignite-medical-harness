@@ -133,13 +133,7 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
             instruction_file=None, tools_path=None, max_calls=8, input_fn=None, remote_tools=None,
             concurrency=1, max_run_seconds=None, recovery=None, resume_runs=(), _dataset=None,
             output_contract_version=CURRENT_OUTPUT_CONTRACT_VERSION,
-            decision_prompt: str | None = None, research_config=None, research_display=None, grounding=False) -> Path:
-    if grounding and (concurrency != 1 or recovery is not None or resume_runs
-                      or max_run_seconds is not None or output_contract_version != 3
-                      or decision_prompt is not None):
-        raise ValueError("--grounding requires serial execution with the v3 output contract and no recovery")
-    if grounding and research_display == "verbose":
-        raise ValueError("--grounding does not support visible verbose research output")
+            decision_prompt: str | None = None, research_config=None, research_display=None) -> Path:
     if research_display is not None and (mode != 'chat' or research_config is None or
                                          research_display not in {'basic', 'verbose', 'off'}):
         raise ValueError('research_display requires chat with research_config and basic, verbose, or off')
@@ -209,20 +203,16 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
         raise ValueError("no episodes selected")
     if max_calls < 1:
         raise ValueError("max_calls must be positive")
-    if grounding:
-        from .evidence.ledger import CLAIMS_PROMPT, DECISION_PROMPT as GROUNDING_PROMPT
     system, protocol = run_protocol(dataset, instruction_file, output_contract_version,
-                                    decision_prompt=GROUNDING_PROMPT if grounding else decision_prompt)
+                                    decision_prompt=decision_prompt)
     if mode != "run":
         path = Path(instruction_file) if instruction_file else dataset.folder / "instructions.txt"
         system = path.read_text(encoding="utf-8") + "\n\n" + (
             "This is exploratory chat. Respond naturally; JSON decisions are not required. "
             "Use only observations released so far; a follow-up is not a new dataset turn.")
-        if grounding:
-            system = path.read_text(encoding="utf-8") + "\n\nReturn one JSON object with claims only. " + CLAIMS_PROMPT
     recorder = Recorder(runs_root, dataset=dataset, episodes=episodes, mode=mode, model=model,
                         max_calls=max_calls, tools_path=tools_path,
-                        output_contract_version=output_contract_version, output_protocol=protocol, grounding=grounding)
+                        output_contract_version=output_contract_version, output_protocol=protocol)
     print(f"records: {recorder.run_dir}", flush=True)
     termination = "completed"
     interrupted = False
@@ -238,7 +228,6 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                 'model': model.name, 'model_config_path': child_registry.resolve()})
         package = Path(__file__).parent
         source_paths = [*sorted((package / 'research').glob('*.py')),
-                        *sorted((package / 'evidence').glob('*.py')),
                         *(package / name for name in ('runner.py', 'agent.py', 'model.py', 'responses_model.py', 'tools.py', 'recorder.py'))]
         recorder.manifest['research'] = {'config': research_options.model_dump(mode='json'),
             'source_sha256': {str(p.relative_to(package)): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -262,18 +251,17 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                 diagnostic_tools = (remote_session.tools if remote_session else
                                     load_tools(tools_path, dataset_dir=dataset.folder, episode_id=episode.id))
                 research = None
-                evidence = recorder.evidence.lane(episode.id, "parent") if recorder.evidence else None
                 episode_model = model
                 if research_options:
                     research = EpisodeResearch(research_options, dataset.folder, episode.id, recorder, mode,
-                                               on_progress=research_progress, evidence=evidence)
+                                               on_progress=research_progress)
                     research_episodes.append(research)
                     episode_cleanup.callback(research.close)
                     diagnostic_tools = research.compose(diagnostic_tools)
                     if research.deadline is not None:
                         episode_model = DeadlineModel(model, research.deadline)
                 agent = Agent(episode_model, system=system, tools=diagnostic_tools, max_calls=max_calls,
-                              stop_after_tool=research.should_stop if research else None, evidence=evidence)
+                              stop_after_tool=research.should_stop if research else None)
                 parent_agents.append(agent)
                 if remote_client:
                     remote_agent_events.append(agent.tool_events)
@@ -297,8 +285,6 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                         if remote_session:
                             remote_session.release(turn, dataset.folder)
                         message = render(turn, dataset.folder)
-                        if evidence:
-                            evidence.observation(turn, dataset.folder, len(agent.history), message)
                         anchor = (f"Final Decision turn_id: {turn.id}. " if output_contract_version == 2 else "")
                         message.append(anchor + "Currently citeable evidence IDs: "
                                        + json.dumps(sorted(visible | agent.evidence_ids)))
@@ -312,14 +298,8 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                         if row["termination"] == "completed":
                             try:
                                 allowed = visible | agent.evidence_ids
-                                reply = row["reply"]
-                                if evidence:
-                                    reply, claims = evidence.final(reply, decision=True)
-                                    row["grounding_claims_status"] = "recorded" if claims is not None else "invalid"
-                                    row["reply_notes"] = list(evidence.reply_notes)
-                                    allowed = set(evidence.visible)
                                 row["decision"], row["output_validation"] = normalize_decision(
-                                    reply, turn.id, allowed, version=output_contract_version)
+                                    row["reply"], turn.id, allowed, version=output_contract_version)
                             except (ValueError, TypeError) as exc:
                                 row.update(termination="invalid_decision", error=str(exc))
                         else:
@@ -329,13 +309,6 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                                 # finishing in its daemon thread; never reuse it.
                                 interrupted = True
                                 not_executed_reason = 'ambiguous_parent_request_timeout'
-                        if (row["termination"] == "completed" and research_options
-                                and research_options.require_sealed_research
-                                and not (research.session and research.session.sealed)):
-                            # The reply stays in messages.json for audit, but it cannot score.
-                            row.pop("output_validation", None)
-                            row.update(termination="delegation_missing", decision=None,
-                                       error="no sealed research submission before the final answer")
                         if row["termination"] != "completed":
                             termination = "completed_with_errors"
                     row["tool_status"] = ("not_run" if row["termination"] == "not_executed"
@@ -392,9 +365,9 @@ def explore(dataset, episode, agent, recorder, input_fn, remote_session=None, re
     def show_activity(kind, value):
         if kind == "model_start":
             print("\n[model] waiting for response...", flush=True)
-        elif kind == "tool_call" and not agent.evidence:
+        elif kind == "tool_call":
             print(f"\n[tool call] {value.get('name', '?')} {value.get('arguments', '{}')}", flush=True)
-        elif kind == "tool_result" and not agent.evidence:
+        elif kind == "tool_result":
             print(f"[tool result] {value}", flush=True)
 
     agent.on_event = show_activity
@@ -404,8 +377,6 @@ def explore(dataset, episode, agent, recorder, input_fn, remote_session=None, re
     while True:
         turn = episode.turns[index]
         if source == "dataset":
-            if agent.evidence:
-                agent.evidence.observation(turn, dataset.folder, len(agent.history), message)
             if research:
                 research.provider.release(turn)
             if remote_session:
@@ -413,20 +384,15 @@ def explore(dataset, episode, agent, recorder, input_fn, remote_session=None, re
             recorder.event("evidence_release", episode_id=episode.id, turn_id=turn.id,
                            source="observation", evidence_ids=[e.id for e in turn.evidence])
             print(f"\n[dataset] Observation {index + 1}/{len(episode.turns)}: {turn.id}")
-            if not agent.evidence:
-                for part in message:
-                    print(part if isinstance(part, str) else f"[image] {part['path']}")
+            for part in message:
+                print(part if isinstance(part, str) else f"[image] {part['path']}")
         row = exchange(agent, recorder, message, episode_id=episode.id, turn_id=turn.id)
         if research:
             research.annotate_stop(row)
         if row["termination"] != "completed":
             print(f"Stopped: {row['termination']}: {row['error']}")
             return row["termination"]
-        display = row["reply"]
-        if agent.evidence:
-            _, claims = agent.evidence.final(display, decision=False)
-            display = "\n".join(claim["claim"] for claim in claims) if claims else "[No structured claims]"
-        print(f"\n[assistant]\n{display}")
+        print(f"\n[assistant]\n{row['reply']}")
         while True:
             try:
                 text = input_fn("\n[human] (/next, /quit) > ").strip()
