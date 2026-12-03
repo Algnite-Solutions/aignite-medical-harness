@@ -2,9 +2,8 @@ import pytest
 from pydantic import ValidationError
 
 from ama.data import Dataset, DatasetInfo, Episode, TargetRecord, Turn
-from ama.evidence.contracts import GroundedReply, GroundingEvalResult, RecordClaimsRequest, RecordClaimsResult
+from ama.evidence.contracts import GroundedReply, RecordClaimsRequest, RecordClaimsResult
 from ama.importers.mimic_cdm_benchmark import score_mimic_cdm_open
-from ama.runner import parse_decision
 
 
 def test_record_claims_request_and_result_keep_claim_order():
@@ -20,10 +19,13 @@ def test_record_claims_request_and_result_keep_claim_order():
 
 
 @pytest.mark.parametrize("claims", [
+    [],
     [{"claim": "  ", "evidence_ids": []}],
     [{"claim": "A claim"}],
     [{"claim": "A claim", "evidence_ids": [2]}],
     [{"claim": "A claim", "evidence_ids": [" "]}],
+    [{"claim": "A claim", "evidence_ids": [" exam:e1"]}],
+    [{"claim": "A claim", "evidence_ids": ["exam:e1\n"]}],
     [{"claim": "A claim", "evidence_ids": [], "targets": ["legacy"]}],
 ])
 def test_record_claims_rejects_an_invalid_payload(claims):
@@ -37,13 +39,15 @@ def test_record_claims_result_requires_one_id_per_claim():
 
 
 @pytest.mark.parametrize("visible", [{"claim:c1"}, {"lab:e1"}])
-def test_existing_decision_parser_rejects_citations_outside_the_visible_set(visible):
+def test_v3_normalizer_flags_citations_outside_the_visible_set(visible):
     reply = GroundedReply.model_validate({
         "answer": {"value": "A", "evidence_ids": ["claim:c1"]},
         "reasoning": [{"text": "The tool returned supporting material.", "evidence_ids": ["lab:e1"]}],
     })
-    with pytest.raises(ValueError, match="citations reference unreleased or unknown evidence"):
-        parse_decision(reply.to_decision("t1").model_dump_json(), "t1", visible)
+    decision, checks = reply.normalize("t1", visible)
+    assert decision["turn_id"] == "t1"
+    assert checks["citations"] == "invalid"
+    assert checks["unknown_citation_ids"] == sorted({"claim:c1", "lab:e1"} - visible)
 
 
 def test_grounded_reply_preserves_the_mimic_cdm_scorer_contract(tmp_path):
@@ -59,9 +63,7 @@ def test_grounded_reply_preserves_the_mimic_cdm_scorer_contract(tmp_path):
         ],
     })
 
-    decision = parse_decision(
-        reply.to_decision("t1").model_dump_json(), "t1", {"exam:e1", "claim:c1", "lab:e1"},
-    )
+    decision, checks = reply.normalize("t1", {"exam:e1", "claim:c1", "lab:e1"})
     metrics = score_mimic_cdm_open(dataset, {episode.id: [
         {"turn_id": "t1", "decision": decision, "termination": "completed"},
     ]})
@@ -69,6 +71,12 @@ def test_grounded_reply_preserves_the_mimic_cdm_scorer_contract(tmp_path):
     assert decision["answer"] == {"diagnosis": "Acute appendicitis"}
     assert decision["citations"] == ["claim:c1", "exam:e1", "lab:e1"]
     assert decision["reasoning_summary"] == "\n".join(unit.text for unit in reply.reasoning)
+    assert checks["strict_compliance"] and checks["citations"] == "valid"
+    assert checks["turn_id_source"] == "runtime_current_observation"
+    assert checks["supplied_legacy_turn_ids"] == []
+    assert [unit.evidence_ids for unit in reply.to_claims()] == [
+        ["claim:c1"], ["exam:e1", "claim:c1"], ["lab:e1"],
+    ]
     assert metrics["aggregate"]["diagnosis_accuracy_auto"] == {"num": 1, "den": 1, "value": 1.0}
 
 
@@ -78,10 +86,11 @@ def test_grounded_reply_can_pass_an_abstention_to_the_existing_parser():
         "reasoning": [{"text": "The available material is inconclusive.", "evidence_ids": []}],
     })
 
-    decision = parse_decision(reply.to_decision("t1").model_dump_json(), "t1", set())
+    decision, checks = reply.normalize("t1", set())
 
     assert decision["answer"] is None
     assert decision["citations"] == []
+    assert checks["citations"] == "empty"
 
 
 def test_grounded_reply_requires_an_evidence_id_array_for_each_payload_unit():
@@ -92,19 +101,29 @@ def test_grounded_reply_requires_an_evidence_id_array_for_each_payload_unit():
         })
 
 
-@pytest.mark.parametrize(("status", "reason"), [
-    ("not_recorded", "missing_grounding_schema"),
-    ("incomplete", "missing_events"),
-    ("incomplete", "missing_blob"),
-])
-def test_eval_status_marks_unavailable_grounding_records(status, reason):
-    result = GroundingEvalResult(run_id="run-1", review_status=status, review_reason=reason)
-    assert result.model_dump() == {"run_id": "run-1", "review_status": status, "review_reason": reason}
-
-    with pytest.raises(ValidationError, match="require a review_reason"):
-        GroundingEvalResult(run_id="run-1", review_status=status)
+@pytest.mark.parametrize(("answer_ids", "reasoning_ids"), [(["exam:1"], []), ([], ["exam:1"])])
+def test_abstention_rejects_evidence_before_normalization(answer_ids, reasoning_ids):
+    with pytest.raises(ValidationError, match="abstention"):
+        GroundedReply.model_validate({
+            "answer": {"value": None, "evidence_ids": answer_ids},
+            "reasoning": [{"text": "The available material is inconclusive.", "evidence_ids": reasoning_ids}],
+        })
 
 
-def test_completed_replay_needs_no_failure_reason():
-    result = GroundingEvalResult(run_id="run-1", review_status="replay_only")
-    assert result.review_reason is None
+def test_visual_annotations_and_dataset_extensions_survive_claim_export():
+    payload = {
+        "answer": {"value": "left", "evidence_ids": []},
+        "reasoning": [{
+            "text": "The marker is inside the region.",
+            "evidence_ids": ["image:a"],
+            "boxes": [{"evidence_id": "image:a", "region": {"left": 1, "top": 2, "right": 3, "bottom": 4}}],
+            "extensions": {"slake.example": {"fixture": True}},
+        }],
+    }
+    answer, reasoning = GroundedReply.model_validate(payload).to_claims()
+    assert answer.evidence_ids == []
+    assert reasoning.boxes[0].evidence_id == "image:a"
+    assert reasoning.extensions == {"slake.example": {"fixture": True}}
+    payload["reasoning"][0]["boxes"][0]["evidence_id"] = "image:b"
+    with pytest.raises(ValidationError, match="cited image"):
+        GroundedReply.model_validate(payload)
