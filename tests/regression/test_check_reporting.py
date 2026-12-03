@@ -2,6 +2,8 @@ import copy
 import json
 from pathlib import Path
 
+import pytest
+
 from ama.regression import ci, reporting as r
 
 
@@ -46,6 +48,31 @@ def test_identity_changes_are_explicit(tmp_path):
     old = report('19'); old['benchmarks'][0]['identity']['scorer_implementation_sha256'] = 'f'*64; save(tmp_path, old)
     current = report(); r.attach_previous(current, tmp_path)
     assert current['benchmarks'][0]['comparison']['reason'] == 'different_scorer_implementation_sha256'
+
+
+@pytest.mark.parametrize('scorer_files', [
+    ('pathvqa_score.py', 'medframeqa_score.py'),
+    ('pathvqa_score.py', 'cxr_report_v2.py'),
+    ('task_metrics.py',),
+], ids=['legacy-ama-eval', 'legacy-main', 'shared'])
+def test_scorer_identity_accepts_other_checkout_layouts(tmp_path, scorer_files):
+    root = tmp_path / 'ama'
+    (root / 'importers').mkdir(parents=True)
+    files = ('scorer.py', 'cli.py', 'data.py', 'cxr_report.py', 'decisions.py',
+             'importers/pathvqa.py', *scorer_files)
+    for name in files:
+        (root / name).write_text(name)
+    before = r.scorer_identity(tmp_path)
+    assert before == r.canonical({name: r.digest(root / name) for name in files})
+
+    for name in scorer_files:
+        (root / name).write_text('changed')
+        assert r.scorer_identity(tmp_path) != before
+        (root / name).write_text(name)
+
+    (root / 'scorer.py').unlink()
+    with pytest.raises(FileNotFoundError, match='scorer.py'):
+        r.scorer_identity(tmp_path)
 
 
 def test_usage_unknown_is_not_zero_and_rates_have_correct_denominators():
