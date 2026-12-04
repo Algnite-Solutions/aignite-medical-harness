@@ -44,7 +44,25 @@ ama agentclinic DATASET_DIR --toolbox --toolbox-cases 2 \
   --moderator-model dgx-qwen36-agentclinic-judge --timeout 120 --out NEW_RUN_DIR
 ```
 
-机制检查要求完成问诊和检查，Book 和 Web 组还要求实际取得检索证据。`--toolbox-autonomous-rag` 允许医生自主判断是否检索。One-Shot 和 Reflection 共用通过判分的开发病例库，通过病例主诉选择相关例子。两组分别注入已解示例和反思策略。Notebook 在开发结束后冻结。所有评测病例的答案都由单独的 Moderator 判断。`report.json` 在逐病例结果中记录模型调用、检索证据 ID、选择的开发病例和归档位置。完整问题和回复保存在 `messages.json`，工具是否释放可引用证据可在 `diagnostics.jsonl` 中核对。
+机制检查要求医生在不同回合完成问诊和检查，并在最后一个工具结果之后继续响应。Book 和 Web 组还要求检索结果进入后续医生请求。`--toolbox-autonomous-rag` 允许医生自主判断是否检索，该模式允许在一次都没检索的情况下完成。One-Shot 和 Reflection 共用通过判分的开发病例库，通过病例主诉选择相关例子。两组分别注入已解示例和反思策略。Notebook 在开发结束后冻结。所有评测病例的答案都由单独的 Moderator 判断。
+
+`report.json` 分别记录工具动作、医生已读取的证据和最终诊断。`sequential_history_and_test` 标记分回合问诊和检查，`patient_and_measurement_evidence` 标记两类工具都返回了有效证据。`retrieved_evidence` 记录工具返回的检索来源 ID，`retrieval_seen` 标记检索结果已经进入后续医生请求。完整问答保存在 `messages.json`，可引用证据的释放事件保存在 `diagnostics.jsonl`。
+
+### 历史轨迹复核
+
+用新的轨迹检查器离线复核了两例公开 MedQA 的历史记录。基线和六个条件共 14 次运行，都完成了分回合问诊与检查，并取得了两类证据。两种 RAG 各有 2/2 次把检索结果送入后续医生请求。
+
+| 条件 | 提交有效诊断 | 语义 Judge 判对 |
+| --- | ---: | ---: |
+| Baseline | 2/2 | 2/2 |
+| Zero-Shot CoT | 1/2 | 0/2 |
+| One-Shot CoT | 2/2 | 1/2 |
+| Reflection CoT | 1/2 | 0/2 |
+| Adaptive RAG（Book） | 1/2 | 1/2 |
+| Adaptive RAG（Web） | 1/2 | 1/2 |
+| Notebook | 2/2 | 2/2 |
+
+两次格式无效、两次弃答均保留在分母。这个样本用于验证工具流程，估计工具收益需要更大的配对样本和自主检索设置。
 
 ## 核对报告和轨迹
 

@@ -14,8 +14,9 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 from xml.etree import ElementTree
 
-from .agentclinic import (NOTEBOOK_LIMIT, NOTEBOOK_PROMPT, TOOLS, _pilot_roster, _reference, _role_reply,
-                          _rows, _score, _tool_diagnostics, _transcript, _write_report, research_tool, role_model)
+from .agentclinic import (NOTEBOOK_LIMIT, NOTEBOOK_PROMPT, TOOLS, _interactive_coverage, _pilot_roster,
+                          _reference, _role_reply, _rows, _score, _transcript, _write_report,
+                          research_tool, role_model)
 from .data import load_dataset
 from .importers.agentclinic import MAX_CALLS, SOURCE_SHA256
 from .model import ModelError
@@ -126,8 +127,7 @@ def _select(model, opening, library):
 
 
 def _coverage(run, case_id, search):
-    events = [event for event in _tool_diagnostics(run) if event["episode_id"] == case_id]
-    succeeded = {event["name"] for event in events if event["status"] == "ok"}
+    coverage = _interactive_coverage(run, [case_id])[case_id]
     receipts = []
     if search:
         with (run / "diagnostics.jsonl").open(encoding="utf-8") as stream:
@@ -136,7 +136,13 @@ def _coverage(run, case_id, search):
                 if (event["kind"] == "evidence_release" and event["episode_id"] == case_id
                         and event.get("name") == search.name):
                     receipts.extend(event["evidence_ids"])
-    return {"patient_and_measurement": {"ask_patient", "request_test"} <= succeeded, "retrieved_evidence": receipts}
+    return {
+        **coverage,
+        "patient_and_measurement": {"ask_patient", "request_test"} <= set(coverage["successful_tools"]),
+        "patient_and_measurement_evidence": {"ask_patient", "request_test"} <= set(coverage["tool_evidence_seen"]),
+        "retrieved_evidence": receipts,
+        "retrieval_seen": search is not None and search.name in coverage["tool_evidence_seen"],
+    }
 
 
 def run_toolbox(directory, out, *, doctor, simulator, moderator, book_corpus, cases=2, require_retrieval=True):
@@ -155,8 +161,8 @@ def run_toolbox(directory, out, *, doctor, simulator, moderator, book_corpus, ca
              "protocol": "matched mechanism pilot", "retrieval_mode": "forced_call" if require_retrieval else "autonomous"}
     write_json(out / "report.json", state)
     base = (directory / "instructions.txt").read_text(encoding="utf-8")
-    base += (f"\nYou have at most {MAX_CALLS} calls. For this capability check, call ask_patient first, "
-             "then request one focused examination or test before diagnosing.\n")
+    base += (f"\nYou have at most {MAX_CALLS} calls. In each response call at most one tool and wait for its reply. "
+             "Ask the patient first, then request one focused examination or test before diagnosing.\n")
     simulator_binding = role_model.set(simulator)
 
     def run(name, case_id, hint="", search=None):
@@ -186,7 +192,7 @@ def run_toolbox(directory, out, *, doctor, simulator, moderator, book_corpus, ca
                         "reference_diagnosis": reference}
             if row["technical_failure"]:
                 raise ValueError(f"technical failure in development case {case_id}")
-            if row["correct"] and row["patient_and_measurement"]:
+            if row["correct"] and row["sequential_history_and_test"]:
                 decision = _rows(path)[case_id]["decision"]
                 evidence = [message["content"].split("\nCiteable evidence IDs: ")[0][:420]
                             for message in transcript if message["role"] == "tool"][:3]
@@ -233,8 +239,8 @@ def run_toolbox(directory, out, *, doctor, simulator, moderator, book_corpus, ca
                         row["development_example"] = picks[case_id]
                     rows[case_id] = row
                 failed = sum(row["technical_failure"] for row in rows.values())
-                covered = sum(bool(row["patient_and_measurement"] and row["diagnosis"] and
-                                   (search is None or not require_retrieval or row["retrieved_evidence"])) for row in rows.values())
+                covered = sum(bool(row["sequential_history_and_test"] and row["diagnosis"] and
+                                   (search is None or not require_retrieval or row["retrieval_seen"])) for row in rows.values())
                 correct = sum(row["correct"] is True for row in rows.values())
                 state["arms"][arm] = {"correct": correct, "total": len(rows), "technical_failures": failed,
                                       "coverage": covered, "accuracy": None if failed else correct / len(rows), "cases": rows}

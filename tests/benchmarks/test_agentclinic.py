@@ -2,6 +2,8 @@ import json
 from io import BytesIO
 from pathlib import Path
 
+import pytest
+
 from ama import agentclinic_toolbox as toolbox
 from ama.agentclinic import NOTEBOOK_LIMIT, run_interactive_cases, run_pilot
 from ama.data import load_dataset
@@ -141,7 +143,8 @@ def test_empty_output_at_token_limit_counts_as_missing_diagnosis(tmp_path, monke
     assert (arm["correct"], arm["total"], arm["accuracy"]) == (0, 1, 0)
 
 
-def test_toolbox_runs_all_conditions_and_records_real_retrieval_events(tmp_path, monkeypatch):
+@pytest.mark.parametrize("require_retrieval", [True, False])
+def test_toolbox_runs_all_conditions_and_records_real_retrieval_events(tmp_path, monkeypatch, require_retrieval):
     directory, _, _ = agentclinic(tmp_path, monkeypatch)
     source = json.loads((directory / "import_report.json").read_text())
     monkeypatch.setattr(toolbox, "SOURCE_SHA256", source["source_sha256"])
@@ -163,7 +166,7 @@ def test_toolbox_runs_all_conditions_and_records_real_retrieval_events(tmp_path,
         def complete(self, history, tools=None):
             names = {tool["function"]["name"] for tool in tools or []}
             research = next(iter(names & {"research_book", "research_web"}), None)
-            if research and sum(message["role"] == "tool" for message in history) == 2:
+            if require_retrieval and research and sum(message["role"] == "tool" for message in history) == 2:
                 return calls(call(research, '{"query":"diplopia"}', id="research"))
             return super().complete(history, tools)
 
@@ -179,19 +182,45 @@ def test_toolbox_runs_all_conditions_and_records_real_retrieval_events(tmp_path,
             return super().complete(history, tools)
 
     result = toolbox.run_toolbox(directory, tmp_path / "toolbox", doctor=ToolboxDoctor(), simulator=ToolboxSimulator(),
-                                 moderator=FakeModel(*(["Yes"] * 12)), book_corpus=book, cases=1)
+                                 moderator=FakeModel(*(["Yes"] * 12)), book_corpus=book, cases=1,
+                                 require_retrieval=require_retrieval)
     assert result["status"] == "completed"
     assert tuple(result["arms"]) == toolbox.ARMS
     assert all(arm["coverage"] == 1 for arm in result["arms"].values())
     case, = result["evaluation_ids"]
+    rows = {name: arm["cases"][case] for name, arm in result["arms"].items()}
+    assert all(row["sequential_history_and_test"] and row["patient_and_measurement_evidence"] for row in rows.values())
+
+    def instructions(row):
+        archive = json.loads((Path(row["run"]) / "messages.json").read_text())
+        return archive[case][0]["content"]
+
     for name, expected in (("adaptive-rag-book", "book:one"), ("adaptive-rag-web", "pubmed:100")):
-        row = result["arms"][name]["cases"][case]
-        assert row["retrieved_evidence"] == [expected]
+        row = rows[name]
+        assert row["retrieved_evidence"] == ([expected] if require_retrieval else [])
+        assert row["retrieval_seen"] is require_retrieval
         assert "Scoring-only diagnosis" not in (Path(row["run"]) / "messages.json").read_text()
-    assert len(requests) == 2 and "term=diplopia" in requests[0]
+    if require_retrieval:
+        assert len(requests) == 2 and "term=diplopia" in requests[0]
+    else:
+        assert requests == []
+    assert toolbox.ZERO_SHOT in instructions(rows["zero-shot-cot"])
+    assert "Use one separate, solved development example" in instructions(rows["one-shot-cot"])
+    assert "<notebook>\nAsk more focused questions." in instructions(rows["notebook"])
     for name in ("one-shot-cot", "reflection-cot"):
-        assert result["arms"][name]["cases"][case]["development_example"] in result["development_ids"]
-    reflection = result["arms"]["reflection-cot"]["cases"][case]
-    archive = json.loads((Path(reflection["run"]) / "messages.json").read_text())
-    assert "Check for progression" in archive[case][0]["content"]
-    assert "Scoring-only diagnosis" not in archive[case][0]["content"]
+        assert rows[name]["development_example"] in result["development_ids"]
+    assert "Check for progression" in instructions(rows["reflection-cot"])
+    assert "Scoring-only diagnosis" not in instructions(rows["reflection-cot"])
+
+
+def test_toolbox_does_not_count_research_released_after_last_model_response(tmp_path):
+    search = toolbox.Research("research_book", "Search book", lambda query: [])
+    call_id = "research"
+    messages = calls(call(search.name, '{"query":"diplopia"}', id=call_id))
+    (tmp_path / "messages.json").write_text(json.dumps({"case": [messages, {"role": "tool", "content": "result"}]}))
+    event = {"kind": "evidence_release", "episode_id": "case", "source": "tool",
+             "tool_call_id": call_id, "name": search.name, "evidence_ids": ["book:one"]}
+    (tmp_path / "diagnostics.jsonl").write_text(json.dumps(event) + "\n")
+    result = toolbox._coverage(tmp_path, "case", search)
+    assert result["retrieved_evidence"] == ["book:one"]
+    assert not result["retrieval_seen"]
