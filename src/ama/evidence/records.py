@@ -4,16 +4,17 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
-from typing import Annotated, Literal, Protocol
+from typing import Annotated, Callable, Literal, Protocol
 
 from pydantic import ConfigDict, Field, FiniteFloat, JsonValue, StringConstraints, model_validator
 
-from .contracts import Identifier, NonBlankString, _Contract
+from .contracts import Identifier, ImageAnnotation, NonBlankString, _Contract
 
 
 Digest = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
 Nonnegative = Annotated[int, Field(ge=0)]
 Positive = Annotated[int, Field(gt=0)]
+LegacyBox = Annotated[list[FiniteFloat], Field(min_length=4, max_length=4)]
 
 
 class WholeSelector(_Contract):
@@ -52,7 +53,7 @@ class JsonSelector(_Contract):
 class TableSelector(_Contract):
     kind: Literal["table"]
     row: Positive
-    column: Positive
+    column: Positive | None = None
     sheet: NonBlankString | None = None
 
 
@@ -98,21 +99,33 @@ class EvidenceOrigin(_Contract):
 
 
 class EvidenceSource(EvidenceOrigin):
-    """Snapshot sent to the Agent and optional link to its original material."""
+    """Snapshot sent to the Agent and locations in the original materials."""
 
     model_config = ConfigDict(extra="allow", strict=True)
     media: NonBlankString
-    origin: EvidenceOrigin | None = None
+    origins: list[EvidenceOrigin] = Field(default_factory=list)
     original_image_sha256: Digest | None = None
     claim_event_id: Identifier | None = None
     derived_from: list[Identifier] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_origin(cls, value):
+        if not isinstance(value, dict) or "origin" not in value:
+            return value
+        if "origins" in value:
+            raise ValueError("provide either origin or origins")
+        migrated = value.copy()
+        origin = migrated.pop("origin")
+        migrated["origins"] = [] if origin is None else [origin]
+        return migrated
 
 
 class SourceMapper(Protocol):
     """Map a delivered snapshot to its original location using authorized materials."""
 
-    def __call__(self, source: EvidenceSource) -> EvidenceOrigin | None:
-        """Return a version-checked location, or None if none can be established."""
+    def __call__(self, source: EvidenceSource, read_blob: Callable[[str], bytes], /) -> list[EvidenceOrigin]:
+        """Return verified locations, or an empty list if no mapping applies."""
         ...
 
 
@@ -169,6 +182,14 @@ class ClaimEvent(RecordEvent):
     index: Nonnegative
     part: Literal["answer", "reasoning"] | None = None
     sentence: Nonnegative | None = None
+    boxes: list[ImageAnnotation | LegacyBox] = Field(default_factory=list)
+    extensions: dict[Identifier, JsonValue] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def check_box_references(self) -> "ClaimEvent":
+        if any(isinstance(box, ImageAnnotation) and box.evidence_id not in self.evidence_ids for box in self.boxes):
+            raise ValueError("each box must identify a cited image")
+        return self
 
 
 class DelegationEvent(RecordEvent):

@@ -9,10 +9,10 @@ request. A separate evaluation stage can use that result to assess support.
 
 | Caller | Interface | Input and output |
 | --- | --- | --- |
-| Dataset or tool adapter | `EvidenceSource`, `Selector`, `SourceMapper` | Describe the bytes delivered to the Agent and their selected location. An optional mapper returns a version-checked `EvidenceOrigin` for the original material. |
+| Dataset or tool adapter | `EvidenceSource`, `Selector`, `SourceMapper` | Describe the delivered snapshot and its zero or more original locations. A mapper can verify locations using the reader's blob accessor. |
 | Runner / recording runtime | `GroundingRecorder.store_blob(content)` and `append(episode_id, turn_id, agent_id, kind, **fields)` | The run-owned recorder stores exact bytes by SHA-256, assigns the run ID and next sequence, and returns the appended event ID. The runner supplies event fields, including delivery details when it builds the request. Dataset and tool adapters provide source metadata. |
 | Agent and run adapter | `RecordClaimsRequest`, `RecordClaimsResult`, `GroundedReply.to_claims()` and `normalize(turn_id, visible)` | Validate tool and reply payloads, retain unit-level citations, and adapt the final reply through the existing V3 Decision normalizer. |
-| Offline reader | `GroundingRecords(run_dir)`, `GroundingQuery.lookup(episode_id, claim_id)` | Read the ledger and return the requested claim, its producing request status, its cited bindings, and the confirmed evidence received in that request. |
+| Offline reader | `GroundingRecords(run_dir)`, `GroundingQuery.lookup(episode_id, claim_id)` | Read the ledger and return the claim, request status, cited bindings, and evidence matched to the recorded request payload. |
 | Run-level evaluator | `review_grounding(run_dir, source_mapper=...)` | Run deterministic replay over recorded claims and return a JSON-serializable `GroundingReviewReport` with per-claim rows and run counts. |
 
 The [Python models and validators](../../src/ama/evidence/records.py) are the
@@ -25,27 +25,43 @@ follow-up integration work.
 
 `EvidenceSource` has `material_id`, `sha256`, `media`, and a tagged `selector`.
 `sha256` identifies exact snapshot bytes. `EvidenceOrigin` uses the same material
-identity, digest and selector model for the original source. An adapter can
-return an origin after checking its version and location. The reader checks
-supported embedded origins against the same blob store.
+identity, digest and selector model for the original source. A source embeds
+zero or more locations in `origins`. The reader validates a historical non-null
+`origin` and converts it to a one-element list. A historical null maps to an
+empty list. A record with both field names is invalid.
 
 | Selector kind | Location and indexing |
 | --- | --- |
 | `whole` | The entire snapshot. |
 | `text` | Half-open UTF-8 decoded character offsets `start` and `end`, plus `quote` and optional surrounding text. |
 | `json` / `jsonl` | An RFC 6901 `pointer`. JSONL also carries a one-based `row`. |
-| `table` | One-based `row` and `column`, plus optional worksheet `sheet`. The shared reader checks CSV cell bounds. Worksheet and domain-specific projection mapping use an adapter. |
+| `table` | One-based `row` and optional one-based `column` and worksheet `sheet`. A missing or null column selects the whole row. The shared reader checks that the CSV row exists and checks cell bounds when a column is given. Worksheet locations use an adapter. |
 | `image` | `size` as width and height, with an optional half-open `region` as left, top, right, bottom. A crop can carry `to_original` as six affine coefficients and the source can carry `original_image_sha256`. Both snapshots and the resulting region are checked before reporting the original coordinates. |
 | `claim` | Another recorded assertion. The source carries `claim_event_id` and `derived_from`, and the blob contains its claim text and cited IDs. |
 
 For historical `record`, `pdf_*`, and table selectors with `sheet`, the shared
 reader checks the snapshot hash and reports `source_status=unsupported`.
-An embedded origin requiring a format adapter receives
-`origin_status=unsupported` after its bytes are verified. A `SourceMapper` can
-resolve the original location independently of the delivered selector.
-`unsupported` records an interpretation limit at the binding level. Replay
-can still be `complete`, and unsupported citations are excluded from the
-resolved count. Missing or corrupt recorded bytes yield `incomplete`.
+`SourceMapper(source, read_blob)` returns a list of original locations whose
+selectors the adapter has checked. `read_blob(sha256)` belongs to the current
+reader and verifies the content digest. An empty list means the mapper has no
+location to add. Replay checks the blob for each mapped location and combines
+the results with any embedded locations. When both paths return the same
+location, the mapper's selector check applies. If neither path supplies an
+origin, replay can derive one from the recorded image transform.
+
+Each entry in a binding's `origins` is an object with an `origin` and a
+`status`. A verified digest and selector yield `resolved`. An embedded location
+with verified bytes that still needs a format adapter is retained as
+`unsupported`. An origin with missing or corrupt bytes or an invalid selector
+is retained as `unavailable`. A mapper can also fail before it has a location
+to return. A mapping error yields `unavailable`, and an unavailable format
+dependency yields `unsupported`. The aggregate `origin_status` checks for
+`unavailable`, then `unsupported`, then `resolved`, in that order, including
+errors that occur before a location is returned. It is `not_mapped` when no
+location or error was recorded. An unavailable origin in any matched binding
+makes the report `incomplete`, even when other origins resolve. A verified
+snapshot with locations that only lack format support can still yield a
+`complete` report.
 
 ## Manifest, events and blobs
 
@@ -65,7 +81,7 @@ manifest digest when present. The fields below extend that common envelope.
 | --- | --- |
 | `release` | `evidence_id`, `source`, and wire binding. A tool release carries `tool_call_id` and `message_sha256`, with optional `attachment_sha256` and `handoff_id`. An observation release carries `marker`, `part_index`, `parts` and optional `image_digest`. |
 | `model_request` | `protocol`, delivery `status`, `payload_sha256`, `releases` mapping evidence IDs to release event IDs, and `positions` mapping those events to zero-based indices in the request's `messages` or `input`. |
-| `claim` | `claim`, `evidence_ids`, `request_id` (nullable), `stage`, and `index`. A v2 final unit can carry `part` and zero-based `sentence`. Intermediate assertions use `stage=process` with an omitted or null `part`. |
+| `claim` | `claim`, `evidence_ids`, `request_id` (nullable), `stage`, and `index`. Optional `boxes` and `extensions` describe the unit. A v2 final unit can carry `part` and zero-based `sentence`. Intermediate assertions use `stage=process` with an omitted or null `part`. |
 | `delegation` | `job_id` and `tool_call_id` for the parent request. |
 | `handoff` | `job_id`, `delegation_id`, `tool_call_id`, `evidence_ids`, `submission_sha256`, and `response_sha256`. It connects the sealed child submission to the tool response returned to the parent. |
 
@@ -125,6 +141,12 @@ text, and dataset-defined JSON answer. `to_claims()` projects final units into
 namespaced JSON `extensions` object on their reasoning unit. Each box names a
 cited image and uses half-open integer pixel coordinates.
 
+The reader also accepts historical v2 boxes as four finite coordinates,
+`[left, top, right, bottom]`, and preserves fractional values in
+`claim.boxes`. `legacy_box_image` reports `associated` and the evidence ID when
+the replay resolves every cited snapshot and identifies exactly one image.
+Otherwise it reports `unconfirmed` and retains the original coordinates.
+
 Empty evidence lists retain assertions where the Agent supplied no citation,
 including non-abstaining answers. An abstention uses `answer.value: null` and
 empty evidence lists on every unit. The reply validator enforces this before
@@ -148,22 +170,30 @@ present. The events reference content in `<RUN_DIR>/grounding/blobs/` by SHA-256
 manifest's `dataset_dir` to locate the dataset's `targets.jsonl` and `eval.json`
 when available.
 
-`lookup(episode_id, claim_id)` checks the claim's actual request and matches
-recorded bindings to the payload. It returns `claim`, `request_status`, `cited`,
-`received`, and `unconfirmed_received_ids`. `cited` includes all submitted IDs
-and their visibility as `confirmed`, `not_visible` or `unconfirmed`. `received`
-contains confirmed releases, including uncited ones. Each binding includes
-release IDs, source validation status, optional origin and claim link, and
-handoff status, ID and sealed child claim IDs when available. `origin_status`
-distinguishes a resolved original location, a selector that needs an adapter,
-an unavailable mapping, and an absent mapping. `source_status` describes the
-delivered snapshot. Visibility and
-source resolution provide inputs for later semantic evaluation.
+`lookup(episode_id, claim_id)` matches recorded bindings to the request
+payload. It returns `claim`, `request_status`, `cited`, `received`, and
+`unconfirmed_received_ids`. `cited` includes every submitted ID with visibility
+`confirmed`, `not_visible`, or `unconfirmed`. For a verified captured request,
+`received` contains the confirmed releases, including uncited ones. Each
+binding includes release IDs, source validation status, original locations
+with their own statuses, and claim and handoff links when available.
+
+A request rebuilt from the local message history has `request_status=logical`.
+Its matching releases remain in `received` with their sources, origins, and
+handoff links. All cited and matched evidence has `visibility=unconfirmed`,
+and all evidence IDs listed by the request appear in
+`unconfirmed_received_ids`. A logical request used by a reviewed claim makes
+the run report `incomplete`, with
+`reason=request_logical` when no request is unavailable. An invalid or missing
+request payload produces `request_status=unavailable`.
 
 `GroundingReviewReport` defines the proposed `grounding/review.json`.
 `schema_version` versions this report separately from `ledger_version`.
-`summary` counts claims, submitted citations, confirmed citations and resolved
-citations. `claims` contains the query rows. `extensions` allows later
+`summary` counts claims, submitted citations, citations confirmed against a
+captured request, and confirmed citations whose delivered snapshots resolve.
+The resolved count checks `source_status`. Original locations keep their
+individual statuses and their own aggregate. `claims` contains the query
+rows. `extensions` allows later
 out-of-band metadata and scores while retaining the core report. A complete
 report carries no failure reason. A missing or invalid manifest raises
 `GroundingInputError`, with the exception chained to the original error.

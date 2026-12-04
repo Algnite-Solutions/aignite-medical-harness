@@ -4,9 +4,11 @@ from io import BytesIO
 import json
 
 from PIL import Image
+from pydantic import ValidationError
 import pytest
 
-from ama.evidence.records import EvidenceOrigin, GroundingInputError, GroundingRecords
+from ama.evidence.contracts import ImageAnnotation
+from ama.evidence.records import ClaimEvent, EvidenceOrigin, EvidenceSource, GroundingInputError, GroundingRecords
 from ama.evidence.review import GroundingQuery, GroundingReviewReport, review_grounding
 
 
@@ -38,9 +40,9 @@ class SyntheticRun:
         ))
         return event_id
 
-    def request(self, messages, releases, positions, **context):
+    def request(self, messages, releases, positions, *, protocol="chat_completions", status="received", **context):
         return self.add(
-            "model_request", protocol="chat_completions", status="received",
+            "model_request", protocol=protocol, status=status,
             payload_sha256=self.blob(encode({"messages": messages})), releases=releases, positions=positions,
             **context,
         )
@@ -134,22 +136,24 @@ def test_table_adapter_and_image_crop_use_the_same_binding(tmp_path):
     run.claim(request, ["lab:one", "image:crop"])
     run.write()
 
-    def map_table(source):
+    def map_table(source, read_blob):
         if source.material_id == "tool:projected":
-            materials = GroundingRecords(tmp_path)
-            assert materials.blob(source.sha256) == projected
-            assert materials.blob(table_sha).splitlines()[1].split(b",")[1] == b"12"
-            return EvidenceOrigin.model_validate({
+            assert read_blob(source.sha256) == projected
+            assert read_blob(table_sha).splitlines()[1].split(b",")[1] == b"12"
+            return [EvidenceOrigin.model_validate({
                 "material_id": "original:table", "sha256": table_sha,
                 "selector": {"kind": "table", "row": 2, "column": 2},
-            })
-        return None
+            })]
+        return []
 
     report = review_grounding(tmp_path, source_mapper=map_table)
     lab, image = report.claims[0].cited
     assert report.status == "complete"
-    assert lab.origin.selector.row == 2 and lab.origin.selector.column == 2
-    assert image.origin.sha256 == origin_sha and image.origin.selector.region == [2, 4, 5, 6]
+    lab_origin, = lab.origins
+    image_origin, = image.origins
+    assert lab_origin.status == image_origin.status == "resolved"
+    assert lab_origin.origin.selector.row == 2 and lab_origin.origin.selector.column == 2
+    assert image_origin.origin.sha256 == origin_sha and image_origin.origin.selector.region == [2, 4, 5, 6]
     (run.directory / origin_sha).unlink()
     unavailable = review_grounding(tmp_path, source_mapper=map_table)
     image = unavailable.claims[0].cited[1]
@@ -186,26 +190,194 @@ def test_unsupported_selector_preserves_replay_and_still_checks_blob_integrity(t
     assert (report.status, report.reason) == ("complete", None)
     assert binding.visibility == "confirmed"
     assert binding.source_status == binding.origin_status == "unsupported"
+    assert [(item.origin, item.status) for item in binding.origins] == [(origin, "unsupported")]
     assert report.summary.confirmed_citations == 1
     assert report.summary.resolved_citations == 0
 
-    def map_original(_source):
-        assert GroundingRecords(tmp_path).blob(origin.sha256) == origin_bytes
-        return origin
+    def map_original(_source, read_blob):
+        assert read_blob(origin.sha256) == origin_bytes
+        return [origin]
 
     mapped, = review_grounding(tmp_path, source_mapper=map_original).claims[0].cited
     assert mapped.origin_status == "resolved"
     assert mapped.source_status == "unsupported"
+    assert [(item.origin, item.status) for item in mapped.origins] == [(origin, "resolved")]
 
     (run.directory / origin.sha256).unlink()
     incomplete = review_grounding(tmp_path)
     assert (incomplete.status, incomplete.reason) == ("incomplete", "evidence_unavailable")
-    assert incomplete.claims[0].cited[0].origin_status == "unavailable"
+    binding, = incomplete.claims[0].cited
+    assert binding.origin_status == "unavailable"
+    assert [(item.origin, item.status) for item in binding.origins] == [(origin, "unavailable")]
 
     (run.directory / digest).write_bytes(b"tampered")
     incomplete = review_grounding(tmp_path)
     assert (incomplete.status, incomplete.reason) == ("incomplete", "evidence_unavailable")
-    assert incomplete.claims[0].cited[0].source_status == "invalid"
+    binding, = incomplete.claims[0].cited
+    assert binding.source_status == "invalid"
+    assert [(item.origin, item.status) for item in binding.origins] == [(origin, "unavailable")]
+
+
+def test_legacy_origin_is_validated_and_migrated_to_origins():
+    origin = {"material_id": "original", "sha256": "a" * 64, "selector": {"kind": "whole"}}
+    source = {**origin, "material_id": "snapshot", "media": "text/plain"}
+    migrated = EvidenceSource.model_validate({**source, "origin": origin, "adapter_tag": "kept"})
+    assert migrated.origins == [EvidenceOrigin.model_validate(origin)]
+    assert migrated.model_extra == {"adapter_tag": "kept"}
+    assert "origin" not in migrated.model_dump()
+    assert EvidenceSource.model_validate({**source, "origin": None}).origins == []
+    with pytest.raises(ValidationError, match="either origin or origins"):
+        EvidenceSource.model_validate({**source, "origin": origin, "origins": [origin]})
+    with pytest.raises(ValidationError, match="origins.0.sha256"):
+        EvidenceSource.model_validate({**source, "origin": {**origin, "sha256": "invalid"}})
+
+
+@pytest.mark.parametrize(("fault", "origin_status"), [
+    (None, "unsupported"),
+    ("row", "unavailable"),
+    ("column", "unavailable"),
+    ("missing", "unavailable"),
+    ("corrupt", "unavailable"),
+])
+def test_each_origin_has_its_own_status_and_csv_whole_row_is_supported(tmp_path, fault, origin_status):
+    run = SyntheticRun(tmp_path, 2)
+    body = b'{"results":[{"value":"12"},{"value":"36"}]}'
+    digest = run.blob(body)
+    table_sha = run.blob(b"name,value\nexample,12\n\nexample,36\n")
+    workbook_sha = run.blob(b"opaque workbook")
+    origins = [
+        {"material_id": "labs", "sha256": table_sha, "selector": {"kind": "table", "row": 2, "column": 2}},
+        {"material_id": "labs", "sha256": table_sha, "selector": {"kind": "table", "row": 4, "column": None}},
+        {"material_id": "labs", "sha256": table_sha, "selector": {"kind": "table", "row": 3}},
+        {"material_id": "workbook", "sha256": workbook_sha, "selector": {"kind": "table", "row": 4, "sheet": "A"}},
+    ]
+    if fault in {"row", "column"}:
+        selector = {"kind": "table", "row": 5} if fault == "row" else {"kind": "table", "row": 4, "column": 3}
+        origins.append({"material_id": "labs", "sha256": table_sha, "selector": selector})
+    if fault == "missing":
+        (run.directory / workbook_sha).unlink()
+    if fault == "corrupt":
+        (run.directory / workbook_sha).write_bytes(b"tampered")
+    release = run.add(
+        "release", evidence_id="lab:all", tool_call_id="labs", message_sha256=digest,
+        source={"material_id": "tool:lab", "sha256": digest, "media": "application/json",
+                "selector": {"kind": "json", "pointer": "/results"}, "origins": origins},
+    )
+    request = run.request(
+        [{"role": "tool", "tool_call_id": "labs", "content": body.decode()}],
+        {"lab:all": [release]}, {release: 0},
+    )
+    run.claim(request, ["lab:all"])
+    run.write()
+    report = review_grounding(tmp_path, source_mapper=lambda _source, _read_blob: [])
+    binding, = report.claims[0].cited
+    assert binding.source_status == "resolved"
+    assert [item.origin for item in binding.origins] == [EvidenceOrigin.model_validate(origin) for origin in origins]
+    expected = ["resolved", "resolved", "resolved", "unsupported"]
+    if fault in {"row", "column"}:
+        expected.append("unavailable")
+    elif fault in {"missing", "corrupt"}:
+        expected[-1] = "unavailable"
+    assert [item.status for item in binding.origins] == expected
+    assert binding.origin_status == origin_status
+    assert (report.status, report.reason) == (
+        ("complete", None) if fault is None else ("incomplete", "evidence_unavailable")
+    )
+
+
+@pytest.mark.parametrize("fault", ["missing", "corrupt", "mapper_error"])
+def test_mapper_locations_are_digest_checked_without_discarding_embedded_origins(tmp_path, fault):
+    run = SyntheticRun(tmp_path, 2)
+    digest = run.blob(b"snapshot")
+    embedded = EvidenceOrigin(material_id="inline", sha256=digest, selector={"kind": "whole"})
+    valid = EvidenceOrigin(material_id="mapped", sha256=digest, selector={"kind": "pdf_ocr", "page": 1})
+    bad_sha = run.blob(b"bad location")
+    invalid = EvidenceOrigin(material_id="unavailable", sha256=bad_sha, selector={"kind": "whole"})
+    if fault == "missing":
+        (run.directory / bad_sha).unlink()
+    if fault == "corrupt":
+        (run.directory / bad_sha).write_bytes(b"tampered")
+    release = run.add(
+        "release", evidence_id="e:1", tool_call_id="call", message_sha256=digest,
+        source={"material_id": "tool", "sha256": digest, "media": "text/plain",
+                "selector": {"kind": "whole"}, "origins": [embedded.model_dump()]},
+    )
+    request = run.request(
+        [{"role": "tool", "tool_call_id": "call", "content": "snapshot"}], {"e:1": [release]}, {release: 0},
+    )
+    run.claim(request, ["e:1"])
+    run.write()
+
+    def mapper(_source, read_blob):
+        assert read_blob(digest) == b"snapshot"
+        if fault == "mapper_error":
+            raise ValueError("the adapter rejected its projection")
+        return [valid, invalid]
+
+    report = review_grounding(tmp_path, source_mapper=mapper)
+    binding, = report.claims[0].cited
+    expected = [(embedded, "resolved")]
+    if fault != "mapper_error":
+        expected = [(valid, "resolved"), (invalid, "unavailable"), *expected]
+    assert [(item.origin, item.status) for item in binding.origins] == expected
+    assert binding.origin_status == "unavailable"
+    assert (report.status, report.reason) == ("incomplete", "evidence_unavailable")
+
+
+@pytest.mark.parametrize(("other_evidence", "associated_id"), [
+    ([], "image:0"),
+    (["image:1"], None),
+    (["image:unknown"], None),
+])
+def test_legacy_floating_boxes_are_preserved_with_explicit_image_association(tmp_path, other_evidence, associated_id):
+    run = SyntheticRun(tmp_path, 2)
+    image = BytesIO()
+    Image.new("RGB", (10, 10)).save(image, format="PNG")
+    png = image.getvalue()
+    digest = run.blob(png)
+    url = "data:image/png;base64," + base64.b64encode(png).decode()
+    releases, positions, messages = {}, {}, []
+    for i in range(2):
+        eid = f"image:{i}"
+        marker = f"Evidence: {eid}"
+        release = run.add(
+            "release", evidence_id=eid, marker=marker, image_digest=digest,
+            source={"material_id": eid, "sha256": digest, "media": "image/png",
+                    "selector": {"kind": "image", "size": [10, 10]}},
+        )
+        releases[eid] = [release]
+        positions[release] = i
+        messages.append({"content": [{"text": marker}, {"image_url": {"url": url}}]})
+    request = run.request(messages, releases, positions)
+    legacy = [0.25, 1.75, 8.25, 9.5]
+    annotation = {"evidence_id": "image:0", "region": {"left": 0, "top": 1, "right": 8, "bottom": 9}}
+    claim_id = run.claim(request, ["image:0", *other_evidence], stage="final", part="reasoning",
+                         boxes=[legacy, annotation], extensions={"slake/task": {"type": "localization"}})
+    run.write()
+    report = review_grounding(tmp_path)
+    row, = report.claims
+    assert row.claim.event_id == claim_id
+    assert row.claim.boxes == [legacy, ImageAnnotation.model_validate(annotation)]
+    assert row.claim.extensions == {"slake/task": {"type": "localization"}}
+    assert "boxes" not in row.claim.model_extra and "extensions" not in row.claim.model_extra
+    assert row.legacy_box_image.status == ("associated" if associated_id else "unconfirmed")
+    assert row.legacy_box_image.evidence_id == associated_id
+    assert GroundingReviewReport.model_validate_json(report.model_dump_json()) == report
+
+
+@pytest.mark.parametrize("fields", [
+    {"boxes": [[1.2, 2.3, 4.5]]},
+    {"boxes": [[1.2, 2.3, 4.5, float("inf")]]},
+    {"boxes": [[True, 2.3, 4.5, 5.6]]},
+    {"boxes": [{"evidence_id": "image:other", "region": {"left": 0, "top": 1, "right": 8, "bottom": 9}}]},
+    {"boxes": [{"evidence_id": "image:0", "region": {"left": 4, "top": 1, "right": 4, "bottom": 9}}]},
+    {"extensions": ["invalid"]},
+])
+def test_claim_event_validates_boxes_and_extensions(tmp_path, fields):
+    run = SyntheticRun(tmp_path, 2)
+    run.claim(None, ["image:0"], **fields)
+    with pytest.raises(ValidationError):
+        ClaimEvent.model_validate(run.events[0])
 
 
 def test_submission_attempt_remains_queryable_and_is_excluded_from_review(tmp_path):
@@ -294,12 +466,14 @@ def test_invalid_final_claim_event_is_reported_as_incomplete(tmp_path):
 
 
 @pytest.mark.parametrize("version", [1, 2])
-def test_handoff_links_only_sealed_child_claims_in_the_same_job(tmp_path, version):
+@pytest.mark.parametrize("protocol", ["chat_completions", "logical"])
+def test_handoff_links_only_sealed_child_claims_in_the_same_job(tmp_path, version, protocol):
     run = SyntheticRun(tmp_path, version)
     delegation = run.add("delegation", job_id="job-1", tool_call_id="delegate")
     child_request = run.request([], {}, {}, agent_id="job-1")
     child = run.claim(child_request, [], stage="sealed", agent_id="job-1")
-    run.claim(child_request, [], stage="sealed", agent_id="job-1", episode_id="other")
+    other_request = run.request([], {}, {}, agent_id="job-1", episode_id="other")
+    run.claim(other_request, [], stage="sealed", agent_id="job-1", episode_id="other")
     submission = run.blob(b'{"findings":"sealed"}')
     body = "Here are the sealed findings."
     response = run.blob(body.encode())
@@ -312,13 +486,66 @@ def test_handoff_links_only_sealed_child_claims_in_the_same_job(tmp_path, versio
     )
     request = run.request(
         [{"role": "tool", "tool_call_id": "delegate", "content": body}],
-        {"research:job-1:result": [release]}, {release: 0},
+        {"research:job-1:result": [release]}, {release: 0}, protocol=protocol,
     )
     parent = run.claim(request, ["research:job-1:result"])
     run.write()
-    binding = GroundingQuery(GroundingRecords(tmp_path)).lookup("case", parent).cited[0]
+    result = GroundingQuery(GroundingRecords(tmp_path)).lookup("case", parent)
+    binding, = result.cited
+    assert result.received == [binding]
     assert binding.handoff_status == "verified"
     assert binding.handoff_id == handoff and binding.child_claim_ids == [child]
+    assert binding.source_status == "resolved"
+    assert binding.source.sha256 == response
+    report = review_grounding(tmp_path)
+    if protocol == "logical":
+        assert result.request_status == "logical"
+        assert binding.visibility == "unconfirmed"
+        assert result.unconfirmed_received_ids == ["research:job-1:result"]
+        assert report.summary.confirmed_citations == report.summary.resolved_citations == 0
+        assert (report.status, report.reason) == ("incomplete", "request_logical")
+    else:
+        assert result.request_status == "verified"
+        assert binding.visibility == "confirmed"
+        assert result.unconfirmed_received_ids == []
+        assert report.summary.confirmed_citations == report.summary.resolved_citations == 1
+        assert (report.status, report.reason) == ("complete", None)
     (run.directory / submission).unlink()
     binding = GroundingQuery(GroundingRecords(tmp_path)).lookup("case", parent).cited[0]
     assert binding.handoff_status == "missing" and binding.child_claim_ids == []
+
+
+@pytest.mark.parametrize("status", ["received", "delivery_unknown"])
+def test_logical_request_never_confirms_cited_or_uncited_evidence(tmp_path, status):
+    run = SyntheticRun(tmp_path, 2)
+    body = b"lab value"
+    digest = run.blob(body)
+    release = run.add(
+        "release", evidence_id="lab:uncited", tool_call_id="lab", message_sha256=digest,
+        source={"material_id": "tool", "sha256": digest, "media": "text/plain",
+                "selector": {"kind": "whole"},
+                "origins": [{"material_id": "origin", "sha256": digest, "selector": {"kind": "whole"}}]},
+    )
+    request = run.request(
+        [{"role": "tool", "tool_call_id": "lab", "content": body.decode()}],
+        {"lab:uncited": [release]}, {release: 0}, protocol="logical", status=status,
+    )
+    run.claim(request, ["lab:not_released"])
+    run.write()
+    report = review_grounding(tmp_path)
+    result, = report.claims
+    assert result.request_status == "logical"
+    assert result.cited[0].visibility == "unconfirmed"
+    binding, = result.received
+    assert binding.visibility == "unconfirmed" and binding.origin_status == "resolved"
+    assert binding.release_ids == [release] and result.unconfirmed_received_ids == ["lab:uncited"]
+    assert (report.status, report.reason) == ("incomplete", "request_logical")
+
+
+def test_logical_request_without_any_evidence_is_still_incomplete(tmp_path):
+    run = SyntheticRun(tmp_path, 2)
+    run.claim(run.request([], {}, {}, protocol="logical"), [])
+    run.write()
+    report = review_grounding(tmp_path)
+    assert report.claims[0].request_status == "logical"
+    assert (report.status, report.reason) == ("incomplete", "request_logical")

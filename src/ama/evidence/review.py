@@ -11,11 +11,19 @@ from typing import Literal
 
 from pydantic import Field, JsonValue, model_validator
 
-from .contracts import Identifier, _Contract
+from .contracts import Identifier, ImageAnnotation, _Contract
 from .records import (
     ClaimEvent, DelegationEvent, EvidenceOrigin, EvidenceSource, GroundingRecords, HandoffEvent,
     ImageSelector, JsonSelector, ReleaseEvent, RequestEvent, Selector, SourceMapper, TableSelector, TextSelector,
 )
+
+
+OriginStatus = Literal["resolved", "unsupported", "unavailable"]
+
+
+class OriginBinding(_Contract):
+    origin: EvidenceOrigin
+    status: OriginStatus
 
 
 class EvidenceBinding(_Contract):
@@ -24,20 +32,26 @@ class EvidenceBinding(_Contract):
     release_ids: list[Identifier] = Field(default_factory=list)
     source: EvidenceSource | None = None
     source_status: Literal["resolved", "missing", "invalid", "ambiguous", "unsupported", "unavailable"] = "unavailable"
-    origin: EvidenceOrigin | None = None
-    origin_status: Literal["not_mapped", "resolved", "unsupported", "unavailable"] = "not_mapped"
+    origins: list[OriginBinding] = Field(default_factory=list)
+    origin_status: OriginStatus | Literal["not_mapped"] = "not_mapped"
     claim_event_id: Identifier | None = None
     handoff_status: Literal["direct", "verified", "missing", "ambiguous"] | None = None
     handoff_id: Identifier | None = None
     child_claim_ids: list[Identifier] = Field(default_factory=list)
 
 
+class LegacyBoxImage(_Contract):
+    status: Literal["associated", "unconfirmed"]
+    evidence_id: Identifier | None = None
+
+
 class ClaimReplay(_Contract):
     claim: ClaimEvent
-    request_status: Literal["verified", "unavailable"]
+    request_status: Literal["verified", "logical", "unavailable"]
     cited: list[EvidenceBinding]
     received: list[EvidenceBinding]
     unconfirmed_received_ids: list[Identifier] = Field(default_factory=list)
+    legacy_box_image: LegacyBoxImage | None = None
 
 
 class ReviewSummary(_Contract):
@@ -143,8 +157,8 @@ def _verify_selector(raw, selector):
             (row for index, row in enumerate(csv.reader(StringIO(raw.decode("utf-8-sig"))), 1)
              if index == selector.row), None,
         )
-        if row is None or len(row) < selector.column:
-            raise ValueError("table cell is out of bounds")
+        if row is None or (selector.column is not None and len(row) < selector.column):
+            raise ValueError("table selector is out of bounds")
 
 
 def _image_origin(records, source):
@@ -169,6 +183,20 @@ def _image_origin(records, source):
     )
 
 
+def _legacy_box_image(claim: ClaimEvent, cited: list[EvidenceBinding]) -> LegacyBoxImage | None:
+    if not any(not isinstance(box, ImageAnnotation) for box in claim.boxes):
+        return None
+    images = {
+        binding.evidence_id for binding in cited
+        if binding.source is not None and (
+            isinstance(binding.source.selector, ImageSelector) or binding.source.media.startswith("image/")
+        )
+    }
+    if len(images) == 1 and all(binding.source_status == "resolved" for binding in cited):
+        return LegacyBoxImage(status="associated", evidence_id=next(iter(images)))
+    return LegacyBoxImage(status="unconfirmed")
+
+
 class GroundingQuery:
     """Ask what an assertion cited and what material its request received."""
 
@@ -181,7 +209,7 @@ class GroundingQuery:
         if not isinstance(claim, ClaimEvent) or claim.episode_id != episode_id:
             raise ValueError("unknown claim in the requested episode")
         request = self.records.events.get(claim.request_id)
-        if (isinstance(request, RequestEvent) and request.status == "received"
+        if (isinstance(request, RequestEvent) and (request.status == "received" or request.protocol == "logical")
                 and request.seq < claim.seq and request.episode_id == claim.episode_id
                 and request.agent_id == claim.agent_id and request.turn_id == claim.turn_id):
             try:
@@ -190,20 +218,22 @@ class GroundingQuery:
                 if isinstance(messages, list) and all(isinstance(message, dict) for message in messages):
                     ids = dict.fromkeys([*claim.evidence_ids, *request.releases])
                     bindings = {eid: self._binding(eid, request, messages) for eid in ids}
+                    cited = [bindings[eid] for eid in claim.evidence_ids]
                     return ClaimReplay(
-                        claim=claim, request_status="verified",
-                        cited=[bindings[eid] for eid in claim.evidence_ids],
-                        received=[bindings[eid] for eid in request.releases if bindings[eid].visibility == "confirmed"],
+                        claim=claim, request_status="logical" if request.protocol == "logical" else "verified",
+                        cited=cited,
+                        received=[bindings[eid] for eid in request.releases if bindings[eid].release_ids],
                         unconfirmed_received_ids=[
                             eid for eid in request.releases if bindings[eid].visibility != "confirmed"
                         ],
+                        legacy_box_image=_legacy_box_image(claim, cited),
                     )
             except (OSError, ValueError, TypeError, AttributeError):
                 pass
+        cited = [EvidenceBinding(evidence_id=eid, visibility="unconfirmed") for eid in claim.evidence_ids]
         return ClaimReplay(
             claim=claim, request_status="unavailable",
-            cited=[EvidenceBinding(evidence_id=eid, visibility="unconfirmed") for eid in claim.evidence_ids],
-            received=[],
+            cited=cited, received=[], legacy_box_image=_legacy_box_image(claim, cited),
         )
 
     def _binding(self, eid, request, messages):
@@ -217,9 +247,13 @@ class GroundingQuery:
                     and _sent(messages, request.positions.get(release_id), release)):
                 releases.append(release)
         if not releases:
-            return EvidenceBinding(evidence_id=eid, visibility="unconfirmed" if candidate_ids else "not_visible")
+            return EvidenceBinding(
+                evidence_id=eid, visibility="unconfirmed" if candidate_ids or request.protocol == "logical"
+                else "not_visible",
+            )
         binding = EvidenceBinding(
-            evidence_id=eid, visibility="confirmed", release_ids=[release.event_id for release in releases],
+            evidence_id=eid, visibility="unconfirmed" if request.protocol == "logical" else "confirmed",
+            release_ids=[release.event_id for release in releases],
         )
         self._bind_handoff(binding, releases)
         source = releases[0].source
@@ -242,30 +276,55 @@ class GroundingQuery:
             binding.source_status = "unsupported"
         except (ValueError, OSError, KeyError, IndexError, TypeError):
             binding.source_status = "invalid"
-        if binding.source_status in {"resolved", "unsupported"}:
-            self._bind_origin(binding, source)
+        self._bind_origin(binding, source)
         return binding
 
-    def _bind_origin(self, binding, source):
+    def _bind_origin(self, binding: EvidenceBinding, source: EvidenceSource) -> None:
+        mapped: list[EvidenceOrigin] = []
+        statuses: set[OriginStatus] = set()
+        can_map_snapshot = binding.source_status in {"resolved", "unsupported"}
         try:
-            if self.source_mapper is not None:
-                binding.origin = self.source_mapper(source)
-            if binding.origin is None and source.origin is not None:
-                origin = source.origin
-                raw = self.records.blob(origin.sha256)
-                if _needs_selector_adapter(origin.selector):
-                    binding.origin_status = "unsupported"
-                    return
-                _verify_selector(raw, origin.selector)
-                binding.origin = origin
-            if binding.origin is None and isinstance(source.selector, ImageSelector) and source.selector.to_original:
-                binding.origin = _image_origin(self.records, source)
-            if binding.origin is not None:
-                binding.origin_status = "resolved"
+            if can_map_snapshot and self.source_mapper is not None:
+                candidates = self.source_mapper(source, self.records.blob)
+                if not isinstance(candidates, list) or any(not isinstance(item, EvidenceOrigin) for item in candidates):
+                    raise TypeError("a SourceMapper must return a list of EvidenceOrigin")
+                mapped = candidates
         except ImportError:
-            binding.origin_status = "unsupported"
+            statuses.add("unsupported")
         except (OSError, ValueError, KeyError, IndexError, TypeError):
-            binding.origin_status = "unavailable"
+            statuses.add("unavailable")
+
+        binding.origins = [self._origin_binding(origin, mapped=True) for origin in mapped]
+        binding.origins.extend(
+            self._origin_binding(origin, mapped=False) for origin in source.origins if origin not in mapped
+        )
+        if (can_map_snapshot and not binding.origins and not statuses
+                and isinstance(source.selector, ImageSelector) and source.selector.to_original):
+            try:
+                binding.origins.append(OriginBinding(origin=_image_origin(self.records, source), status="resolved"))
+            except ImportError:
+                statuses.add("unsupported")
+            except (OSError, ValueError, KeyError, IndexError, TypeError):
+                statuses.add("unavailable")
+        statuses.update(item.status for item in binding.origins)
+        binding.origin_status = next(
+            (status for status in ("unavailable", "unsupported", "resolved") if status in statuses), "not_mapped",
+        )
+
+    def _origin_binding(self, origin: EvidenceOrigin, *, mapped: bool) -> OriginBinding:
+        status: OriginStatus = "resolved"
+        try:
+            raw = self.records.blob(origin.sha256)
+            if not mapped:
+                if _needs_selector_adapter(origin.selector):
+                    status = "unsupported"
+                else:
+                    _verify_selector(raw, origin.selector)
+        except ImportError:
+            status = "unsupported"
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            status = "unavailable"
+        return OriginBinding(origin=origin, status=status)
 
     def _bind_claim(self, binding, source, raw, request):
         prior = self.records.events.get(source.claim_event_id)
@@ -324,6 +383,8 @@ def review_grounding(run_dir: Path, *, source_mapper: SourceMapper | None = None
     reason = records.reason
     if not reason and any(row.request_status == "unavailable" for row in rows):
         reason = "request_unavailable"
+    if not reason and any(row.request_status == "logical" for row in rows):
+        reason = "request_logical"
     if not reason and any(
         event.kind == "invalid_claims" and event.model_extra.get("stage") == "final"
         for event in records.events.values()
@@ -339,7 +400,9 @@ def review_grounding(run_dir: Path, *, source_mapper: SourceMapper | None = None
     summary = ReviewSummary(
         claims=len(rows), citations=len(cited),
         confirmed_citations=sum(binding.visibility == "confirmed" for binding in cited),
-        resolved_citations=sum(binding.source_status == "resolved" for binding in cited),
+        resolved_citations=sum(
+            binding.visibility == "confirmed" and binding.source_status == "resolved" for binding in cited
+        ),
     )
     return GroundingReviewReport(
         run_id=records.manifest.run_id, ledger_version=records.manifest.grounding_schema_version,
