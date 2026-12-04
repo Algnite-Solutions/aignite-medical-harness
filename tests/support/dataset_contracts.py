@@ -242,3 +242,66 @@ def medxpertqa_mm(root, monkeypatch, *, test_count=100):
     return source, cohort, {}
 
 BUILDERS['medxpertqa-mm'] = medxpertqa_mm
+
+
+def agentclinic(root, monkeypatch):
+    from ama.importers.agentclinic import import_agentclinic
+
+    raw = root / "agentclinic.jsonl"
+    with raw.open("w", encoding="utf-8") as stream:
+        for index in range(1, 16):
+            row = {"OSCE_Examination": {"Objective_for_Doctor": f"Synthetic presentation {index}",
+                   "Patient_Actor": {"History": f"Private history {index}"},
+                   "Physical_Examination_Findings": {"Vitals": f"Vital findings {index}"},
+                   "Test_Results": {"Test A": f"Test findings {index}"},
+                   "Correct_Diagnosis": f"Scoring-only diagnosis {index}"}}
+            stream.write(json.dumps(row) + "\n")
+    source = root / "imported"
+    import_agentclinic(raw, source)
+    return source, source / "cohort-lock.json", {}
+
+
+BUILDERS['agentclinic-medqa'] = agentclinic
+
+
+def agentclinic_variant(name):
+    def build(root, monkeypatch):
+        from ama.importers.agentclinic_variants import LANGUAGES, import_variant
+
+        source = root / 'raw.jsonl'
+        rows = []
+        images = root / 'images'
+        if name == 'agentclinic-nejm':
+            from PIL import Image
+
+            images.mkdir()
+            for index in range(10):
+                media = f'IC{index:04d}'
+                Image.new('RGB', (2, 2), (index, 0, 0)).save(images / f'{index + 1:03d}_{media}.jpg')
+                rows.append({'image_url': f'https://example.invalid/?id={media}',
+                             'question': f'Unreleased full vignette {index}',
+                             'patient_info': f'Private patient history {index}', 'physical_exams': f'Exam evidence {index}',
+                             'answers': [{'text': f'Scoring-only diagnosis {index}', 'correct': True},
+                                         {'text': 'Unreleased distractor', 'correct': False}]})
+        else:
+            locales = [(pair, language) for pair in range(3) for language in LANGUAGES] if name.endswith('-lang') else [(i, None) for i in range(10)]
+            for index, (pair, language) in enumerate(locales):
+                row = {'OSCE_Examination': {'Objective_for_Doctor': f'Synthetic presentation {index}',
+                       'Patient_Actor': {'History': f'Private history {index}'},
+                       'Physical_Examination_Findings': {} if name.endswith('-mimiciv') else {'Vitals': f'Exam evidence {index}'},
+                       'Test_Results': {'Test A': f'Test findings {index}'},
+                       'Correct_Diagnosis': f'Scoring-only diagnosis {index}'}}
+                if name.endswith('-spec'):
+                    row.update(specialty='Internal Medicine', id=f'spec-{index}')
+                if language:
+                    row.update(id=f'lang-{pair}-{language}', language=language, pair_id=f'pair-{pair}')
+                rows.append(row)
+        source.write_text(''.join(json.dumps(row) + '\n' for row in rows), encoding='utf-8')
+        imported = root / 'imported'
+        import_variant(name, source, imported)
+        return imported, imported / 'cohort-lock.json', {}
+    return build
+
+
+for name in ('agentclinic-mimiciv', 'agentclinic-spec', 'agentclinic-lang', 'agentclinic-nejm'):
+    BUILDERS[name] = agentclinic_variant(name)

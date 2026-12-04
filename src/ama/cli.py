@@ -68,6 +68,9 @@ def main(argv=None):
     # Regression preflight must not load .env, instantiate models or run tools.
     import sys
     arguments = sys.argv[1:] if argv is None else argv
+    if arguments and arguments[0] == 'agentclinic':
+        from .agentclinic import main as agentclinic_main
+        return agentclinic_main(arguments[1:])
     if arguments and arguments[0] == 'regression':
         from .regression.cli import main as regression_main
         return regression_main(arguments[1:])
@@ -109,6 +112,7 @@ def main(argv=None):
     sub.add_parser("tools", help="versioned remote tools init / check / serve / probe")
     sub.add_parser("deployment", help="explicit isolated tools candidate plan / deploy / status / stop")
     sub.add_parser("regression", help="offline list / check / prepare (see ama regression --help)")
+    sub.add_parser("agentclinic", help="run AgentClinic interactive cases and MedQA tool pilots")
     from .importers import register_importers
     importer = sub.add_parser("import")
     register_importers(importer.add_subparsers(dest="import_kind", required=True))

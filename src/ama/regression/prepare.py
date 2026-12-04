@@ -128,6 +128,29 @@ def frozen_selection(source, benchmark, suite, source_lock, manifest=None, trust
             hpi = ep.turns[0].evidence[0]
             require(hpi.id == 'hpi' and hpi.text == cases[eid]['hpi'], 'tool_data_invalid')
             require({row['itemid'] for row in cases[eid]['labs']} <= mapped, 'tool_data_invalid')
+    elif benchmark.startswith('agentclinic-'):
+        require(suite == 'sample' and frozen.get('version') == spec.sample_version, 'source_scope_invalid')
+        require(frozen.get('schema') == 'ama-regression-cohort-v1' and frozen.get('benchmark') == benchmark
+                and frozen.get('suite') == suite and frozen.get('scorer') == spec.scorer)
+        ids = frozen['episode_ids']
+        report = read_json(source / 'import_report.json')
+        require(ids == ds.info.splits.get('pilot') == report['pilot_ids']
+                and len(ids) == spec.sample_count and frozen.get('source_sha256') == report['source_sha256'],
+                'source_scope_invalid')
+        from ..importers.agentclinic import ROLE_FILE
+        with (source / ROLE_FILE).open(encoding='utf-8') as stream:
+            roles = [json.loads(line) for line in stream]
+        require(len(roles) == len(ds.episodes) and [row['id'] for row in roles] == [ep.id for ep in ds.episodes],
+                'tool_data_invalid')
+        require(all(set(row) <= {'id', 'patient', 'exams', 'tests', 'language', 'image'}
+                    and all(isinstance(row.get(key), dict) for key in ('patient', 'exams', 'tests')) for row in roles),
+                'tool_data_invalid')
+        if benchmark == 'agentclinic-nejm':
+            from ..importers.agentclinic_variants import IMAGE_MANIFEST
+            manifest_images = read_json(source / IMAGE_MANIFEST)
+            require({row.get('image') for row in roles} == manifest_images.keys(), 'tool_data_invalid')
+            for path, expected in manifest_images.items():
+                require(digest(artifact_file(source / 'artifacts', path)) == expected, 'artifact_identity_drift')
     else:
         # Additional registered tasks use an explicitly supplied, reviewed cohort,
         # never a limit, seed or implicit directory selection.

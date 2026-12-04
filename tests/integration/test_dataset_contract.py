@@ -104,6 +104,12 @@ def test_import_prepare_check_fake_run_standard_eval(name, tmp_path, monkeypatch
                 answer = original.targets[episode.id].turns[turn.id]['answer']
                 if name == 'mimic-cdm':
                     replies.append(calls(call('physical_examination', '{}')))
+                if name.startswith('agentclinic-'):
+                    replies.append(calls(call('ask_patient', '{"question":"History"}', id='patient')))
+                    test = 'Findings' if name == 'agentclinic-nejm' else 'Test A'
+                    replies.append(calls(call('request_test', json.dumps({'test': test}), id='test')))
+                    if name == 'agentclinic-nejm':
+                        replies.append(calls(call('request_image', '{}', id='image')))
             replies.append(decision(turn.id, answer))
     run = execute(runtime, FakeModel(*replies), runs_root=tmp_path / 'runs', tools_path=tools_path)
     # References enter the score-only projection after fake inference completes.
@@ -131,6 +137,19 @@ def test_import_prepare_check_fake_run_standard_eval(name, tmp_path, monkeypatch
         tool_lock = read_json(out / 'tools/tool-data.json')
         assert set(tool_lock['files']) == {'patients.jsonl', 'cases.jsonl'}
         assert tool_lock['files']['patients.jsonl'] == digest(source / 'patients.jsonl')
+    if name.startswith('agentclinic-'):
+        count = len(original.episodes)
+        assert scored['aggregate']['exact_diagnosis_match'] == {'num': count, 'den': count, 'value': 1}
+        assert 'Scoring-only diagnosis' not in '\n'.join(
+            str(message.get('content')) for history in histories.values() for message in history if message['role'] != 'assistant')
+        if name == 'agentclinic-nejm':
+            for history in histories.values():
+                image_attachments = [part for msg in history if isinstance(msg['content'], list)
+                                     for part in msg['content'] if part['type'] == 'image']
+                assert len(image_attachments) == 1
+                released_at = next(i for i, msg in enumerate(history) if msg.get('tool_call_id') == 'image')
+                assert all(not any(part['type'] == 'image' for part in msg['content'])
+                           for msg in history[:released_at] if isinstance(msg['content'], list))
 
 
 def test_standard_layout_rejects_incomplete_overwrite_drift_and_other_suite(tmp_path, monkeypatch):

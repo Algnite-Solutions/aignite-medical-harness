@@ -22,6 +22,11 @@ Mac 可使用 `/Volumes/nas-data`，Spark 可使用 `/mnt/nas/data`。旧配置�
 
 | benchmark | sample | full | 默认执行 |
 |---|---|---|---|
+| agentclinic-medqa | 第 6–15 例；第 1–5 例用于开发 | 未准备 | 关闭；可显式本地执行 |
+| agentclinic-mimiciv | 10，按来源排序 | 未准备 | 关闭；限有资质的本地执行 |
+| agentclinic-spec | 10，按来源排序 | 未准备 | 关闭；可显式本地执行 |
+| agentclinic-lang | 14，两个完整七语配对 | 未准备 | 关闭；可显式本地执行 |
+| agentclinic-nejm | 10，按需释放原图 | 未准备 | 关闭；可显式本地执行 |
 | mimic-cdm | 100，四组各 25；interactive | 未准备，未授权扩展到 2400 | 开启，需配置模型及预算 |
 | mimic-cxr | findings100-v1，100 / 164 张图 | findings-test-v1，2138 / 3506 张图 | 同上 |
 | pathvqa | pr100，49 binary / 51 open | 固定来源 test 6719 | 同上 |

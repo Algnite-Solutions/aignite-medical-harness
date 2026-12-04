@@ -139,6 +139,9 @@ def score_rocov2(dataset: Dataset, decisions: dict[str, list[dict[str, Any]]], *
 
 
 
+from functools import partial
+from .importers.agentclinic import (SCORER as AGENTCLINIC_SCORER, VARIANT_SCORER as AGENTCLINIC_VARIANT_SCORER,
+                                    score_exact as score_agentclinic_exact)
 from .importers.mimic_cdm import score_mimic_cdm
 from .importers.mimic_cdm_benchmark import score_mimic_cdm_open
 from .importers.medagentbench import score_medagentbench
@@ -154,6 +157,8 @@ from .medframeqa_score import score_medframeqa
 
 REGISTRY = {VQA_RAD_SCORER: score_vqa_rad, "medframeqa_v1": score_medframeqa, "rocov2": score_rocov2, "unscored": score_unscored,
             PMC_VQA_SCORER: score_pmc_vqa,
+            AGENTCLINIC_SCORER: score_agentclinic_exact,
+            AGENTCLINIC_VARIANT_SCORER: partial(score_agentclinic_exact, scorer=AGENTCLINIC_VARIANT_SCORER),
             "mimic_cdm": score_mimic_cdm, "mimic_cdm_open": score_mimic_cdm_open,
             SYMPTOM2DISEASE_SCORER: score_symptom2disease,
             CXR_REPORT_SCORER: score_mimic_cxr_report,

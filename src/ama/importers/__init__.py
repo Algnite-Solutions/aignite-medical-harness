@@ -16,7 +16,7 @@ class ImportCommand(NamedTuple):
 
 def register_importers(subparsers: Any) -> None:
     """Register each importer's arguments and handler in one explicit catalog."""
-    from . import (medagentbench, medframeqa, medxpertqa_mm, mimic_cdm, mimic_cxr_cli, pathvqa,
+    from . import (agentclinic, agentclinic_variants, medagentbench, medframeqa, medxpertqa_mm, mimic_cdm, mimic_cxr_cli, pathvqa,
                    rocov2_cli, slake, symptom2disease, vqa_rad)
     from ..catalog import REGISTRY
     from . import pmc_vqa
@@ -24,6 +24,7 @@ def register_importers(subparsers: Any) -> None:
     commands = (
         ImportCommand("pmc-vqa", pmc_vqa.configure_cli, pmc_vqa.import_from_cli),
         ImportCommand("vqa-rad", vqa_rad.configure_cli, vqa_rad.import_from_cli),
+        ImportCommand("agentclinic-medqa", agentclinic.configure_cli, agentclinic.import_from_cli),
         ImportCommand("medframeqa", medframeqa.configure_cli, medframeqa.import_from_cli),
         ImportCommand("medxpertqa-mm", medxpertqa_mm.configure_cli, medxpertqa_mm.import_from_cli),
         ImportCommand("mimic-cxr", mimic_cxr_cli.configure_cli,
@@ -38,6 +39,8 @@ def register_importers(subparsers: Any) -> None:
         ImportCommand('mimic-cdm', mimic_cdm.configure_cli, mimic_cdm.import_from_cli),
         ImportCommand('medagentbench', medagentbench.configure_cli, medagentbench.import_from_cli),
     )
+    commands += tuple(ImportCommand(name, agentclinic_variants.configure_cli, agentclinic_variants.import_from_cli)
+                      for name in agentclinic_variants.SOURCE_FILES)
     if {command.name for command in commands} != set(REGISTRY):
         raise ValueError('Every importer must declare a catalog benchmark and both suite statuses')
     for command in commands:
