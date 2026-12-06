@@ -155,7 +155,8 @@ def run(dataset, lock_path, root, config_path, alias, *, acknowledge_interrupted
         "interval_seconds": 1, "max_attempts": 3,
         "decision_prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
         "code_identity": {p: digest(code_root / p) for p in
-            ("scripts/slake.py", "src/ama/runner.py", "src/ama/model.py", "src/ama/slake_score.py")}}
+            ("scripts/slake.py", "src/ama/runner.py", "src/ama/model.py", "src/ama/importers/slake.py",
+             "src/ama/task_metrics.py", "src/ama/scorer.py")}}
     freeze(batch / "protocol.json", protocol)
     state = batch_state(batch, lock, alias, model.config)
     for records in state.values():

@@ -79,7 +79,8 @@ def run(dataset: Path, lock_path: Path, root: Path, config_path: Path, alias: st
                 "lock_sha256": digest(lock_path),
                 "code_sha256": canonical({name: digest(Path(__file__).resolve().parents[1] / name)
                                            for name in ("scripts/pathvqa.py", "src/ama/runner.py",
-                                                        "src/ama/pathvqa_score.py", "src/ama/model.py")})}
+                                                        "src/ama/importers/pathvqa.py", "src/ama/task_metrics.py",
+                                                        "src/ama/scorer.py", "src/ama/model.py")})}
     ppath = batch / "protocol.json"
     if ppath.exists():
         existing = json.loads(ppath.read_text(encoding="utf-8"))

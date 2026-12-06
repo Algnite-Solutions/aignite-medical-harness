@@ -143,13 +143,16 @@ from .importers.mimic_cdm import score_mimic_cdm
 from .importers.mimic_cdm_benchmark import score_mimic_cdm_open
 from .importers.medagentbench import score_medagentbench
 from .importers.symptom2disease import SCORER as SYMPTOM2DISEASE_SCORER, score_symptom2disease
-from .vqa_rad_score import SCORER as VQA_RAD_SCORER, score_vqa_rad
+from .importers.vqa_rad import SCORER as VQA_RAD_SCORER, score_vqa_rad
 from .cxr_report import SCORER as CXR_REPORT_SCORER, score_mimic_cxr_report
 from .cxr_report_v2 import SCORER as CXR_V2_SCORER, score_mimic_cxr_report_v2
-from .pathvqa_score import score_pathvqa
-from .slake_score import score_slake
+from .importers.pathvqa import score_pathvqa
+from .importers.slake import score_slake
+from .task_metrics import score_classification, score_closed_qa_choice, score_open_qa
 
 REGISTRY = {VQA_RAD_SCORER: score_vqa_rad, "rocov2": score_rocov2, "unscored": score_unscored,
+            "open_qa_v1": score_open_qa, "closed_qa_choice_v1": score_closed_qa_choice,
+            "classification_top1_v1": score_classification,
             "mimic_cdm": score_mimic_cdm, "mimic_cdm_open": score_mimic_cdm_open,
             SYMPTOM2DISEASE_SCORER: score_symptom2disease,
             CXR_REPORT_SCORER: score_mimic_cxr_report,

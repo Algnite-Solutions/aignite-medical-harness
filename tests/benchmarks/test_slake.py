@@ -9,11 +9,10 @@ import pytest
 from PIL import Image
 
 from ama.data import load_dataset, validate_dataset
-from ama.importers.slake import REPOSITORY, REVISION, digest, import_slake, write_json
+from ama.importers.slake import REPOSITORY, REVISION, digest, import_slake, score_slake, write_json
 from ama.model import ModelError
 from ama.runner import execute
 from ama.slake_prompt import SLAKE_STRING_ANSWER_PROMPT
-from ama.slake_score import score_slake
 from scripts import slake
 
 

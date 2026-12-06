@@ -10,9 +10,9 @@ import pytest
 from PIL import Image
 
 from ama.data import load_dataset, validate_dataset
-from ama.importers.pathvqa import REPOSITORY, REVISION, import_pathvqa as _import_pathvqa
-from ama.pathvqa_score import _f1, normalize_answer, score_pathvqa
+from ama.importers.pathvqa import REPOSITORY, REVISION, import_pathvqa as _import_pathvqa, score_pathvqa
 from ama.runner import execute
+from ama.task_metrics import normalize_answer, token_f1
 
 
 def _source(tmp_path, open_answer="bright red"):
@@ -215,8 +215,8 @@ def test_binary_label_contract(tmp_path, answer, expected, valid):
 def test_lexical_normalization_and_multiset_f1():
     assert normalize_answer("ＹＥＳ！") == "yes"
     assert normalize_answer("...？") == ""
-    assert _f1("red red", "red blue") == 0.5
-    assert _f1("red red", "red") == 2 / 3
+    assert token_f1("red red", "red blue") == 0.5
+    assert token_f1("red red", "red") == 2 / 3
 
 
 

@@ -294,3 +294,54 @@ def test_bad_visible_data_rejected_before_inference(tmp_path):
     with pytest.raises(ValueError, match="unsafe"):
         execute(root, model, runs_root=tmp_path / "runs")
     assert model.requests == []
+
+
+@pytest.mark.parametrize("scorer, rules, target, hit, miss, metric, partial_f1", [
+    ("open_qa_v1", {}, {"answer": "left lung"}, "Left lung.", "lung", "exact_match", 2 / 3),
+    ("open_qa_v1", {}, {"answer": "HER2+"}, "her2 +.", "HER2 −", "exact_match", 0),
+    ("open_qa_v1", {}, {"answer": "right sided"}, "right-sided", "left-sided", "exact_match", 0.5),
+    ("open_qa_v1", {}, {"answer": "well defined"}, "well-defined", "ill-defined", "exact_match", 0.5),
+    ("open_qa_v1", {}, {"answer": "5-10"}, "5 - 10", "5 - 11", "exact_match", 0),
+    ("open_qa_v1", {}, {"answer": "0.5-1.5"}, "0.5 – 1.5", "0.5-1.6", "exact_match", 0),
+    ("open_qa_v1", {}, {"answer": "≤-5"}, "<= − 5", "≤ 5", "exact_match", 0),
+    ("open_qa_v1", {}, {"answer": "<5"}, "< 5.", "> 5", "exact_match", 0),
+    ("open_qa_v1", {}, {"answer": ">5"}, "＞5", "<5", "exact_match", 0),
+    ("open_qa_v1", {}, {"answer": "≠5"}, "!= 5", "=5", "exact_match", 0),
+    ("closed_qa_choice_v1", {}, {"options": ["A", "B"], "answer": {"choice": "B"}},
+     {"choice": "B"}, "A", "accuracy", None),
+    ("classification_top1_v1", {"labels": ["clear", "opacity"]}, {"answer": {"label": "opacity"}},
+     {"label": "opacity"}, "clear", "accuracy", None),
+    ("classification_top1_v1", {"labels": ["clear", "opacity"]}, {"answer": {"label": "opacity"}},
+     {"label": "opacity"}, {"wrong_key": "opacity"}, "accuracy", None),
+    ("classification_top1_v1", {"labels": ["clear", "opacity"]}, {"answer": {"label": "opacity"}},
+     {"label": "opacity"}, {"label": "opacity", "extra": 1}, "accuracy", None),
+    ("classification_top1_v1", {"labels": ["clear", "opacity"]}, {"answer": {"label": "opacity"}},
+     {"label": "opacity"}, {"label": 123}, "accuracy", None),
+])
+def test_shared_task_metrics_from_eval_json(tmp_path, scorer, rules, target, hit, miss, metric, partial_f1):
+    ids = ["correct", "incorrect", "failed", "missing"]
+    episodes = [{"id": eid, "turns": [{"id": "t1", "evidence": []}]} for eid in ids]
+    write_dataset(tmp_path, episodes, [{"id": eid, "turns": {"t1": target}} for eid in ids])
+    (tmp_path / "eval.json").write_text(json.dumps({"scorer": scorer, "rules": rules}))
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "manifest.json").write_text(json.dumps({
+        "mode": "run", "run_id": "fixture", "model": "fixture", "dataset_dir": str(tmp_path),
+        "episode_ids": ids, "expected_turns": {eid: ["t1"] for eid in ids}, "output_contract_version": 3,
+    }))
+    submitted = [
+        {"episode_id": eid, "turn_id": "t1", "decision": {"answer": answer}, "termination": termination}
+        for eid, answer, termination in [("correct", hit, "completed"), ("incorrect", miss, "completed"),
+                                         ("failed", hit, "api_error")]
+    ]
+    (run / "decisions.jsonl").write_text("\n".join(json.dumps(row) for row in submitted))
+    assert main(["eval", str(run)]) == 0
+    result = json.loads((run / "metrics.json").read_text())["scored"]
+    assert result["scorer"] == scorer
+    assert result["aggregate"][metric] == {"num": 1, "den": 4, "value": 0.25}
+    if partial_f1 is not None:
+        assert result["aggregate"]["token_f1"]["value"] == pytest.approx((1 + partial_f1) / 4)
+    if scorer == "classification_top1_v1":
+        assert result["per_episode"]["correct"]["answer_is_object"] is True
+        assert result["per_episode"]["incorrect"]["answer_is_object"] is False
+        assert result["aggregate"]["answer_object_format"]["num"] == 2
