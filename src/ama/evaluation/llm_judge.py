@@ -1,0 +1,210 @@
+"""Offline-compatible LLM-as-a-judge metric satisfying Metric[str, str]."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any, Literal
+
+from ..model import image as image_part
+
+JudgeMode = Literal["rubric", "medval_risk"]
+
+MEDVAL_RISK_SCORES: dict[int, float] = {1: 1.0, 2: 0.75, 3: 0.25, 4: 0.0}
+MEDVAL_RISK_VERDICTS: dict[int, str] = {
+    1: "no_error",
+    2: "low_risk",
+    3: "moderate_risk",
+    4: "high_risk",
+}
+RUBRIC_SCORES: dict[str, float] = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}
+
+_PROMPTS: dict[JudgeMode, str] = {
+    "rubric": (
+        "You are a clinical evaluation judge. Compare the candidate answer against the reference answer.\n"
+        "Treat the reference answer as ground truth; do not override it even if an image is provided.\n"
+        'Return ONLY a JSON object: {"verdict": "correct"|"partial"|"incorrect", '
+        '"reason": "<brief justification>"}.'
+    ),
+    "medval_risk": (
+        "You are a clinical safety evaluator using the MedVAL 4-level risk rubric "
+        "(1=no clinically significant error, 2=low risk, 3=moderate risk, 4=high/severe risk).\n"
+        'Return ONLY a JSON object: {"risk_level": 1|2|3|4, "error_type": "<category or none>", '
+        '"reason": "<brief justification>"}.'
+    ),
+}
+
+_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
+_RISK_LEVEL_RE = re.compile(r"\brisk[ _-]?level\s*[:=]\s*([1-4])\b", re.IGNORECASE)
+_THOUGHT_RE = re.compile(
+    r"<unused94>thought\b.*?<unused95>|<think>.*?</think>",
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+def _strip_thoughts(raw: str) -> str:
+    return _THOUGHT_RE.sub("", raw).strip()
+
+
+def _extract_json_object(raw: str) -> dict[str, Any]:
+    """Extract a JSON object from plain text or a fenced ```json block."""
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("empty judge output")
+    text = _strip_thoughts(raw)
+    if not text:
+        raise ValueError("empty judge output")
+    match = _FENCE_RE.search(text)
+    candidates = [match.group(1)] if match else []
+    candidates.append(text)
+    start, end = text.find("{"), text.rfind("}")
+    if start != -1 and end > start:
+        candidates.append(text[start : end + 1])
+    for candidate in candidates:
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    raise ValueError(f"malformed judge JSON output: {text[:200]!r}")
+
+
+def _extract_reason(payload: dict[str, Any]) -> str:
+    reason = payload["reason"] if "reason" in payload else payload.get("reasoning", "")
+    if not isinstance(reason, str):
+        raise ValueError("judge reason must be a string")
+    return reason
+
+
+class LLMJudge:
+    """LLM-based clinical answer judge implementing Metric[str, str]."""
+
+    def __init__(
+        self,
+        model: Any,
+        *,
+        mode: JudgeMode = "rubric",
+        system_prompt: str | None = None,
+        max_retries: int = 0,
+    ) -> None:
+        if mode not in _PROMPTS:
+            raise ValueError(f"unsupported judge mode: {mode!r}")
+        if not (hasattr(model, "complete") or callable(model)):
+            raise TypeError("model must provide .complete(messages) or be callable")
+        if isinstance(max_retries, bool) or not isinstance(max_retries, int) or max_retries < 0:
+            raise ValueError("max_retries must be a non-negative integer")
+        self.model = model
+        self.mode: JudgeMode = mode
+        self.system_prompt = _PROMPTS[mode] if system_prompt is None else system_prompt
+        self.max_retries = max_retries
+
+    def _build_messages(
+        self,
+        prediction: str,
+        reference: str,
+        *,
+        question: str | None = None,
+        image_path: str | Path | None = None,
+    ) -> list[dict[str, Any]]:
+        lines = []
+        if question:
+            lines.append(f"Question: {question}")
+        lines.append(f"Reference answer: {reference}")
+        lines.append(f"Candidate answer: {prediction}")
+        text = "\n".join(lines)
+        user_content: str | list[Any] = (
+            [{"type": "text", "text": text}, image_part(image_path)] if image_path is not None else text
+        )
+        return [
+            {"role": "system", "content": self.system_prompt},
+            {"role": "user", "content": user_content},
+        ]
+
+    def _call_model(self, messages: list[dict[str, Any]]) -> str:
+        response = self.model.complete(messages) if hasattr(self.model, "complete") else self.model(messages)
+        if isinstance(response, str):
+            return response
+        if isinstance(response, dict) and isinstance(response.get("content"), str):
+            return response["content"]
+        raise ValueError("judge model returned unsupported response format")
+
+    def _parse(self, raw: str) -> dict[str, Any]:
+        if self.mode == "rubric":
+            payload = _extract_json_object(raw)
+            reason = _extract_reason(payload)
+            verdict = payload.get("verdict")
+            if verdict not in RUBRIC_SCORES:
+                raise ValueError(f"invalid rubric verdict: {verdict!r}")
+            derived_score = RUBRIC_SCORES[verdict]
+            if "score" in payload:
+                score = payload["score"]
+                if isinstance(score, bool) or not isinstance(score, (int, float)):
+                    raise ValueError(f"invalid rubric score: {score!r}")
+                if float(score) != derived_score:
+                    raise ValueError("conflicting verdict and score")
+            return {
+                "score": derived_score,
+                "verdict": verdict,
+                "reason": reason,
+                "raw_output": raw,
+            }
+
+        try:
+            payload = _extract_json_object(raw)
+        except ValueError:
+            if not isinstance(raw, str) or not raw.strip():
+                raise ValueError("empty judge output")
+            match = _RISK_LEVEL_RE.search(raw)
+            if not match:
+                raise
+            risk_level = int(match.group(1))
+            return {
+                "score": MEDVAL_RISK_SCORES[risk_level],
+                "verdict": MEDVAL_RISK_VERDICTS[risk_level],
+                "risk_level": risk_level,
+                "error_type": "",
+                "reason": raw.strip(),
+                "raw_output": raw,
+            }
+
+        reason = _extract_reason(payload)
+        risk_level = payload.get("risk_level")
+        if isinstance(risk_level, bool) or not isinstance(risk_level, int) or risk_level not in MEDVAL_RISK_SCORES:
+            raise ValueError(f"invalid medval_risk level: {risk_level!r}")
+        error_type = payload.get("error_type", "")
+        if not isinstance(error_type, str):
+            raise ValueError("judge error_type must be a string")
+        return {
+            "score": MEDVAL_RISK_SCORES[risk_level],
+            "verdict": MEDVAL_RISK_VERDICTS[risk_level],
+            "risk_level": risk_level,
+            "error_type": error_type,
+            "reason": reason,
+            "raw_output": raw,
+        }
+
+    def judge(
+        self,
+        prediction: str,
+        reference: str,
+        *,
+        question: str | None = None,
+        image_path: str | Path | None = None,
+    ) -> dict[str, Any]:
+        """Evaluate a prediction against a reference and return structured judge metadata."""
+        messages = self._build_messages(prediction, reference, question=question, image_path=image_path)
+        last_error: ValueError | None = None
+        for _ in range(self.max_retries + 1):
+            raw = self._call_model(messages)
+            try:
+                return self._parse(raw)
+            except ValueError as exc:
+                last_error = exc
+        assert last_error is not None
+        raise last_error
+
+    def __call__(self, prediction: str, reference: str, /) -> float:
+        """Score a prediction against a reference (Metric[str, str] interface)."""
+        if not prediction or not reference:
+            return 0.0
+        return self.judge(prediction, reference)["score"]
