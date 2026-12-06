@@ -464,7 +464,8 @@ def write_reports(output, report):
         lines.append(f"| {row['benchmark']} | {row['status']} | {row.get('completed_turns', 0)} / {row.get('expected_turns', '?')} | {row.get('model_calls', 0)} | {row.get('wall_seconds', 0)} |")
     for row in report['benchmarks']:
         scores = {key: value for key, value in row.get('clinical_scores', {}).items()
-                  if key in {'case_mean_score', 'binary_accuracy', 'open_exact_match', 'open_token_f1', 'diagnosis_accuracy'}}
+                  if key in {'case_mean_score', 'binary_accuracy', 'open_exact_match', 'open_token_f1',
+                             'diagnosis_accuracy', 'accuracy', 'exact_match', 'token_f1'}}
         if scores:
             lines += ['', row['benchmark'] + ' clinical scores: ' + json.dumps(scores, sort_keys=True)]
         if row.get('output_diagnostics'):

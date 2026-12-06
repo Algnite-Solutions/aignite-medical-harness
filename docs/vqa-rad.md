@@ -79,7 +79,7 @@ Pinned local HF snapshot + source-manifest.json
   staging does not publish a partial package.
   The same module defines the AutoMedBench answer normalization and final
   heuristic. It uses the shared exact-match and token-F1 metrics in
-  `src/ama/task_metrics.py`.
+  `src/ama/evaluation/`.
 - `scripts/verify_vqa_rad.py`: independently checks questions, answers, source
   row IDs/order, splits, decoded pixels and checksums; oracle/empty checks test
   scoring plumbing, not model performance.

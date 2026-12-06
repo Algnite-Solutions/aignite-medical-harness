@@ -193,7 +193,7 @@ def import_pathvqa(source: Path, out: Path, *, limit_per_split: int | None = Non
             split_ids[f"automedbench_test_{benchmark_count}"] = [split_ids["test"][i] for i in indexes]
         _write_json(stage / "dataset.json", {"schema": "ama-dataset", "name": out.name,
                                                "splits": split_ids})
-        _write_json(stage / "eval.json", {"scorer": "pathvqa_v1"})
+        _write_json(stage / "eval.json", {"scorer": "open_qa"})
         (stage / "instructions.txt").write_text(INSTRUCTIONS, encoding="utf-8")
         report = {"repository": REPOSITORY, "revision": revision, "source_dir": str(source.resolve()),
                   "parquet_files": source_files,
@@ -205,7 +205,7 @@ def import_pathvqa(source: Path, out: Path, *, limit_per_split: int | None = Non
                                    "selected_count": len(indexes), "seed": 42,
                                    "source_indexes": indexes,
                                    "split_name": f"automedbench_test_{benchmark_count}" if indexes else None},
-                  "limit_per_split": limit_per_split, "scorer": "pathvqa_v1"}
+                  "limit_per_split": limit_per_split, "scorer": "open_qa"}
         _write_json(stage / "import_report.json", report)
         write_dataset_cards(stage, name=out.name, source=f"{REPOSITORY}@{revision}",
             license_name="Hugging Face entry marked MIT; underlying image rights require source review.",
@@ -214,7 +214,7 @@ def import_pathvqa(source: Path, out: Path, *, limit_per_split: int | None = Non
             construction_en="One source row is one Episode; image bytes are shared by hash. Answers are evaluator-only.",
             construction_zh="每条原始记录对应一个 Episode；图像按哈希共享，答案仅供评测读取。",
             episodes=report["n_imported"], turns=report["n_imported"],
-            evidence=report["n_imported"], scorer="pathvqa_v1", targets=report["n_targets"],
+            evidence=report["n_imported"], scorer="open_qa", targets=report["n_targets"],
             limitations_en="Lexical metrics do not establish clinical correctness or reproduce the official AutoMedBench score.",
             limitations_zh="词面指标不能证明临床正确性，也不是 AutoMedBench 官方得分。",
             artifacts_en="Image bytes are preserved under artifacts/images; provenance records source rows.",
@@ -237,67 +237,3 @@ def configure_cli(parser: ArgumentParser) -> None:
 def import_from_cli(args: Namespace) -> dict[str, Any]:
     return import_pathvqa(args.source, args.out, limit_per_split=args.limit_per_split,
                           benchmark_count=args.benchmark_count)
-
-
-def score_pathvqa(dataset: Dataset, decisions: dict[str, list[dict[str, Any]]], *, histories=None) -> dict[str, Any]:
-    from ..scorer import expected_rows
-    from ..task_metrics import exact_match, normalize_answer, token_f1
-
-    per_episode = {}
-    counts = {"total": 0, "submitted": 0, "valid_answer": 0, "binary_total": 0,
-              "binary_valid_choice": 0, "binary_correct": 0, "open_total": 0, "open_exact": 0}
-    open_f1 = 0.0
-    for ep in dataset.episodes:
-        target = dataset.targets.get(ep.id)
-        rows = expected_rows(ep, decisions)
-        turns = []
-        for row in rows:
-            gold = (target.turns.get(row["turn_id"]) if target else None) or {}
-            if not gold:
-                raise ValueError(f"missing PathVQA target: {ep.id}/{row['turn_id']}")
-            kind = gold.get("question_type")
-            if kind not in {"binary", "open"}:
-                raise ValueError(f"invalid PathVQA question type: {kind!r}")
-            reference = normalize_answer(gold.get("answer"))
-            if not reference:
-                raise ValueError(f"empty PathVQA reference: {ep.id}/{row['turn_id']}")
-            decision = row.get("decision") or {}
-            raw_answer = decision.get("answer") if isinstance(decision, dict) else None
-            answer = normalize_answer(raw_answer)
-            valid = bool(answer)
-            exact = exact_match(answer, reference)
-            counts["total"] += 1
-            counts["submitted"] += int(row.get("decision") is not None)
-            counts["valid_answer"] += int(valid)
-            entry = {"turn_id": row["turn_id"], "question_type": kind,
-                     "submitted": row.get("decision") is not None, "valid_answer": valid,
-                     "exact_match": exact, "termination": row.get("termination")}
-            if kind == "binary":
-                counts["binary_total"] += 1
-                # Binary output must be exactly one of the two permitted labels.
-                entry["valid_choice"] = answer in {"yes", "no"}
-                entry["correct"] = int(entry["valid_choice"] and exact)
-                counts["binary_valid_choice"] += int(entry["valid_choice"])
-                counts["binary_correct"] += entry["correct"]
-            else:
-                counts["open_total"] += 1
-                counts["open_exact"] += exact
-                entry["token_f1"] = token_f1(answer, reference)
-                open_f1 += entry["token_f1"]
-            turns.append(entry)
-        per_episode[ep.id] = {"turns": turns}
-
-    def rate(num: int | float, den: int) -> float | None:
-        return num / den if den else None
-
-    return {"scorer": "pathvqa_v1", "per_episode": per_episode, "aggregate": {
-        "n_expected": counts["total"],
-        "completion_rate": rate(counts["submitted"], counts["total"]),
-        "valid_answer_rate": rate(counts["valid_answer"], counts["total"]),
-        "binary_valid_choice_rate": rate(counts["binary_valid_choice"], counts["binary_total"]),
-        "binary_accuracy": rate(counts["binary_correct"], counts["binary_total"]),
-        "binary_count": counts["binary_total"],
-        "open_exact_match": rate(counts["open_exact"], counts["open_total"]),
-        "open_token_f1": rate(open_f1, counts["open_total"]),
-        "open_count": counts["open_total"],
-    }}

@@ -79,7 +79,10 @@ def run(dataset: Path, lock_path: Path, root: Path, config_path: Path, alias: st
                 "lock_sha256": digest(lock_path),
                 "code_sha256": canonical({name: digest(Path(__file__).resolve().parents[1] / name)
                                            for name in ("scripts/pathvqa.py", "src/ama/runner.py",
-                                                        "src/ama/importers/pathvqa.py", "src/ama/task_metrics.py",
+                                                        "src/ama/importers/pathvqa.py",
+                                                        "src/ama/evaluation/exact_match.py",
+                                                        "src/ama/evaluation/text.py",
+                                                        "src/ama/evaluation/token_f1.py",
                                                         "src/ama/scorer.py", "src/ama/model.py")})}
     ppath = batch / "protocol.json"
     if ppath.exists():
@@ -223,7 +226,7 @@ def compare(dataset: Path, lock_path: Path, root: Path, aliases: list[str], out:
         for name, records in (("decisions.jsonl", rows), ("diagnostics.jsonl", events)):
             (aggregate / name).write_text("".join(json.dumps(v, ensure_ascii=False) + "\n" for v in records), encoding="utf-8")
         (aggregate / "attempts.jsonl").write_text("".join(json.dumps(v, ensure_ascii=False) + "\n" for v in attempt_ledger), encoding="utf-8")
-        _eval_run(aggregate, "pathvqa_v1")
+        _eval_run(aggregate, "open_qa")
         metrics = json.loads((aggregate / "metrics.json").read_text(encoding="utf-8"))
         usage = Counter()
         for row in rows:

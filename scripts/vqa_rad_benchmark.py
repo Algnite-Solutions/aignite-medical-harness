@@ -35,7 +35,9 @@ CODE_FILES = (
     "scripts/vqa_rad_benchmark.py", "scripts/vqa_rad_batch.py",
     "src/ama/responses_model.py", "src/ama/runner.py", "src/ama/agent.py",
     "src/ama/model.py", "src/ama/data.py", "src/ama/recorder.py", "src/ama/cli.py",
-    "src/ama/decisions.py", "src/ama/scorer.py", "src/ama/task_metrics.py", "src/ama/importers/vqa_rad.py",
+    "src/ama/decisions.py", "src/ama/scorer.py",
+    "src/ama/evaluation/exact_match.py", "src/ama/evaluation/token_f1.py",
+    "src/ama/importers/vqa_rad.py",
 )
 
 

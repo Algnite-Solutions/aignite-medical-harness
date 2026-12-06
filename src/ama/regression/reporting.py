@@ -11,8 +11,8 @@ from pathlib import Path
 from .inputs import canonical, digest, read_json
 
 POLICY = 'ama-check-performance-v1'
-SCORES = {'diagnosis_accuracy_auto', 'case_mean_score', 'mean_observation_f1', 'mean_rouge_l_f1',
-          'binary_accuracy', 'open_exact_match', 'open_token_f1'}
+SCORES = {'diagnosis_accuracy_auto', 'accuracy', 'case_mean_score', 'mean_observation_f1', 'mean_rouge_l_f1',
+          'binary_accuracy', 'open_exact_match', 'open_token_f1', 'exact_match', 'token_f1'}
 COMPARISON_KEYS = ('suite', 'benchmark', 'regression_config_version', 'input_lock_sha256', 'scoring_lock_sha256', 'scorer',
     'scorer_implementation_sha256', 'model_config_sha256', 'inference_sha256', 'output_contract_version',
     'max_calls', 'request_timeout_seconds', 'concurrency', 'output_protocol_sha256', 'recovery_policy')
@@ -29,6 +29,7 @@ def scorer_identity(source):
     versioned = ('pathvqa_score.py', 'medframeqa_score.py', 'cxr_report_v2.py', 'task_metrics.py')
     files = [root/'scorer.py', root/'cli.py', root/'data.py', root/'cxr_report.py', root/'decisions.py',
              *(root/name for name in versioned if (root/name).is_file()),
+             *sorted((root/'evaluation').rglob('*.py')),
              *sorted((root/'importers').glob('*.py')), *sorted((root/'_vendor').rglob('*.py'))]
     return canonical({str(p.relative_to(root)): digest(p) for p in files})
 

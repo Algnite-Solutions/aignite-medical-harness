@@ -21,7 +21,7 @@ from typing import Any
 
 from ..data import Dataset, validate_dataset
 from ..dataset_card import write_dataset_cards
-from ..task_metrics import exact_match, token_f1
+from ..evaluation import exact_match, token_f1
 
 SCORER = "vqa_rad_automedbench_v1"
 

@@ -10,9 +10,9 @@ import pytest
 from PIL import Image
 
 from ama.data import load_dataset, validate_dataset
-from ama.importers.pathvqa import REPOSITORY, REVISION, import_pathvqa as _import_pathvqa, score_pathvqa
+from ama.importers.pathvqa import REPOSITORY, REVISION, import_pathvqa as _import_pathvqa
 from ama.runner import execute
-from ama.task_metrics import normalize_answer, token_f1
+from ama.evaluation import normalize_answer, score_open_qa, token_f1
 
 
 def _source(tmp_path, open_answer="bright red"):
@@ -57,7 +57,7 @@ def test_import_scoring_and_reference_isolation(tmp_path):
     assert visible.targets == {}
     assert "bright red" not in (out / "instructions.txt").read_text()
     dataset = load_dataset(out, with_targets=True)
-    assert dataset.eval_config.scorer == "pathvqa_v1"
+    assert dataset.eval_config.scorer == "open_qa"
     assert len(dataset.info.splits["automedbench_test_2"]) == 2
     dataset.episodes = dataset.select(split="test")
     decisions = {
@@ -68,10 +68,10 @@ def test_import_scoring_and_reference_isolation(tmp_path):
                                   "termination": "completed", "model_calls": 1,
                                   "usage": None, "duration_ms": 1}],
     }
-    aggregate = score_pathvqa(dataset, decisions)["aggregate"]
-    assert aggregate["binary_accuracy"] == 1
-    assert aggregate["open_exact_match"] == 0
-    assert aggregate["open_token_f1"] == 2 / 3
+    aggregate = score_open_qa(dataset, decisions)["aggregate"]
+    assert aggregate["exact_match"] == {"num": 1, "den": 2, "value": 0.5}
+    assert aggregate["token_f1"]["value"] == pytest.approx((1 + 2 / 3) / 2)
+    assert aggregate["valid_answer_rate"] == {"num": 2, "den": 2, "value": 1.0}
 
 
 def test_missing_and_invalid_answers_count_as_wrong(tmp_path):
@@ -82,11 +82,10 @@ def test_missing_and_invalid_answers_count_as_wrong(tmp_path):
     decisions = {"pathvqa-test-000000": [{"turn_id": "t1", "decision": {"answer": {"yes": True}},
                                            "termination": "completed", "model_calls": 1,
                                            "usage": None, "duration_ms": 1}]}
-    aggregate = score_pathvqa(dataset, decisions)["aggregate"]
-    assert aggregate["n_expected"] == 2
-    assert aggregate["binary_accuracy"] == 0
-    assert aggregate["open_token_f1"] == 0
-    assert aggregate["completion_rate"] == 0.5
+    aggregate = score_open_qa(dataset, decisions)["aggregate"]
+    assert aggregate["exact_match"] == {"num": 0, "den": 2, "value": 0.0}
+    assert aggregate["token_f1"] == {"num": 0, "den": 2, "value": 0.0}
+    assert aggregate["valid_answer_rate"] == {"num": 0, "den": 2, "value": 0.0}
 
 
 def test_checksum_mismatch_rejects_source(tmp_path):
@@ -197,7 +196,7 @@ def test_real_runner_request_excludes_gold_answer(tmp_path):
 
 
 @pytest.mark.parametrize("answer,expected,valid", [
-    ("YES!", 1, 1), ("no", 0, 1), ("yes because it is red", 0, 0),
+    ("YES!", 1, 1), ("no", 0, 1), ("yes because it is red", 0, 1),
     ("", 0, 0), ("...", 0, 0), (None, 0, 0), ({"answer": "yes"}, 0, 0),
 ])
 def test_binary_label_contract(tmp_path, answer, expected, valid):
@@ -207,9 +206,9 @@ def test_binary_label_contract(tmp_path, answer, expected, valid):
     dataset.episodes = dataset.select(episode_id="pathvqa-test-000000")
     decisions = {"pathvqa-test-000000": [{"turn_id": "t1", "decision": {"answer": answer},
                  "termination": "completed", "model_calls": 1, "usage": None, "duration_ms": 1}]}
-    aggregate = score_pathvqa(dataset, decisions)["aggregate"]
-    assert aggregate["binary_accuracy"] == expected
-    assert aggregate["binary_valid_choice_rate"] == valid
+    aggregate = score_open_qa(dataset, decisions)["aggregate"]
+    assert aggregate["exact_match"]["value"] == expected
+    assert aggregate["valid_answer_rate"]["value"] == valid
 
 
 def test_lexical_normalization_and_multiset_f1():

@@ -297,25 +297,25 @@ def test_bad_visible_data_rejected_before_inference(tmp_path):
 
 
 @pytest.mark.parametrize("scorer, rules, target, hit, miss, metric, partial_f1", [
-    ("open_qa_v1", {}, {"answer": "left lung"}, "Left lung.", "lung", "exact_match", 2 / 3),
-    ("open_qa_v1", {}, {"answer": "HER2+"}, "her2 +.", "HER2 −", "exact_match", 0),
-    ("open_qa_v1", {}, {"answer": "right sided"}, "right-sided", "left-sided", "exact_match", 0.5),
-    ("open_qa_v1", {}, {"answer": "well defined"}, "well-defined", "ill-defined", "exact_match", 0.5),
-    ("open_qa_v1", {}, {"answer": "5-10"}, "5 - 10", "5 - 11", "exact_match", 0),
-    ("open_qa_v1", {}, {"answer": "0.5-1.5"}, "0.5 – 1.5", "0.5-1.6", "exact_match", 0),
-    ("open_qa_v1", {}, {"answer": "≤-5"}, "<= − 5", "≤ 5", "exact_match", 0),
-    ("open_qa_v1", {}, {"answer": "<5"}, "< 5.", "> 5", "exact_match", 0),
-    ("open_qa_v1", {}, {"answer": ">5"}, "＞5", "<5", "exact_match", 0),
-    ("open_qa_v1", {}, {"answer": "≠5"}, "!= 5", "=5", "exact_match", 0),
-    ("closed_qa_choice_v1", {}, {"options": ["A", "B"], "answer": {"choice": "B"}},
+    ("open_qa", {}, {"answer": "left lung"}, "Left lung.", "lung", "exact_match", 2 / 3),
+    ("open_qa", {}, {"answer": "HER2+"}, "her2 +.", "HER2 −", "exact_match", 0),
+    ("open_qa", {}, {"answer": "right sided"}, "right-sided", "left-sided", "exact_match", 0.5),
+    ("open_qa", {}, {"answer": "well defined"}, "well-defined", "ill-defined", "exact_match", 0.5),
+    ("open_qa", {}, {"answer": "5-10"}, "5 - 10", "5 - 11", "exact_match", 0),
+    ("open_qa", {}, {"answer": "0.5-1.5"}, "0.5 – 1.5", "0.5-1.6", "exact_match", 0),
+    ("open_qa", {}, {"answer": "≤-5"}, "<= − 5", "≤ 5", "exact_match", 0),
+    ("open_qa", {}, {"answer": "<5"}, "< 5.", "> 5", "exact_match", 0),
+    ("open_qa", {}, {"answer": ">5"}, "＞5", "<5", "exact_match", 0),
+    ("open_qa", {}, {"answer": "≠5"}, "!= 5", "=5", "exact_match", 0),
+    ("closed_qa_choice", {}, {"options": ["A", "B"], "answer": {"choice": "B"}},
      {"choice": "B"}, "A", "accuracy", None),
-    ("classification_top1_v1", {"labels": ["clear", "opacity"]}, {"answer": {"label": "opacity"}},
+    ("classification_top1", {"labels": ["clear", "opacity"]}, {"answer": {"label": "opacity"}},
      {"label": "opacity"}, "clear", "accuracy", None),
-    ("classification_top1_v1", {"labels": ["clear", "opacity"]}, {"answer": {"label": "opacity"}},
+    ("classification_top1", {"labels": ["clear", "opacity"]}, {"answer": {"label": "opacity"}},
      {"label": "opacity"}, {"wrong_key": "opacity"}, "accuracy", None),
-    ("classification_top1_v1", {"labels": ["clear", "opacity"]}, {"answer": {"label": "opacity"}},
+    ("classification_top1", {"labels": ["clear", "opacity"]}, {"answer": {"label": "opacity"}},
      {"label": "opacity"}, {"label": "opacity", "extra": 1}, "accuracy", None),
-    ("classification_top1_v1", {"labels": ["clear", "opacity"]}, {"answer": {"label": "opacity"}},
+    ("classification_top1", {"labels": ["clear", "opacity"]}, {"answer": {"label": "opacity"}},
      {"label": "opacity"}, {"label": 123}, "accuracy", None),
 ])
 def test_shared_task_metrics_from_eval_json(tmp_path, scorer, rules, target, hit, miss, metric, partial_f1):
@@ -341,7 +341,27 @@ def test_shared_task_metrics_from_eval_json(tmp_path, scorer, rules, target, hit
     assert result["aggregate"][metric] == {"num": 1, "den": 4, "value": 0.25}
     if partial_f1 is not None:
         assert result["aggregate"]["token_f1"]["value"] == pytest.approx((1 + partial_f1) / 4)
-    if scorer == "classification_top1_v1":
+    if scorer == "classification_top1":
         assert result["per_episode"]["correct"]["answer_is_object"] is True
         assert result["per_episode"]["incorrect"]["answer_is_object"] is False
         assert result["aggregate"]["answer_object_format"]["num"] == 2
+
+
+def test_open_qa_accepts_custom_metric_protocol(tmp_path):
+    from ama.data import load_dataset
+    from ama.evaluation import Metric, score_open_qa
+
+    class SubstringJudge:
+        def __call__(self, prediction: str, reference: str, /) -> float:
+            return 1.0 if reference and reference in prediction else 0.0
+
+    judge: Metric[str, str] = SubstringJudge()
+    episodes = [{"id": "ep1", "turns": [{"id": "t1", "evidence": []}]}]
+    write_dataset(tmp_path, episodes, [{"id": "ep1", "turns": {"t1": {"answer": "pneumonia"}}}])
+    (tmp_path / "eval.json").write_text(json.dumps({"scorer": "open_qa", "rules": {}}))
+    ds = load_dataset(tmp_path, with_targets=True)
+    decisions = {"ep1": [{"turn_id": "t1", "decision": {"answer": "acute pneumonia"}, "termination": "completed"}]}
+    result = score_open_qa(ds, decisions, metrics={"llm_judge": judge})
+    assert result["scorer"] == "open_qa"
+    assert result["per_episode"]["ep1"]["turns"][0]["llm_judge"] == 1.0
+    assert result["aggregate"]["llm_judge"] == {"num": 1.0, "den": 1, "value": 1.0}
