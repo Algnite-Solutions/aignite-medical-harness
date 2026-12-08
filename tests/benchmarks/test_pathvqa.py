@@ -228,4 +228,26 @@ def test_lexical_normalization_and_multiset_f1():
     assert token_f1("red red", "red") == 2 / 3
 
 
+def test_render_pathvqa_results_reads_open_qa_rate_objects(tmp_path):
+    from scripts.render_pathvqa_results import render
+
+    out = tmp_path / "dataset"
+    import_pathvqa(_source(tmp_path), out, benchmark_count=2)
+    dataset = load_dataset(out, with_targets=True)
+    dataset.episodes = dataset.select(split="test")
+    decisions = {
+        "pathvqa-test-000000": [{"turn_id": "t1", "decision": {"answer": "yes"},
+                                  "termination": "completed", "model_calls": 1,
+                                  "usage": None, "duration_ms": 1}],
+        "pathvqa-test-000001": [{"turn_id": "t1", "decision": {"answer": "red"},
+                                  "termination": "completed", "model_calls": 1,
+                                  "usage": None, "duration_ms": 1}],
+    }
+    aggregate = score_open_qa(dataset, decisions)["aggregate"]
+    aggregate["output_quality"] = {"strict_output_compliance": {"num": 2, "den": 2, "value": 1.0}}
+    table = render({"runs": [{"alias": "demo", "termination_counts": {"completed": 2},
+                              "n_retries": 0, "aggregate": aggregate}]})
+    assert "| `demo` | 2/2 | 2/2 | 1/1 | 0/1 | 0.6667 | 2/2 | 0 |" in table
+
+
 
