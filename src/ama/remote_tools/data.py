@@ -110,7 +110,7 @@ def initialize(config: InitConfig):
     if lock.get('source_lock_sha256') != config.source_lock_sha256:
         raise RemoteError('source_identity_mismatch')
     verify_inputs(inputs, lock_sha256=config.input_lock_sha256, benchmark='mimic-cdm', suite='sample',
-                  version=lock['version'], scorer='classification_top1')
+                  version=lock['version'], scorer='mimic_cdm_open')
     from ..regression.config import CDM_RECONSTRUCTED_VERSION
     if lock['version'] not in {'open100-interactive-v1', CDM_RECONSTRUCTED_VERSION}:
         raise RemoteError('source_identity_mismatch')

@@ -52,7 +52,7 @@ def public_identity(dataset, ids):
 
 def evaluation_identity(dataset, ids):
     ds = load_dataset(dataset, with_targets=True)
-    if ds.eval_config is None or ds.eval_config.scorer != "open_qa":
+    if ds.eval_config is None or ds.eval_config.scorer != "slake_v1":
         raise ValueError("unexpected SLAKE scorer")
     selected = [ds.targets[eid].model_dump(mode="json") for eid in ids]
     return {"targets_sha256": digest(dataset / "targets.jsonl"),
@@ -155,9 +155,7 @@ def run(dataset, lock_path, root, config_path, alias, *, acknowledge_interrupted
         "interval_seconds": 1, "max_attempts": 3,
         "decision_prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
         "code_identity": {p: digest(code_root / p) for p in
-            ("scripts/slake.py", "src/ama/runner.py", "src/ama/model.py", "src/ama/importers/slake.py",
-             "src/ama/evaluation/exact_match.py", "src/ama/evaluation/text.py",
-             "src/ama/evaluation/token_f1.py", "src/ama/scorer.py")}}
+            ("scripts/slake.py", "src/ama/runner.py", "src/ama/model.py", "src/ama/slake_score.py")}}
     freeze(batch / "protocol.json", protocol)
     state = batch_state(batch, lock, alias, model.config)
     for records in state.values():
@@ -268,7 +266,7 @@ def compare(dataset, lock_path, evaluation_path, root, aliases, out, *, allow_pa
         write_json(aggregate / "messages.json", histories)
         for name, records in (("decisions.jsonl", rows), ("diagnostics.jsonl", events), ("attempts.jsonl", ledger)):
             (aggregate / name).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records), encoding="utf-8")
-        _eval_run(aggregate, "open_qa")
+        _eval_run(aggregate, "slake_v1")
         usage = Counter()
         for native in native_runs:
             for r in lines(native / "decisions.jsonl"):

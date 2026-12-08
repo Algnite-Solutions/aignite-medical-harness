@@ -9,11 +9,11 @@ import pytest
 from PIL import Image
 
 from ama.data import load_dataset, validate_dataset
-from ama.evaluation import score_open_qa
 from ama.importers.slake import REPOSITORY, REVISION, digest, import_slake, write_json
 from ama.model import ModelError
 from ama.runner import execute
 from ama.slake_prompt import SLAKE_STRING_ANSWER_PROMPT
+from ama.slake_score import score_slake
 from scripts import slake
 
 
@@ -125,7 +125,7 @@ def test_empty_training_reference_is_explicit(tmp_path):
     ds = load_dataset(out, with_targets=True)
     ds.episodes = [ds.episode("slake-train-000000")]
     with pytest.raises(ValueError, match="target"):
-        score_open_qa(ds, {})
+        score_slake(ds, {})
 
 
 def test_closed_is_not_restricted_to_yes_no_and_failures_count(dataset):
@@ -133,9 +133,10 @@ def test_closed_is_not_restricted_to_yes_no_and_failures_count(dataset):
     ds.episodes = [ds.episode("slake-test-002070"), ds.episode("slake-test-002071"), ds.episode("slake-test-002000")]
     rows = {"slake-test-002070": [{"turn_id": "t1", "decision": {"answer": "LEFT LUNG!"}, "termination": "completed"}],
         "slake-test-002000": [{"turn_id": "t1", "decision": {"answer": "REFERENCE MARKER"}, "termination": "completed"}]}
-    a = score_open_qa(ds, rows)["aggregate"]
-    assert a["exact_match"] == {"num": 1, "den": 3, "value": 1 / 3}
-    assert a["valid_answer_rate"] == {"num": 2, "den": 3, "value": 2 / 3}
+    a = score_slake(ds, rows)["aggregate"]
+    assert a["closed_exact_match"] == 0.5
+    assert a["n_expected"] == 3
+    assert a["valid_answer_rate"] == 2 / 3
 
 
 def test_prepare_is_deterministic_and_does_not_change_lock(dataset, tmp_path):
@@ -159,10 +160,10 @@ def test_shared_scorer_histories_do_not_change_final_answer_scores(dataset):
                   "termination": "completed"}],
     }
     histories = {eid: [{"role": "assistant", "content": "left lung"}] for eid in ids}
-    expected = score_open_qa(ds, rows)
-    assert expected["aggregate"]["exact_match"]["value"] == 1 / 3
-    assert REGISTRY["open_qa"](ds, rows, histories=None) == expected
-    assert REGISTRY["open_qa"](ds, rows, histories=histories) == expected
+    expected = score_slake(ds, rows)
+    assert expected["aggregate"]["exact_match"] == 1 / 3
+    assert REGISTRY["slake_v1"](ds, rows, histories=None) == expected
+    assert REGISTRY["slake_v1"](ds, rows, histories=histories) == expected
 
 
 def test_run_without_targets_or_eval_rules_and_audited_requests(dataset, tmp_path, monkeypatch):
@@ -211,7 +212,7 @@ def test_optimized_run_and_compare(dataset, tmp_path, monkeypatch):
     assert protocol["decision_prompt_sha256"]
     assert all('"answer": "short answer"' in json.loads(h)[0]["content"] for h in model.histories)
     result = slake.compare(dataset, lock, evaluation, root, ["fake"], tmp_path / "result.json")
-    assert result["runs"][0]["aggregate"]["exact_match"]["value"] == 1.0
+    assert result["runs"][0]["aggregate"]["exact_match"] == 1.0
 
 
 @pytest.mark.parametrize("name", ["instructions.txt", "episodes.jsonl", "artifacts/images"])
@@ -260,7 +261,7 @@ def test_retry_freezes_received_answers(dataset, tmp_path, monkeypatch, outcomes
     slake.run(dataset, lock, root, Path("unused"), "fake")
     assert len(model.histories) == calls
     a = slake.compare(dataset, lock, ev, root, ["fake"], tmp_path / "summary.json")
-    assert a["runs"][0]["aggregate"]["exact_match"]["den"] == 2
+    assert a["runs"][0]["aggregate"]["n_expected"] == 2
 
 
 def test_configuration_error_stops_batch(dataset, tmp_path, monkeypatch):

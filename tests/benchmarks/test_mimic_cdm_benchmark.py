@@ -4,9 +4,10 @@ import pytest
 
 from ama.data import load_dataset, validate_dataset
 from ama.cli import _eval_run
-from ama.evaluation import score_classification
-from ama.importers.mimic_cdm import PATHOLOGIES, import_mimic_cdm
-from ama.importers.mimic_cdm_benchmark import build_benchmark, _select_ids
+from ama.importers.mimic_cdm import import_mimic_cdm
+from ama.importers.mimic_cdm_benchmark import (
+    build_benchmark, score_mimic_cdm_open, _diagnosis_label, _select_ids,
+)
 from scripts.mimic_cdm_compare import compare_runs
 from scripts.mimic_cdm_batch import PacedModel, merge_batch, run_batch
 from ama.model import Model, ModelError
@@ -31,14 +32,14 @@ def test_paired_views_have_same_task_targets_and_hpi(tmp_path):
         ep.turns[0].evidence[0] for ep in datasets[1].episodes]
     assert len(datasets[0].episodes[0].turns[0].evidence) == 1
     assert len(datasets[2].episodes[0].turns[0].evidence) > 1
-    assert all(all(label in (folder / "instructions.txt").read_text() for label in PATHOLOGIES)
+    assert all("appendicitis" not in (folder / "instructions.txt").read_text()
                for folder in variants)
     assert len({(folder / "instructions.txt").read_text().split("\n")[0]
                 for folder in variants}) == 1
-    assert REGISTRY["classification_top1"] is score_classification
+    assert REGISTRY["mimic_cdm_open"] is score_mimic_cdm_open
 
 
-def test_classification_score_validates_labels_and_formats(tmp_path):
+def test_open_score_is_conservative_and_exposes_unmapped_answers(tmp_path):
     processed = tmp_path / "processed"
     import_mimic_cdm(_source(tmp_path / "source"), processed)
     out = tmp_path / "benchmark"
@@ -46,18 +47,21 @@ def test_classification_score_validates_labels_and_formats(tmp_path):
                     processed / "mimic_cdm_interactive", out, ids=["1", "2"])
     dataset = load_dataset(out / "mimic_cdm_open_full_info", with_targets=True)
     decisions = {
-        "1": [{"turn_id": "t1", "decision": {"answer": {"label": "Appendicitis"}},
+        "1": [{"turn_id": "t1", "decision": {"answer": {"diagnosis": "Acute appendicitis"}},
                "termination": "completed"}],
         "2": [{"turn_id": "t1", "decision": {"answer": {
-            "label": "Could be cholecystitis or pancreatitis"}}, "termination": "completed"}],
+            "diagnosis": "Could be cholecystitis or pancreatitis"}}, "termination": "completed"}],
     }
-    aggregate = score_classification(dataset, decisions)["aggregate"]
-    assert aggregate["accuracy"]["num"] == 1
-    assert aggregate["valid_choice"]["num"] == 1
-    assert aggregate["answer_object_format"]["num"] == 2
-    decisions["1"][0]["decision"]["answer"] = "appendicitis"
-    recovered = score_classification(dataset, decisions)["aggregate"]
-    assert recovered["accuracy"]["num"] == 1
+    aggregate = score_mimic_cdm_open(dataset, decisions)["aggregate"]
+    assert aggregate["diagnosis_accuracy_auto"]["num"] == 1
+    assert aggregate["diagnosis_mapped"]["num"] == 1
+    assert aggregate["needs_review"] == 1
+    assert aggregate["review_episode_ids"] == ["2"]
+    assert _diagnosis_label("No evidence of appendicitis") == (None, "ambiguous")
+    assert _diagnosis_label("Acute pancreatitis without necrosis") == ("pancreatitis", "mapped")
+    decisions["1"][0]["decision"]["answer"] = "Acute appendicitis"
+    recovered = score_mimic_cdm_open(dataset, decisions)["aggregate"]
+    assert recovered["diagnosis_accuracy_auto"]["num"] == 1
     assert recovered["answer_object_format"]["num"] == 1
 
 
@@ -99,10 +103,10 @@ def test_paired_comparison_separates_model_and_tool_effects(tmp_path):
             second = ("pancreatitis" if (model_name, variant) in {
                 ("model-a", "hpi"), ("model-b", "interactive")} else "cholecystitis")
             def reply(diagnosis):
-                return json.dumps({"turn_id": "t1", "answer": {"label": diagnosis},
+                return json.dumps({"turn_id": "t1", "answer": {"diagnosis": diagnosis},
                                    "citations": ["hpi"],
                                    "reasoning_summary": "The available findings support this diagnosis."})
-            messages = [reply("appendicitis"), reply(second)]
+            messages = [reply("acute appendicitis"), reply(second)]
             if model_name == "model-a" and variant == "interactive":
                 messages.insert(0, calls(call("physical_examination", "{}")))
             model = FakeModel(*messages)
@@ -136,7 +140,7 @@ def test_batch_merge_preserves_one_case_transcripts_and_scores(tmp_path):
                     processed / "mimic_cdm_interactive", out, ids=["1", "2"])
     folder = out / "mimic_cdm_open_hpi"
     shards = {}
-    for case_id, diagnosis in (("1", "appendicitis"), ("2", "cholecystitis")):
+    for case_id, diagnosis in (("1", "Acute appendicitis"), ("2", "Acute cholecystitis")):
         model = FakeModel(json.dumps({"turn_id": "t1", "answer": diagnosis,
                                       "citations": ["hpi"], "reasoning_summary": "Supported by HPI."}))
         run = execute(folder, model, episode_ids=[case_id], runs_root=tmp_path / "shards")
@@ -145,7 +149,7 @@ def test_batch_merge_preserves_one_case_transcripts_and_scores(tmp_path):
     assert set(json.loads((merged / "messages.json").read_text())) == {"1", "2"}
     assert len((merged / "decisions.jsonl").read_text().splitlines()) == 2
     aggregate = json.loads((merged / "metrics.json").read_text())["scored"]["aggregate"]
-    assert aggregate["accuracy"]["num"] == 2
+    assert aggregate["diagnosis_accuracy_auto"]["num"] == 2
     assert aggregate["answer_object_format"]["num"] == 0
 
 
@@ -206,10 +210,10 @@ def test_hundred_case_batch_merges_and_resumes_without_repeat_calls(tmp_path, mo
             episodes.write(json.dumps({"id": case_id, "turns": [{"id": "t1", "evidence": [
                 {"id": "hpi", "text": "RLQ pain"}]}]}) + "\n")
             targets.write(json.dumps({"id": case_id, "turns": {"t1": {
-                "answer": {"label": "appendicitis"}}}}) + "\n")
+                "answer": {"diagnosis": "appendicitis"}}}}) + "\n")
     (folder / "instructions.txt").write_text("Give a diagnosis.")
-    (folder / "eval.json").write_text(json.dumps({"scorer": "classification_top1", "rules": {"labels": list(PATHOLOGIES)}}))
-    answer = json.dumps({"turn_id": "t1", "answer": "appendicitis",
+    (folder / "eval.json").write_text('{"scorer":"mimic_cdm_open"}')
+    answer = json.dumps({"turn_id": "t1", "answer": "Acute appendicitis",
                          "citations": ["hpi"], "reasoning_summary": "RLQ pain supports this."})
     model = FakeModel(*([answer] * 100))
     model.name = "fixture"
@@ -218,7 +222,7 @@ def test_hundred_case_batch_merges_and_resumes_without_repeat_calls(tmp_path, mo
     out = tmp_path / "batch"
     merged = run_batch(folder, "fixture", out, delay=0)
     assert json.loads((merged / "metrics.json").read_text())["scored"]["aggregate"][
-        "accuracy"]["num"] == 100
+        "diagnosis_accuracy_auto"]["num"] == 100
     assert len(model.requests) == 100
     assert run_batch(folder, "fixture", out, delay=0) == merged
     assert len(model.requests) == 100
