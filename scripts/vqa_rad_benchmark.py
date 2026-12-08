@@ -20,8 +20,7 @@ from pathlib import Path
 
 from ama.cli import _eval_run, _load_dotenv
 from ama.data import load_dataset, validate_dataset
-from ama.importers.vqa_rad import REVISION, _sha, _json, _jsonl
-from ama.vqa_rad_score import SCORER
+from ama.importers.vqa_rad import REVISION, SCORER, _sha, _json, _jsonl
 from ama.model import content
 from ama.recorder import write_json
 from ama.runner import LEGACY_DECISION_PROMPT, execute, render
@@ -36,7 +35,9 @@ CODE_FILES = (
     "scripts/vqa_rad_benchmark.py", "scripts/vqa_rad_batch.py",
     "src/ama/responses_model.py", "src/ama/runner.py", "src/ama/agent.py",
     "src/ama/model.py", "src/ama/data.py", "src/ama/recorder.py", "src/ama/cli.py",
-    "src/ama/decisions.py", "src/ama/scorer.py", "src/ama/vqa_rad_score.py",
+    "src/ama/decisions.py", "src/ama/scorer.py",
+    "src/ama/evaluation/exact_match.py", "src/ama/evaluation/token_f1.py",
+    "src/ama/importers/vqa_rad.py",
 )
 
 

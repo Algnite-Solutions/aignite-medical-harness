@@ -10,15 +10,16 @@ def render(summary: dict) -> str:
     for run in summary["runs"]:
         scores = run["aggregate"]
         quality = scores["output_quality"]["strict_output_compliance"]
-        term = run["termination_counts"]
-        completed = term.get("completed", 0)
-        valid = round(scores["valid_answer_rate"] * scores["n_expected"])
-        binary = round(scores["binary_accuracy"] * scores["binary_count"])
-        open_em = round(scores["open_exact_match"] * scores["open_count"])
-        rows.append(f"| `{run['alias']}` | {completed}/{scores['n_expected']} | "
-                    f"{valid}/{scores['n_expected']} | "
-                    f"{binary}/{scores['binary_count']} | {open_em}/{scores['open_count']} | "
-                    f"{scores['open_token_f1']:.4f} | {quality['num']}/{quality['den']} | "
+        completed = run["termination_counts"].get("completed", 0)
+        valid = scores["valid_answer_rate"]
+        binary = scores["binary_accuracy"]
+        open_em = scores["open_exact_match"]
+        open_f1 = scores["open_token_f1"]["value"]
+        open_f1_text = "n/a" if open_f1 is None else f"{open_f1:.4f}"
+        rows.append(f"| `{run['alias']}` | {completed}/{valid['den']} | "
+                    f"{valid['num']}/{valid['den']} | "
+                    f"{binary['num']}/{binary['den']} | {open_em['num']}/{open_em['den']} | "
+                    f"{open_f1_text} | {quality['num']}/{quality['den']} | "
                     f"{run['n_retries']} |")
     return "\n".join(rows) + "\n"
 

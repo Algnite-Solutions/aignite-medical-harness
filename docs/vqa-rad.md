@@ -77,8 +77,9 @@ Pinned local HF snapshot + source-manifest.json
   emits one episode/turn per QA, deduplicates images, generates cards/audit files,
   validates and publishes a new directory. Existing outputs are refused; failed
   staging does not publish a partial package.
-- `src/ama/vqa_rad_score.py`: deterministic answer normalization and
-  scoring, registered through the existing importer/scorer catalogs.
+  The same module defines the AutoMedBench answer normalization and final
+  heuristic. It uses the shared exact-match and token-F1 metrics in
+  `src/ama/evaluation/`.
 - `scripts/verify_vqa_rad.py`: independently checks questions, answers, source
   row IDs/order, splits, decoded pixels and checksums; oracle/empty checks test
   scoring plumbing, not model performance.
