@@ -19,7 +19,7 @@ def _load_dotenv(path=Path(".env")):
                 os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
 
 
-def _eval_run(run_dir: Path, scorer_override=None):
+def _eval_run(run_dir: Path, scorer_override=None, *, judge=None, judge_with_image: bool = False):
     from .data import load_dataset, validate_dataset
     from .recorder import write_json
     from .scorer import REGISTRY, expected_rows
@@ -48,7 +48,12 @@ def _eval_run(run_dir: Path, scorer_override=None):
         raise ValueError(f"unknown scorer: {scorer}")
     history_path = run_dir / "messages.json"
     histories = json.loads(history_path.read_text(encoding="utf-8")) if history_path.exists() else None
-    result = REGISTRY[scorer](dataset, decisions, histories=histories)
+    if judge is not None:
+        if scorer != "open_qa":
+            raise ValueError(f"--judge-model is only supported with open_qa (got {scorer})")
+        result = REGISTRY[scorer](dataset, decisions, histories=histories, judge=judge, judge_with_image=judge_with_image)
+    else:
+        result = REGISTRY[scorer](dataset, decisions, histories=histories)
     quality = output_metrics([row for episode in dataset.episodes
                               for row in expected_rows(episode, decisions)],
                              manifest.get("output_contract_version"))
@@ -101,11 +106,19 @@ def main(argv=None):
         command.add_argument("--research-config", type=Path, help="optional isolated delegated research config (serial v3 only)")
         command.add_argument("--remote-tools", type=Path, help="explicit versioned remote tools client config")
         command.add_argument("--tools", type=Path, help="trusted Python file exporting TOOLS")
+        command.add_argument("--retrieval-mode", choices=["off", "tool", "prefetch"])
+        command.add_argument("--retrieval-config", type=Path,
+                             help="JSON file fixing image_search dataset, modality and/or top_k")
         command.add_argument("--max-calls", type=int, default=8, help="model calls per input")
         command.add_argument("--timeout", type=float, default=60, help="seconds per API request")
     evaluate = sub.add_parser("eval", help="separate scoring; reads references only here")
     evaluate.add_argument("run_dir", type=Path)
     evaluate.add_argument("--scorer")
+    evaluate.add_argument("--judge-model", help="optional model alias in ama.json for LLM-based open_qa judging")
+    evaluate.add_argument("--judge-mode", choices=("rubric", "medval_risk"), default="rubric")
+    evaluate.add_argument("--judge-with-image", action="store_true", help="attach episode image when judging open_qa")
+    evaluate.add_argument("--config", type=Path, default=Path("ama.json"))
+    evaluate.add_argument("--timeout", type=float, default=60, help="seconds per judge API request")
     sub.add_parser("tools", help="versioned remote tools init / check / serve / probe")
     sub.add_parser("deployment", help="explicit isolated tools candidate plan / deploy / status / stop")
     sub.add_parser("regression", help="offline list / check / prepare (see ama regression --help)")
@@ -122,6 +135,7 @@ def main(argv=None):
                            episode_ids=[args.episode] if args.command == "chat" else args.episode,
                            split=getattr(args, "split", None), runs_root=args.runs_root,
                            instruction_file=args.instruction_file, tools_path=args.tools, max_calls=args.max_calls,
+                           retrieval_config=args.retrieval_config, retrieval_mode=args.retrieval_mode,
                            remote_tools=args.remote_tools, concurrency=getattr(args, 'concurrency', 1),
                            max_run_seconds=getattr(args, 'max_run_seconds', None),
                            recovery=json.loads(args.recovery_config.read_text()) if getattr(args, 'recovery_config', None) else None,
@@ -132,7 +146,12 @@ def main(argv=None):
                 print(f"next: ama eval {path}")
             return 0 if manifest["termination"] in {"completed", "quit", "eof"} else 1
         if args.command == "eval":
-            return _eval_run(args.run_dir, args.scorer)
+            judge = None
+            if args.judge_model:
+                from .evaluation import LLMJudge
+                judge_model = Model.from_config(args.judge_model, args.config, timeout=args.timeout)
+                judge = LLMJudge(judge_model, mode=args.judge_mode, max_retries=1)
+            return _eval_run(args.run_dir, args.scorer, judge=judge, judge_with_image=args.judge_with_image)
         report = args.import_handler(args)
         print(json.dumps(report, ensure_ascii=False, indent=2))
         print(f"imported -> {args.out}")
