@@ -1,4 +1,4 @@
-"""Offline-compatible LLM-as-a-judge metric satisfying Metric[str, str]."""
+"""Model-based evaluation of a candidate answer against a reference."""
 from __future__ import annotations
 
 import json
@@ -77,7 +77,7 @@ def _extract_reason(payload: dict[str, Any]) -> str:
 
 
 class LLMJudge:
-    """LLM-based clinical answer judge implementing Metric[str, str]."""
+    """Score an answer using optional question and image context."""
 
     def __init__(
         self,
@@ -133,7 +133,7 @@ class LLMJudge:
             payload = _extract_json_object(raw)
             reason = _extract_reason(payload)
             verdict = payload.get("verdict")
-            if verdict not in RUBRIC_SCORES:
+            if not isinstance(verdict, str) or verdict not in RUBRIC_SCORES:
                 raise ValueError(f"invalid rubric verdict: {verdict!r}")
             derived_score = RUBRIC_SCORES[verdict]
             if "score" in payload:
@@ -152,28 +152,20 @@ class LLMJudge:
         try:
             payload = _extract_json_object(raw)
         except ValueError:
-            if not isinstance(raw, str) or not raw.strip():
-                raise ValueError("empty judge output")
             match = _RISK_LEVEL_RE.search(raw)
             if not match:
                 raise
             risk_level = int(match.group(1))
-            return {
-                "score": MEDVAL_RISK_SCORES[risk_level],
-                "verdict": MEDVAL_RISK_VERDICTS[risk_level],
-                "risk_level": risk_level,
-                "error_type": "",
-                "reason": raw.strip(),
-                "raw_output": raw,
-            }
+            reason, error_type = raw.strip(), ""
+        else:
+            reason = _extract_reason(payload)
+            risk_level = payload.get("risk_level")
+            if type(risk_level) is not int or risk_level not in MEDVAL_RISK_SCORES:
+                raise ValueError(f"invalid medval_risk level: {risk_level!r}")
+            error_type = payload.get("error_type", "")
+            if not isinstance(error_type, str):
+                raise ValueError("judge error_type must be a string")
 
-        reason = _extract_reason(payload)
-        risk_level = payload.get("risk_level")
-        if isinstance(risk_level, bool) or not isinstance(risk_level, int) or risk_level not in MEDVAL_RISK_SCORES:
-            raise ValueError(f"invalid medval_risk level: {risk_level!r}")
-        error_type = payload.get("error_type", "")
-        if not isinstance(error_type, str):
-            raise ValueError("judge error_type must be a string")
         return {
             "score": MEDVAL_RISK_SCORES[risk_level],
             "verdict": MEDVAL_RISK_VERDICTS[risk_level],
@@ -202,9 +194,3 @@ class LLMJudge:
                 last_error = exc
         assert last_error is not None
         raise last_error
-
-    def __call__(self, prediction: str, reference: str, /) -> float:
-        """Score a prediction against a reference (Metric[str, str] interface)."""
-        if not prediction or not reference:
-            return 0.0
-        return self.judge(prediction, reference)["score"]

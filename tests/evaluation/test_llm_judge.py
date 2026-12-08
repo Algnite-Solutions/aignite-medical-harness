@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 from ama.data import load_dataset
-from ama.evaluation import LLMJudge, MEDVAL_RISK_SCORES, Metric, score_open_qa
+from ama.evaluation import LLMJudge, MEDVAL_RISK_SCORES, score_open_qa
 from ama.model import wire_messages
 
 
@@ -34,7 +34,7 @@ class StubModel:
 )
 def test_rubric_mode_derives_score_and_accepts_reasoning_alias(raw, expected_score, expected_verdict, expected_reason):
     model = StubModel(raw)
-    judge: Metric[str, str] = LLMJudge(model, mode="rubric")
+    judge = LLMJudge(model, mode="rubric")
     result = judge.judge("left lung", "left lung", question="Which organ?")
     assert result["score"] == expected_score
     assert result["verdict"] == expected_verdict
@@ -102,33 +102,6 @@ def test_judge_attaches_image_part_when_provided(tmp_path: Path):
     assert wired[1]["content"][1]["type"] == "image_url"
 
 
-def test_llm_judge_plugs_into_score_open_qa(tmp_path: Path):
-    (tmp_path / "dataset.json").write_text(json.dumps({
-        "schema": "ama-dataset", "name": "judge-test", "splits": {"all": ["ep1", "ep2"]},
-    }))
-    (tmp_path / "episodes.jsonl").write_text("\n".join([
-        json.dumps({"id": "ep1", "turns": [{"id": "t1", "evidence": []}]}),
-        json.dumps({"id": "ep2", "turns": [{"id": "t1", "evidence": []}]}),
-    ]) + "\n")
-    (tmp_path / "targets.jsonl").write_text("\n".join([
-        json.dumps({"id": "ep1", "turns": {"t1": {"answer": "pneumonia"}}}),
-        json.dumps({"id": "ep2", "turns": {"t1": {"answer": "fracture"}}}),
-    ]) + "\n")
-    (tmp_path / "eval.json").write_text(json.dumps({"scorer": "open_qa"}))
-    ds = load_dataset(tmp_path, with_targets=True)
-    decisions = {
-        "ep1": [{"turn_id": "t1", "decision": {"answer": "community-acquired pneumonia"}, "termination": "completed"}],
-        "ep2": [{"turn_id": "t1", "decision": {"answer": ""}, "termination": "completed"}],
-    }
-    model = StubModel('{"verdict": "correct", "reason": "clinically equivalent"}')
-    judge = LLMJudge(model, mode="rubric")
-    result = score_open_qa(ds, decisions, metrics={"llm_judge": judge})
-    assert result["scorer"] == "open_qa"
-    assert result["aggregate"]["llm_judge"] == {"num": 1.0, "den": 2, "value": 0.5}
-    # Empty prediction short-circuits to 0.0 without calling the judge model.
-    assert len(model.calls) == 1
-
-
 @pytest.mark.parametrize(
     "mode,bad_output",
     [
@@ -183,7 +156,7 @@ def test_score_open_qa_with_judge_short_circuits_and_isolates_errors(tmp_path: P
         "bad_json": [{"turn_id": "t1", "decision": {"answer": "fluid"}, "termination": "completed"}],
         "empty": [{"turn_id": "t1", "decision": {"answer": ""}, "termination": "completed"}],
     }
-    model = StubModel('{"verdict": "correct", "reason": "clinical synonym"}', "truncated {")
+    model = StubModel('{"verdict": "correct", "reason": "clinical synonym"}', '{"verdict": []}')
     judge = LLMJudge(model, mode="rubric")
     result = score_open_qa(ds, decisions, judge=judge, judge_with_image=True)
 
@@ -202,7 +175,7 @@ def test_score_open_qa_with_judge_short_circuits_and_isolates_errors(tmp_path: P
     assert "ValueError" in result["per_episode"]["bad_json"]["turns"][0]["llm_judge_error"]
     assert result["per_episode"]["empty"]["turns"][0]["llm_judge"] == 0.0
     assert result["aggregate"]["llm_judge"] == {"num": 2.0, "den": 4, "value": 0.5}
-    assert result["aggregate"]["llm_judge_parse_rate"] == {"num": 3, "den": 4, "value": 0.75}
+    assert result["aggregate"]["llm_judge_parse_rate"] == {"num": 1, "den": 2, "value": 0.5}
 
 
 def test_cli_eval_with_judge_model(tmp_path: Path, monkeypatch):

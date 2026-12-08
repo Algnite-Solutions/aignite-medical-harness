@@ -1,7 +1,7 @@
-"""Build paired, open-answer MIMIC-CDM benchmark views from processed data.
+"""Build paired MIMIC-CDM benchmark views from processed data.
 
-The source cohort still contains only four pathologies. The model never sees
-their names in the task prompt; the evaluator retains the source labels.
+The source cohort contains four abdominal pathologies; prompts list the allowed
+labels so answers match the shared classification_top1 scorer.
 """
 from __future__ import annotations
 
@@ -17,7 +17,8 @@ from .mimic_cdm import PATHOLOGIES, SOURCE_URL, _write_json, _write_jsonl
 
 VARIANTS = ("hpi", "interactive", "full_info")
 TASK = ("Review this de-identified abdominal case for research evaluation. "
-        "Give the single most likely diagnosis in answer.label. "
+        "Choose the single most likely diagnosis from appendicitis, cholecystitis, "
+        "diverticulitis, and pancreatitis, and put it in answer.label. "
         "Do not include a list of alternatives in that field. This is not a live clinical decision.\n")
 INSTRUCTIONS = {
     "hpi": TASK + "Only the presenting history is available. Answer from that evidence.\n",
@@ -137,11 +138,9 @@ def build_benchmark(full_dir: Path, interactive_dir: Path, out: Path, *,
                 episodes=len(selected), turns=len(selected),
                 evidence=sum(len(ep["turns"][0]["evidence"]) for ep in episodes),
                 scorer="classification_top1", targets=len(selected),
-                limitations_en=("The source cohort contains only four pathologies. Unmapped or ambiguous "
-                                "free-text diagnoses need blinded clinical review. Examination text may "
+                limitations_en=("The source cohort contains only four pathologies. Examination text may "
                                 "reflect later care; no treatment quality is scored."),
-                limitations_zh=("源数据仅有四种疾病。未映射或含糊的自由文本诊断需要盲态临床复核。"
-                                "查体文本可能反映后续诊疗；不评分治疗质量。"),
+                limitations_zh=("源数据仅有四种疾病。查体文本可能反映后续诊疗；不评分治疗质量。"),
             )
             problems = validate_dataset(folder)
             if problems:

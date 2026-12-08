@@ -31,7 +31,7 @@ def test_paired_views_have_same_task_targets_and_hpi(tmp_path):
         ep.turns[0].evidence[0] for ep in datasets[1].episodes]
     assert len(datasets[0].episodes[0].turns[0].evidence) == 1
     assert len(datasets[2].episodes[0].turns[0].evidence) > 1
-    assert all("appendicitis" not in (folder / "instructions.txt").read_text()
+    assert all(all(label in (folder / "instructions.txt").read_text() for label in PATHOLOGIES)
                for folder in variants)
     assert len({(folder / "instructions.txt").read_text().split("\n")[0]
                 for folder in variants}) == 1
