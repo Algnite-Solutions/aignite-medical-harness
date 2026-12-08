@@ -126,7 +126,7 @@ it states a detail directly from that source.
 
 ```json
 {
-  "answer":{"value":{"diagnosis":"Acute appendicitis"},"evidence_ids":["claim:c1","claim:c2"]},
+  "answer":{"value":{"label":"appendicitis"},"evidence_ids":["claim:c1","claim:c2"]},
   "reasoning":[
     {"text":"The lab and imaging findings support the same diagnosis.","evidence_ids":["claim:c1","claim:c2"]},
     {"text":"The image provides the anatomic location.","evidence_ids":["image:e2"],
@@ -153,7 +153,8 @@ empty evidence lists on every unit. The reply validator enforces this before
 normalization. `normalize(turn_id, visible)` passes `answer`, `citations` and
 `reasoning_summary` to `normalize_decision(..., version=3)`. AMA supplies the
 turn ID. V3 reports unknown or unreleased IDs as invalid citations. The dataset
-answer remains intact so MIMIC-CDM can read `decision.answer.diagnosis`.
+answer remains intact so MIMIC-CDM's `classification_top1` scorer can read
+`decision.answer.label`.
 
 ## Query, report and proposed CLI behavior
 

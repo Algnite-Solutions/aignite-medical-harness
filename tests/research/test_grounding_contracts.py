@@ -1,9 +1,10 @@
 import pytest
 from pydantic import ValidationError
 
-from ama.data import Dataset, DatasetInfo, Episode, TargetRecord, Turn
+from ama.data import Dataset, DatasetInfo, Episode, EvalConfig, TargetRecord, Turn
 from ama.evidence.contracts import GroundedReply, RecordClaimsRequest, RecordClaimsResult
-from ama.importers.mimic_cdm_benchmark import score_mimic_cdm_open
+from ama.importers.mimic_cdm import PATHOLOGIES
+from ama.scorer import REGISTRY
 
 
 def test_record_claims_request_and_result_keep_claim_order():
@@ -53,10 +54,11 @@ def test_v3_normalizer_flags_citations_outside_the_visible_set(visible):
 def test_grounded_reply_preserves_the_mimic_cdm_scorer_contract(tmp_path):
     episode = Episode(id="synthetic-case", turns=[Turn(id="t1", evidence=[])])
     info = DatasetInfo(schema="ama-dataset", name="synthetic", splits={"test": [episode.id]})
-    target = TargetRecord(id=episode.id, turns={"t1": {"answer": {"diagnosis": "appendicitis"}}})
-    dataset = Dataset(tmp_path, info, [episode], {episode.id: target}, eval_config=None)
+    target = TargetRecord(id=episode.id, turns={"t1": {"answer": {"label": "appendicitis"}}})
+    config = EvalConfig(scorer="classification_top1", rules={"labels": list(PATHOLOGIES)})
+    dataset = Dataset(tmp_path, info, [episode], {episode.id: target}, eval_config=config)
     reply = GroundedReply.model_validate({
-        "answer": {"value": {"diagnosis": "Acute appendicitis"}, "evidence_ids": ["claim:c1"]},
+        "answer": {"value": {"label": "appendicitis"}, "evidence_ids": ["claim:c1"]},
         "reasoning": [
             {"text": "The examination supports the diagnosis.", "evidence_ids": ["exam:e1", "claim:c1"]},
             {"text": "The lab result provides additional context.", "evidence_ids": ["lab:e1"]},
@@ -64,11 +66,11 @@ def test_grounded_reply_preserves_the_mimic_cdm_scorer_contract(tmp_path):
     })
 
     decision, checks = reply.normalize("t1", {"exam:e1", "claim:c1", "lab:e1"})
-    metrics = score_mimic_cdm_open(dataset, {episode.id: [
+    metrics = REGISTRY[config.scorer](dataset, {episode.id: [
         {"turn_id": "t1", "decision": decision, "termination": "completed"},
     ]})
 
-    assert decision["answer"] == {"diagnosis": "Acute appendicitis"}
+    assert decision["answer"] == {"label": "appendicitis"}
     assert decision["citations"] == ["claim:c1", "exam:e1", "lab:e1"]
     assert decision["reasoning_summary"] == "\n".join(unit.text for unit in reply.reasoning)
     assert checks["strict_compliance"] and checks["citations"] == "valid"
@@ -77,7 +79,7 @@ def test_grounded_reply_preserves_the_mimic_cdm_scorer_contract(tmp_path):
     assert [unit.evidence_ids for unit in reply.to_claims()] == [
         ["claim:c1"], ["exam:e1", "claim:c1"], ["lab:e1"],
     ]
-    assert metrics["aggregate"]["diagnosis_accuracy_auto"] == {"num": 1, "den": 1, "value": 1.0}
+    assert metrics["aggregate"]["accuracy"] == {"num": 1, "den": 1, "value": 1.0}
 
 
 def test_grounded_reply_can_pass_an_abstention_to_the_existing_parser():

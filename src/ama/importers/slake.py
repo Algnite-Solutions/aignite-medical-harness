@@ -130,7 +130,7 @@ def import_slake(source: Path, out: Path, *, source_lock: Path = SOURCE_LOCK) ->
                     raise ValueError(f"empty English split: {split}")
                 counts[split] = dict(kinds)
         write_json(stage / "dataset.json", {"schema": "ama-dataset", "name": out.name, "splits": splits})
-        write_json(stage / "eval.json", {"scorer": "slake_v1"})
+        write_json(stage / "eval.json", {"scorer": "open_qa"})
         (stage / "instructions.txt").write_text(INSTRUCTIONS, encoding="utf-8", newline="\n")
         report = {"repository": REPOSITORY, "revision": REVISION, "language": "en",
             "split_counts": {s: len(splits[s]) for s in SPLITS}, "answer_types": counts,

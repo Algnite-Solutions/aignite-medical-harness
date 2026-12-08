@@ -141,6 +141,9 @@ findings-only 导入默认注册 `mimic_cxr_automedbench_v1`，`ama eval` 同时
 
 ## 报告内容评分
 
+新增可选的独立版本 assertion scorer 和保留历史结果的离线对比脚本，见
+[CXR 评分说明](../../docs/cxr-report-scoring.md)。默认 v1 与历史结果保持不变。
+
 轻量逐例评分与格式检查来自 AutoMedBench 固定 revision `a4e64e5502c728cee744edce2b596000fcd60fdd`。
 已删除未使用的后端导入和批量评分辅助函数，逐例评分函数保持不变。上游及当前文件 SHA256、修改说明和研究使用许可见 `src/ama/_vendor/automedbench_report/`。
 AMA 适配数据读写和汇总；评分不调用外部 judge 或报告生成 API，也不需要临床模型权重。

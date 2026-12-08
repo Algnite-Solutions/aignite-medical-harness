@@ -12,6 +12,7 @@ from .data import Decision, load_dataset, resolve_dataset_dir, validate_visible_
 from .decisions import CURRENT_OUTPUT_CONTRACT_VERSION, normalize_decision
 from .model import IMAGE_TYPES, ModelError, image
 from .recorder import Recorder, write_json
+from .retrieval import configure_retrieval, load_retrieval_config, prefetch_references, retrieval_policy
 from .tools import load_tools
 
 LEGACY_DECISION_PROMPT = '''After reviewing the evidence and using tools as needed, return one JSON object:
@@ -133,7 +134,15 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
             instruction_file=None, tools_path=None, max_calls=8, input_fn=None, remote_tools=None,
             concurrency=1, max_run_seconds=None, recovery=None, resume_runs=(), _dataset=None,
             output_contract_version=CURRENT_OUTPUT_CONTRACT_VERSION,
-            decision_prompt: str | None = None, research_config=None, research_display=None) -> Path:
+            decision_prompt: str | None = None, research_config=None, research_display=None,
+            retrieval_config=None, retrieval_mode=None) -> Path:
+    retrieval = load_retrieval_config(retrieval_config)
+    retrieval_settings = retrieval_policy(retrieval_mode, retrieval)
+    if (retrieval is not None or retrieval_mode in {"tool", "prefetch"}) and tools_path is None:
+        raise ValueError("explicit retrieval requires --tools with an image_search tool")
+    if retrieval_settings is not None and (
+            concurrency != 1 or max_run_seconds is not None or recovery is not None or resume_runs):
+        raise ValueError("retrieval settings require serial execution without recovery or run budget")
     if research_display is not None and (mode != 'chat' or research_config is None or
                                          research_display not in {'basic', 'verbose', 'off'}):
         raise ValueError('research_display requires chat with research_config and basic, verbose, or off')
@@ -212,7 +221,8 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
             "Use only observations released so far; a follow-up is not a new dataset turn.")
     recorder = Recorder(runs_root, dataset=dataset, episodes=episodes, mode=mode, model=model,
                         max_calls=max_calls, tools_path=tools_path,
-                        output_contract_version=output_contract_version, output_protocol=protocol)
+                        output_contract_version=output_contract_version, output_protocol=protocol,
+                        retrieval=retrieval_settings)
     print(f"records: {recorder.run_dir}", flush=True)
     termination = "completed"
     interrupted = False
@@ -248,8 +258,20 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
             with context as remote_session, ExitStack() as episode_cleanup:
                 if remote_session:
                     recorder.manifest["remote_tools"] = remote_session.info.model_dump()
-                diagnostic_tools = (remote_session.tools if remote_session else
-                                    load_tools(tools_path, dataset_dir=dataset.folder, episode_id=episode.id))
+                disabled_tools = frozenset({"image_search"}) if retrieval_mode == "off" else frozenset()
+                diagnostic_tools = (
+                    [tool for tool in remote_session.tools if tool.name not in disabled_tools]
+                    if remote_session else load_tools(tools_path, dataset_dir=dataset.folder,
+                                                      episode_id=episode.id, disabled_tools=disabled_tools)
+                )
+                diagnostic_tools = configure_retrieval(diagnostic_tools, retrieval)
+                search_tools = [tool for tool in diagnostic_tools if tool.name == "image_search"]
+                if retrieval_mode in {"tool", "prefetch"} and len(search_tools) != 1:
+                    raise ValueError("retrieval mode requires exactly one image_search tool")
+                prefetch_tool = search_tools[0] if retrieval_mode == "prefetch" else None
+                if prefetch_tool is not None and "image_id" not in prefetch_tool.parameters.get("properties", {}):
+                    raise ValueError("prefetch requires an observation-bound image_search tool")
+                diagnostic_tools = [tool for tool in diagnostic_tools if tool is not prefetch_tool]
                 research = None
                 episode_model = model
                 if research_options:
@@ -269,7 +291,8 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                                tools=[tool.definition() for tool in agent.tools.values()])
                 recorder.history(agent, episode_id=episode.id)
                 if mode == "chat":
-                    termination = explore(dataset, episode, agent, recorder, input_fn or input, remote_session, research)
+                    termination = explore(dataset, episode, agent, recorder, input_fn or input, remote_session, research,
+                                          prefetch_tool=prefetch_tool, retrieval=retrieval)
                     break
                 visible = set()
                 stopped = None
@@ -285,6 +308,11 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                         if remote_session:
                             remote_session.release(turn, dataset.folder)
                         message = render(turn, dataset.folder)
+                        retrieval_stats = None
+                        if prefetch_tool is not None:
+                            references, retrieval_stats = prefetch_references(
+                                prefetch_tool, turn, agent, recorder, episode_id=episode.id, fixed=retrieval)
+                            message.extend(references)
                         anchor = (f"Final Decision turn_id: {turn.id}. " if output_contract_version == 2 else "")
                         message.append(anchor + "Currently citeable evidence IDs: "
                                        + json.dumps(sorted(visible | agent.evidence_ids)))
@@ -292,6 +320,8 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
                                        source="observation", evidence_ids=[e.id for e in turn.evidence])
                         row = exchange(agent, recorder, message,
                                        episode_id=episode.id, turn_id=turn.id)
+                        if retrieval_stats is not None:
+                            row["retrieval"] = retrieval_stats
                         if research and research.annotate_stop(row):
                             interrupted = True
                             not_executed_reason = research.stop_reason
@@ -361,7 +391,8 @@ def execute(dataset_dir, model, *, mode="run", episode_ids=None, split=None, run
     return recorder.run_dir
 
 
-def explore(dataset, episode, agent, recorder, input_fn, remote_session=None, research=None):
+def explore(dataset, episode, agent, recorder, input_fn, remote_session=None, research=None,
+            *, prefetch_tool=None, retrieval=None):
     def show_activity(kind, value):
         if kind == "model_start":
             print("\n[model] waiting for response...", flush=True)
@@ -376,6 +407,10 @@ def explore(dataset, episode, agent, recorder, input_fn, remote_session=None, re
     message = render(episode.turns[index], dataset.folder)
     while True:
         turn = episode.turns[index]
+        if source == "dataset" and prefetch_tool is not None:
+            references, _ = prefetch_references(
+                prefetch_tool, turn, agent, recorder, episode_id=episode.id, fixed=retrieval)
+            message.extend(references)
         if source == "dataset":
             if research:
                 research.provider.release(turn)
