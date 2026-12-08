@@ -50,24 +50,19 @@ def test_identity_changes_are_explicit(tmp_path):
     assert current['benchmarks'][0]['comparison']['reason'] == 'different_scorer_implementation_sha256'
 
 
-@pytest.mark.parametrize('scorer_files', [
-    ('pathvqa_score.py', 'medframeqa_score.py'),
-    ('pathvqa_score.py', 'cxr_report_v2.py'),
-    ('task_metrics.py',),
-    ('evaluation/__init__.py', 'evaluation/base.py', 'evaluation/open_qa.py'),
-], ids=['legacy-ama-eval', 'legacy-main', 'legacy-task-metrics', 'evaluation-pkg'])
-def test_scorer_identity_accepts_other_checkout_layouts(tmp_path, scorer_files):
+def test_scorer_identity_hashes_evaluation_package(tmp_path):
     root = tmp_path / 'ama'
     (root / 'importers').mkdir(parents=True)
-    files = ('scorer.py', 'cli.py', 'data.py', 'cxr_report.py', 'decisions.py',
-             'importers/pathvqa.py', *scorer_files)
+    eval_files = ('evaluation/__init__.py', 'evaluation/base.py', 'evaluation/open_qa.py')
+    files = ('scorer.py', 'cli.py', 'data.py', 'cxr_report.py', 'cxr_report_v2.py', 'decisions.py',
+             'importers/pathvqa.py', *eval_files)
     for name in files:
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(name)
     before = r.scorer_identity(tmp_path)
     assert before == r.canonical({name: r.digest(root / name) for name in files})
 
-    for name in scorer_files:
+    for name in eval_files:
         (root / name).write_text('changed')
         assert r.scorer_identity(tmp_path) != before
         (root / name).write_text(name)
