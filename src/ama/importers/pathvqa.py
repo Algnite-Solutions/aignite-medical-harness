@@ -193,7 +193,7 @@ def import_pathvqa(source: Path, out: Path, *, limit_per_split: int | None = Non
             split_ids[f"automedbench_test_{benchmark_count}"] = [split_ids["test"][i] for i in indexes]
         _write_json(stage / "dataset.json", {"schema": "ama-dataset", "name": out.name,
                                                "splits": split_ids})
-        _write_json(stage / "eval.json", {"scorer": "open_qa"})
+        _write_json(stage / "eval.json", {"scorer": "open_qa", "rules": {"binary_choices": ["yes", "no"]}})
         (stage / "instructions.txt").write_text(INSTRUCTIONS, encoding="utf-8")
         report = {"repository": REPOSITORY, "revision": revision, "source_dir": str(source.resolve()),
                   "parquet_files": source_files,
