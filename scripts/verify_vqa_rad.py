@@ -14,8 +14,7 @@ import random
 from pathlib import Path
 
 from ama.data import load_dataset, validate_dataset
-from ama.importers.vqa_rad import REPO, REVISION
-from ama.vqa_rad_score import score_vqa_rad
+from ama.importers.vqa_rad import REPO, REVISION, score_vqa_rad
 
 
 def require(condition: bool, message: str) -> None:

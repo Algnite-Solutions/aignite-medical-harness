@@ -62,10 +62,10 @@ def cdm_source(tmp_path):
     episodes = [{'id': eid, 'turns': [{'id': 't1', 'evidence': [{'id': 'hpi', 'text': 'synthetic HPI'}]}]} for eid in ids]
     (source/'episodes.jsonl').write_text(''.join(json.dumps(ep)+'\n' for ep in episodes))
     (source/'targets.jsonl').write_text(''.join(json.dumps({'id': eid, 'turns': {'t1': {
-        'answer': {'diagnosis': PATHOLOGIES[i // 25]}}}})+'\n' for i,eid in enumerate(ids)))
+        'answer': {'label': PATHOLOGIES[i // 25]}}}})+'\n' for i,eid in enumerate(ids)))
     (source/'cases.jsonl').write_text(''.join(json.dumps({'hadm_id': eid, 'hpi': 'synthetic HPI', 'labs': []})+'\n' for eid in ids))
     (source/'instructions.txt').write_text(INSTRUCTIONS['interactive'])
-    write_json(source/'eval.json', {'scorer': 'mimic_cdm_open'})
+    write_json(source/'eval.json', {'scorer': 'classification_top1', 'rules': {'labels': list(PATHOLOGIES)}})
     write_json(source/'tool_data_files.json', ['cases.jsonl', 'lab_mapping.json'])
     write_json(source/'lab_mapping.json', [])
     lock = tmp_path/'benchmark.json'
