@@ -16,8 +16,8 @@ def _read(path: Path) -> dict:
 def _paired(left: dict, right: dict, ids: list[str]) -> dict:
     both = left_only = right_only = neither = 0
     for case_id in ids:
-        a = bool(left[case_id]["correct"])
-        b = bool(right[case_id]["correct"])
+        a = bool(left[case_id]["correct_auto"])
+        b = bool(right[case_id]["correct_auto"])
         both += a and b
         left_only += a and not b
         right_only += b and not a
@@ -75,7 +75,7 @@ def compare_runs(runs: dict[str, dict[str, Path]]) -> dict:
             if bool(manifest.get("tools")) != (variant == "interactive"):
                 raise ValueError(f"wrong tool availability for {variant}: {folder}")
             if manifest["mode"] != "run" or manifest["model"] != model or \
-                    metrics["model"] != model or metrics["scorer"] != "classification_top1" or \
+                    metrics["model"] != model or metrics["scorer"] != "mimic_cdm_open" or \
                     metrics["run_id"] != manifest["run_id"]:
                 raise ValueError(f"run/model/scorer mismatch: {folder}")
             if model_config is None:
@@ -99,8 +99,9 @@ def compare_runs(runs: dict[str, dict[str, Path]]) -> dict:
                           for history in messages.values() for message in history)
             scores[model][variant] = {
                 "run": str(folder.resolve()),
-                "accuracy": aggregate["accuracy"],
-                "valid_choice": aggregate["valid_choice"],
+                "correct_auto": aggregate["diagnosis_accuracy_auto"],
+                "mapped": aggregate["diagnosis_mapped"],
+                "needs_review": aggregate["needs_review"],
                 "completion": aggregate["completion"],
                 "output_quality": aggregate.get("output_quality"),
                 "tool_calls": calls, "tool_results": results,

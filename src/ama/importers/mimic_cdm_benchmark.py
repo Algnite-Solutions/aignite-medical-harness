@@ -1,13 +1,14 @@
-"""Build paired MIMIC-CDM benchmark views from processed data.
+"""Build paired, open-answer MIMIC-CDM benchmark views from processed data.
 
-The source cohort contains four abdominal pathologies; prompts list the allowed
-labels so answers match the shared classification_top1 scorer.
+The source cohort still contains only four pathologies. The model never sees
+their names in the task prompt; the evaluator retains the source labels.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import random
+import re
 import shutil
 from pathlib import Path
 
@@ -17,8 +18,7 @@ from .mimic_cdm import PATHOLOGIES, SOURCE_URL, _write_json, _write_jsonl
 
 VARIANTS = ("hpi", "interactive", "full_info")
 TASK = ("Review this de-identified abdominal case for research evaluation. "
-        "Choose the single most likely diagnosis from appendicitis, cholecystitis, "
-        "diverticulitis, and pancreatitis, and put it in answer.label. "
+        "Give the single most likely diagnosis in free text in answer.diagnosis. "
         "Do not include a list of alternatives in that field. This is not a live clinical decision.\n")
 INSTRUCTIONS = {
     "hpi": TASK + "Only the presenting history is available. Answer from that evidence.\n",
@@ -117,11 +117,8 @@ def build_benchmark(full_dir: Path, interactive_dir: Path, out: Path, *,
             source = full_episodes if variant == "full_info" else tool_episodes
             episodes = [source[case_id] for case_id in selected]
             _write_jsonl(folder / "episodes.jsonl", episodes)
-            _write_jsonl(folder / "targets.jsonl", [
-                {"id": case_id, "turns": {"t1": {"answer": {"label": _target_label(target_by_id[case_id])}}}}
-                for case_id in selected
-            ])
-            _write_json(folder / "eval.json", {"scorer": "classification_top1", "rules": {"labels": list(PATHOLOGIES)}})
+            _write_jsonl(folder / "targets.jsonl", [target_by_id[case_id] for case_id in selected])
+            _write_json(folder / "eval.json", {"scorer": "mimic_cdm_open"})
             (folder / "instructions.txt").write_text(INSTRUCTIONS[variant], encoding="utf-8")
             if variant == "interactive":
                 _write_jsonl(folder / "cases.jsonl", [cases[case_id] for case_id in selected])
@@ -137,10 +134,12 @@ def build_benchmark(full_dir: Path, interactive_dir: Path, out: Path, *,
                 construction_zh="每个证据视图包含相同住院病例，评估目标保留源数据标签。",
                 episodes=len(selected), turns=len(selected),
                 evidence=sum(len(ep["turns"][0]["evidence"]) for ep in episodes),
-                scorer="classification_top1", targets=len(selected),
-                limitations_en=("The source cohort contains only four pathologies. Examination text may "
+                scorer="mimic_cdm_open", targets=len(selected),
+                limitations_en=("The source cohort contains only four pathologies. Unmapped or ambiguous "
+                                "free-text diagnoses need blinded clinical review. Examination text may "
                                 "reflect later care; no treatment quality is scored."),
-                limitations_zh=("源数据仅有四种疾病。查体文本可能反映后续诊疗；不评分治疗质量。"),
+                limitations_zh=("源数据仅有四种疾病。未映射或含糊的自由文本诊断需要盲态临床复核。"
+                                "查体文本可能反映后续诊疗；不评分治疗质量。"),
             )
             problems = validate_dataset(folder)
             if problems:
@@ -156,6 +155,76 @@ def build_benchmark(full_dir: Path, interactive_dir: Path, out: Path, *,
         shutil.rmtree(out)
         raise
     return {"cases": len(selected), "output": str(out), "variants": list(VARIANTS)}
+
+
+# These are conservative lexical equivalents, not an open-world clinical judge.
+_PATTERNS = {
+    "appendicitis": r"\bappendicitis\b|\bappendiceal inflammation\b",
+    "cholecystitis": r"\bcholecystitis\b|\binflam(?:mation|ed) of the gallbladder\b",
+    "diverticulitis": r"\bdiverticulitis\b|\bdiverticular inflammation\b",
+    "pancreatitis": r"\bpancreatitis\b|\bpancreatic inflammation\b",
+}
+
+
+def _diagnosis_label(value: object) -> tuple[str | None, str]:
+    if not isinstance(value, str) or not value.strip():
+        return None, "missing"
+    matches = []
+    for label, pattern in _PATTERNS.items():
+        match = re.search(pattern, value, flags=re.IGNORECASE)
+        if match:
+            nearby = value[max(0, match.start() - 45):match.start()].lower()
+            after = value[match.end():match.end() + 20].lower()
+            if re.search(r"\b(?:no|not|without|unlikely|exclude|excluded|history of|"
+                         r"rule out|ruled out)\b(?:\W+\w+){0,3}\W*$", nearby) or \
+                    re.search(r"^\W*(?:is\W+)?(?:ruled out|unlikely|excluded)\b", after):
+                return None, "ambiguous"
+            matches.append(label)
+    if len(matches) != 1:
+        return None, "ambiguous" if matches else "unmapped"
+    return matches[0], "mapped"
+
+
+def score_mimic_cdm_open(dataset, decisions: dict[str, list[dict]], *, histories=None) -> dict:
+    """Conservative automatic top-1 score; expose answers needing blinded review."""
+    from ..scorer import expected_rows
+
+    per_episode = {}
+    correct = mapped = submitted = answer_objects = 0
+    review = []
+    per_pathology = {label: {"correct": 0, "total": 0} for label in PATHOLOGIES}
+    for episode in dataset.episodes:
+        target = dataset.targets.get(episode.id)
+        wanted = target.turns["t1"]["answer"]["diagnosis"] if target else None
+        if wanted not in PATHOLOGIES:
+            raise ValueError(f"missing or invalid pathology target: {episode.id}")
+        row = expected_rows(episode, decisions)[0]
+        decision = row.get("decision") or {}
+        answer = decision.get("answer")
+        value = answer.get("diagnosis") if isinstance(answer, dict) else answer
+        predicted, mapping = _diagnosis_label(value)
+        is_correct = predicted == wanted
+        correct += is_correct
+        mapped += mapping == "mapped"
+        submitted += row.get("decision") is not None
+        answer_objects += isinstance(answer, dict)
+        per_pathology[wanted]["total"] += 1
+        per_pathology[wanted]["correct"] += is_correct
+        if mapping in {"ambiguous", "unmapped"}:
+            review.append(episode.id)
+        per_episode[episode.id] = {"submitted": row.get("decision") is not None,
+                                  "answer_is_object": isinstance(answer, dict),
+                                  "diagnosis_text": value, "predicted_pathology": predicted,
+                                  "mapping": mapping, "reference_pathology": wanted,
+                                  "correct_auto": is_correct, "termination": row["termination"]}
+    total = len(dataset.episodes)
+    rate = lambda n: {"num": n, "den": total, "value": n / total if total else None}
+    return {"scorer": "mimic_cdm_open", "per_episode": per_episode,
+            "aggregate": {"diagnosis_accuracy_auto": rate(correct),
+                          "diagnosis_mapped": rate(mapped), "completion": rate(submitted),
+                          "answer_object_format": rate(answer_objects),
+                          "needs_review": len(review), "review_episode_ids": review,
+                          "per_pathology": per_pathology}}
 
 
 def main(argv=None) -> int:
