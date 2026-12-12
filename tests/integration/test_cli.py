@@ -8,7 +8,7 @@ from ama.cli import main, _eval_run
 from ama.model import Model, ModelError
 from ama.runner import execute, parse_decision
 from ama.data import load_dataset
-from ama.scorer import score_rocov2
+from ama.importers.rocov2 import ROCOv2Scorer
 from tests.support.fakes import FakeModel, calls, call, decision
 from tests.support.data import example, write_dataset
 
@@ -96,7 +96,7 @@ def test_api_error_aborts_episode_but_continues_batch(tmp_path):
     assert _eval_run(path) == 0
     metrics = json.loads((path / "metrics.json").read_text())["scored"]
     assert metrics["aggregate"]["caption_token_recall"]["den"] == 4
-    assert metrics["per_episode"]["ep"]["completion"]["den"] == 2
+    assert metrics["per_episode"]["ep"]["metadata"]["completion"]["den"] == 2
     assert (path / "metrics.json").exists()
     assert not (path / "report.md").exists()
 
@@ -124,9 +124,9 @@ def test_interrupt_and_call_limit_keep_history(tmp_path, failure):
 
 def test_missing_rows_still_scored(tmp_path):
     ds = load_dataset(dataset(tmp_path), with_targets=True)
-    result = score_rocov2(ds, {})
-    assert result["aggregate"]["caption_token_recall"] == {"num": 0, "den": 2, "value": 0}
-    assert result["per_episode"]["ep"]["completion"]["den"] == 2
+    result = ROCOv2Scorer().score(ds, {})
+    assert result.aggregate["caption_token_recall"].model_dump() == {"num": 0, "den": 2, "value": 0}
+    assert result.per_episode["ep"].metadata["completion"].den == 2
 
 
 def test_cli_instruction_override_selection_and_tools(tmp_path, monkeypatch):

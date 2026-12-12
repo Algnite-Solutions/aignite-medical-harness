@@ -1,18 +1,12 @@
-from tests.support.rocov2 import source_fixture, write_csv
-import csv
 import json
-from pathlib import Path
 
 import pytest
 
 from ama.cli import main
 from ama.data import load_dataset, validate_dataset
-from ama.importers.rocov2 import import_rocov2
-from ama.scorer import score_rocov2
-
-
-
-
+from ama.importers.rocov2 import ROCOv2Scorer, import_rocov2
+from tests.support.data import example, write_dataset
+from tests.support.rocov2 import source_fixture
 
 
 def test_importer_writes_single_turn_dataset_cards_and_artifacts(tmp_path):
@@ -51,12 +45,12 @@ def test_rocov2_scorer_normalizes_caption_and_cui_sets(tmp_path):
         "decision": {"turn_id": "t1", "answer": {"caption": "ct, CHEST!", "cuis": ["c0000001", "C0040405", "C0040405"]},
                      "citations": ["image-ROCO_test_001"]},
     }]}
-    result = score_rocov2(dataset, decisions)
-    turn = result["per_episode"]["ROCO_test_001"]["turns"][0]
-    assert turn["caption_token_precision"]["value"] == 1
-    assert turn["caption_token_recall"]["value"] == 0.5
-    assert turn["caption_token_f1"]["value"] == pytest.approx(2 / 3)
-    assert turn["cui_f1"]["value"] == 1 and turn["refs_covered"] is True
+    result = ROCOv2Scorer().score(dataset, decisions)
+    turn = result.per_episode["ROCO_test_001"].turns[0]
+    assert turn.metrics["caption_token_precision"] == 1
+    assert turn.metrics["caption_token_recall"] == 0.5
+    assert turn.primary_score == pytest.approx(2 / 3)
+    assert turn.metrics["cui_f1"] == 1 and turn.metrics["refs_covered"] is True
 
 
 def test_rocov2_scorer_treats_malformed_answer_as_empty(tmp_path):
@@ -68,9 +62,38 @@ def test_rocov2_scorer_treats_malformed_answer_as_empty(tmp_path):
         "usage": "unknown", "duration_ms": 1,
         "decision": {"turn_id": "t1", "answer": "bad", "citations": []},
     }]}
-    result = score_rocov2(dataset, decisions)
-    assert result["aggregate"]["caption_token_f1"]["value"] == 0
-    assert result["aggregate"]["cui_f1"]["value"] == 0
+    result = ROCOv2Scorer().score(dataset, decisions)
+    assert result.aggregate["caption_token_f1"].value == 0
+    assert result.aggregate["cui_f1"].value == 0
+
+
+def test_rocov2_micro_f1_pools_counts_before_division(tmp_path):
+    write_dataset(tmp_path, [example()], targets=[{"id": "ep", "turns": {
+        "t1": {"answer": {"caption": "one", "cuis": ["C1"]}},
+        "t2": {"answer": {"caption": "two three four", "cuis": ["C2", "C3"]}},
+    }}])
+    dataset = load_dataset(tmp_path, with_targets=True)
+    decisions = {"ep": [
+        {"turn_id": "t1", "decision": {"answer": {"caption": "one", "cuis": ["C1"]}}},
+        {"turn_id": "t2", "decision": {"answer": {"caption": "five six seven", "cuis": ["C4", "C5"]}}},
+    ]}
+    report = ROCOv2Scorer().score(dataset, decisions)
+    assert [turn.primary_score for turn in report.per_episode["ep"].turns] == [1, 0]
+    assert report.primary_metric == "caption_token_f1"
+    assert report.aggregate["caption_token_f1"].value == 2 / 8
+    assert report.aggregate["cui_f1"].value == 2 / 6
+    assert report.aggregate["refs_covered"].value is None
+
+
+def test_rocov2_without_targets_keeps_diagnostics_out_of_overlap(tmp_path):
+    dataset = load_dataset(write_dataset(tmp_path, [example()]))
+    report = ROCOv2Scorer().score(dataset, {"ep": [
+        {"turn_id": "t1", "decision": {"answer": {"caption": "one"}}},
+    ]})
+    assert report.aggregate["caption_token_f1"].den == 0
+    assert report.aggregate["completion"].value == 0.5
+    assert report.per_episode["ep"].metadata["target_present"] is False
+    assert not any(turn.metadata["scored"] for turn in report.per_episode["ep"].turns)
 
 
 def test_rocov2_import_run_eval(tmp_path, monkeypatch):

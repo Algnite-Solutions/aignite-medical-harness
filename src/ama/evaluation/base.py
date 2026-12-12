@@ -48,18 +48,21 @@ class BaseScorer(ABC):
         aggregate: dict[str, AggregateValue],
         *,
         primary_metric: str | None = None,
+        primary_rate: RateMetric | None = None,
     ) -> ScorerReport:
-        """Use the same population for primary scores, answer validity and submission."""
+        """Average over expected turns unless the protocol supplies a different primary rate."""
         turns = [turn for episode in per_episode.values() for turn in episode.turns]
         total = len(turns)
         primary = self.primary_metric if primary_metric is None else primary_metric
+        if primary_rate is None:
+            primary_rate = RateMetric(num=sum(t.primary_score for t in turns), den=total)
         return ScorerReport(
             scorer=self.name,
             primary_metric=primary,
             per_episode=per_episode,
             aggregate={
                 **aggregate,
-                primary: RateMetric(num=sum(t.primary_score for t in turns), den=total),
+                primary: primary_rate,
                 "valid_answer_rate": RateMetric(num=sum(t.valid_answer for t in turns), den=total),
                 "completion": RateMetric(num=sum(t.submitted for t in turns), den=total),
             },
