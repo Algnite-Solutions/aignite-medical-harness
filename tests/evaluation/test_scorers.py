@@ -22,8 +22,9 @@ from tests.support.fakes import FakeModel
         ("classification_top1", "accuracy", {"answer": {"label": "clear"}}, "opacity",
          {"labels": ["clear", "opacity"]}),
         ("mimic_cdm", "diagnosis_accuracy", {"answer": {"diagnosis": "appendicitis"}}, "pancreatitis", {}),
+        ("symptom2disease_v1", "disease_accuracy", {"answer": {"disease": "Acne"}}, "Migraine", {}),
     ],
-    ids=["open_qa", "closed_qa_choice", "classification_top1", "mimic_cdm"],
+    ids=["open_qa", "closed_qa_choice", "classification_top1", "mimic_cdm", "symptom2disease_v1"],
 )
 def test_scorer_contract(tmp_path, name, primary, target, wrong, rules):
     """Distinguish correctness, answer validity and submission on the same four turns."""

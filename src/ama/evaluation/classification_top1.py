@@ -21,7 +21,8 @@ from .turns import iter_turns, validate_labels
 SCORER = "classification_top1"
 
 
-def _key(label: object) -> str:
+def label_key(label: object) -> str:
+    """Compare labels case-insensitively after collapsing whitespace."""
     return " ".join(label.split()).casefold() if isinstance(label, str) else ""
 
 
@@ -30,22 +31,31 @@ class ClassificationScorer(BaseScorer):
 
     name = SCORER
     primary_metric = "accuracy"
+    answer_field = "label"
 
     def answer_text(self, answer: object) -> str:
         """Accept a plain label or an object containing only the label."""
-        if isinstance(answer, dict) and set(answer) == {"label"}:
-            answer = answer["label"]
+        if isinstance(answer, dict) and set(answer) == {self.answer_field}:
+            answer = answer[self.answer_field]
         return super().answer_text(answer)
+
+    def _vocabulary(self, dataset: Dataset) -> Mapping[str, str]:
+        rules = dataset.eval_config.rules if dataset.eval_config else {}
+        labels = validate_labels(rules.get("labels"))
+        vocabulary = {label_key(label): label for label in labels}
+        if len(vocabulary) != len(labels):
+            raise ValueError("duplicate classification labels after normalization")
+        return vocabulary
+
+    def _prediction(self, answer: object, termination: str) -> tuple[str, bool]:
+        key = label_key(self.answer_text(answer))
+        return (key if termination == "completed" else ""), isinstance(answer, dict) and bool(key)
 
     def score(
         self, dataset: Dataset, decisions: Decisions, *, histories: Mapping[str, Any] | None = None,
     ) -> ScorerReport:
-        """Score one label per episode using the vocabulary in eval.json."""
-        rules = dataset.eval_config.rules if dataset.eval_config else {}
-        labels = validate_labels(rules.get("labels"))
-        vocabulary = {_key(label): label for label in labels}
-        if len(vocabulary) != len(labels):
-            raise ValueError("duplicate classification labels after normalization")
+        """Score each expected episode against the task vocabulary, including missing answers."""
+        vocabulary = self._vocabulary(dataset)
         if any(len(ep.turns) != 1 for ep in dataset.episodes):
             raise ValueError("classification expects one turn per episode")
 
@@ -54,16 +64,15 @@ class ClassificationScorer(BaseScorer):
         objects = 0
         for eid, row, target, answer in iter_turns(dataset, decisions):
             gold = target.get("answer")
-            if not isinstance(gold, dict) or _key(gold.get("label")) not in vocabulary:
-                raise ValueError(f"invalid label target: {eid}/{row['turn_id']}")
-            reference = vocabulary[_key(gold["label"])]
-            key = _key(self.answer_text(answer))
-            is_object = isinstance(answer, dict) and bool(key)
+            reference = vocabulary.get(label_key(gold.get(self.answer_field))) if isinstance(gold, dict) else None
+            if reference is None:
+                raise ValueError(f"invalid {self.answer_field} target: {eid}/{row['turn_id']}")
+            key, is_object = self._prediction(answer, row["termination"])
             objects += is_object
-            pred = vocabulary.get(key) if row["termination"] == "completed" else None
-            result = evaluator.evaluate(pred or "", reference, options=labels)
+            pred = vocabulary.get(key)
+            result = evaluator.evaluate(pred or "", reference, options=vocabulary.values())
             turn = TurnEvaluation.from_row(
-                row, self.primary_metric, {evaluator.name: result},
+                row, self.primary_metric, {self.primary_metric: result},
                 predicted_label=pred, reference_label=reference, answer_is_object=is_object,
             )
             per[eid] = EpisodeEvaluation(turns=[turn])

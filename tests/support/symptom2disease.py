@@ -1,14 +1,7 @@
-"""Shared synthetic helpers extracted without changing their behavior."""
+"""Synthetic CSV for Symptom2Disease importer tests."""
 import csv
-import json
 from pathlib import Path
-import pytest
-from ama.cli import main, _eval_run
-from ama.data import load_dataset, validate_dataset
-from ama.importers.symptom2disease import LABELS, SCORER, import_symptom2disease, score_symptom2disease
-from ama.runner import execute
-from ama.scorer import REGISTRY
-from tests.support.fakes import FakeModel, decision
+
 
 def source_csv(path: Path) -> Path:
     with path.open("w", encoding="utf-8", newline="") as fh:

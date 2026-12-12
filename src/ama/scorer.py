@@ -19,7 +19,7 @@ from .evaluation.base import Decisions
 from .importers.medagentbench import score_medagentbench
 from .importers.mimic_cdm import score_mimic_cdm
 from .importers.rocov2 import SCORER as ROCOV2_SCORER, score_rocov2
-from .importers.symptom2disease import SCORER as SYMPTOM2DISEASE_SCORER, score_symptom2disease
+from .importers.symptom2disease import Symptom2DiseaseScorer
 from .importers.vqa_rad import SCORER as VQA_RAD_SCORER, score_vqa_rad
 
 
@@ -57,7 +57,7 @@ REGISTRY = {
     ROCOV2_SCORER: score_rocov2,
     VQA_RAD_SCORER: score_vqa_rad,
     "mimic_cdm": score_mimic_cdm,
-    SYMPTOM2DISEASE_SCORER: score_symptom2disease,
+    Symptom2DiseaseScorer.name: Symptom2DiseaseScorer(),
     CXR_REPORT_SCORER: score_mimic_cxr_report,
     CXR_V2_SCORER: score_mimic_cxr_report_v2,
     "medagentbench": score_medagentbench,

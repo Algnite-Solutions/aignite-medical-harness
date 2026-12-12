@@ -12,6 +12,7 @@ from typing import Any
 
 from ..data import Dataset, validate_dataset
 from ..dataset_card import write_dataset_cards
+from ..evaluation.classification_top1 import ClassificationScorer, label_key
 
 SCORER = "symptom2disease_v1"
 LABELS = (
@@ -21,13 +22,7 @@ LABELS = (
     "Psoriasis", "Typhoid", "Varicose Veins", "allergy", "diabetes", "drug reaction",
     "gastroesophageal reflux disease", "peptic ulcer disease", "urinary tract infection",
 )
-
-
-def _label_key(value: str) -> str:
-    return " ".join(value.split()).casefold()
-
-
-LABEL_BY_KEY = {_label_key(label): label for label in LABELS}
+LABEL_BY_KEY = {label_key(label): label for label in LABELS}
 INSTRUCTIONS = (
     "Classify the patient's symptom description into exactly one of these 24 dataset labels:\n"
     + ", ".join(LABELS) + ".\n"
@@ -117,9 +112,9 @@ def import_symptom2disease(source: Path, out: Path, *, limit: int | None = None,
                     raise ValueError(f"{source_csv}:{row_number}: selected row has empty label")
                 excluded["empty_label"] += 1
                 continue
-            if _label_key(label) not in LABEL_BY_KEY:
+            if label_key(label) not in LABEL_BY_KEY:
                 raise ValueError(f"{source_csv}:{row_number}: unknown disease label {label!r}")
-            label = LABEL_BY_KEY[_label_key(label)]
+            label = LABEL_BY_KEY[label_key(label)]
             n_eligible += 1
             if selected_rows is not None and row_number not in selected_rows:
                 continue
@@ -200,53 +195,16 @@ def import_symptom2disease(source: Path, out: Path, *, limit: int | None = None,
     return report
 
 
-def score_symptom2disease(dataset: Dataset,
-                          decisions: dict[str, list[dict[str, Any]]], *, histories=None) -> dict[str, Any]:
-    """Exact top-1 match among source labels; missing or invalid choices score zero."""
-    from ..scorer import _rate, expected_rows
+class Symptom2DiseaseScorer(ClassificationScorer):
+    """Score top-1 disease labels against the fixed 24-class source vocabulary."""
 
-    episode_ids = {episode.id for episode in dataset.episodes}
-    unexpected = set(decisions) - episode_ids
-    if unexpected:
-        raise ValueError(f"unexpected decision episodes: {sorted(unexpected)}")
-    per_episode: dict[str, Any] = {}
-    correct = submitted = valid = answer_objects = 0
-    for episode in dataset.episodes:
-        if len(episode.turns) != 1:
-            raise ValueError(f"{episode.id}: Symptom2Disease expects one turn")
-        if len(decisions.get(episode.id, [])) > 1:
-            raise ValueError(f"{episode.id}: duplicate recorded decisions")
-        turn = episode.turns[0]
-        target = dataset.targets.get(episode.id)
-        if target is None or turn.id not in target.turns:
-            raise ValueError(f"{episode.id}/{turn.id}: missing disease target")
-        target_answer = target.turns[turn.id].get("answer")
-        wanted = target_answer.get("disease") if isinstance(target_answer, dict) else None
-        if not isinstance(wanted, str) or _label_key(wanted) not in LABEL_BY_KEY:
-            raise ValueError(f"{episode.id}/{turn.id}: invalid disease target")
-        if decisions.get(episode.id) and decisions[episode.id][0].get("turn_id") != turn.id:
-            raise ValueError(f"{episode.id}: unexpected decision turn")
-        row = expected_rows(episode, decisions)[0]
-        decision = row["decision"]
-        answer = decision.get("answer") if isinstance(decision, dict) else None
-        is_object = isinstance(answer, dict)
-        choice = answer.get("disease") if is_object and set(answer) == {"disease"} else answer if isinstance(answer, str) else None
-        predicted = LABEL_BY_KEY.get(_label_key(choice)) if isinstance(choice, str) else None
-        is_correct = predicted == LABEL_BY_KEY[_label_key(wanted)]
-        submitted += decision is not None
-        valid += predicted is not None
-        correct += is_correct
-        answer_objects += is_object
-        per_episode[episode.id] = {
-            "turn_id": turn.id, "submitted": decision is not None,
-            "predicted_disease": predicted, "correct": is_correct,
-            "valid_choice": predicted is not None, "answer_is_object": is_object,
-            "termination": row["termination"],
-        }
-    total = len(dataset.episodes)
-    return {"scorer": SCORER, "per_episode": per_episode, "aggregate": {
-        "disease_accuracy": _rate(correct, total),
-        "valid_choice": _rate(valid, total),
-        "completion": _rate(submitted, total),
-        "answer_object_format": _rate(answer_objects, total),
-    }}
+    name = SCORER
+    primary_metric = "disease_accuracy"
+    answer_field = "disease"
+
+    def _vocabulary(self, dataset: Dataset) -> dict[str, str]:
+        return LABEL_BY_KEY
+
+    def _prediction(self, answer: object, termination: str) -> tuple[str, bool]:
+        # V1 grades recorded answers and counts even malformed objects in its format rate.
+        return label_key(self.answer_text(answer)), isinstance(answer, dict)
