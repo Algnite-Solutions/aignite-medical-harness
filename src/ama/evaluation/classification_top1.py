@@ -77,6 +77,3 @@ class ClassificationScorer(BaseScorer):
             )
             per[eid] = EpisodeEvaluation(turns=[turn])
         return self._report(per, {"answer_object_format": RateMetric(num=objects, den=len(per))})
-
-
-score_classification = ClassificationScorer()

@@ -38,10 +38,6 @@ class BaseScorer(ABC):
     ) -> ScorerReport:
         """Return a typed report for all expected turns."""
 
-    def __call__(self, dataset: Dataset, decisions: Decisions, **kwargs: Any) -> dict[str, Any]:
-        """Keep the registry and CLI boundary compatible with JSON consumers."""
-        return self.score(dataset, decisions, **kwargs).model_dump(mode="json")
-
     def _report(
         self,
         per_episode: dict[str, EpisodeEvaluation],

@@ -8,7 +8,7 @@ import pytest
 
 from ama.cli import _eval_run, main as ama_main
 from ama.data import load_dataset, validate_dataset
-from ama.evaluation import score_classification
+from ama.evaluation import ClassificationScorer
 from ama.importers.mimic_cdm import PATHOLOGIES, import_mimic_cdm
 from ama.importers.mimic_cdm_benchmark import _select_ids, build_benchmark
 from ama.model import Model, ModelError
@@ -49,7 +49,7 @@ def test_paired_views_have_same_task_targets_and_hpi(tmp_path):
                for folder in variants)
     assert len({(folder / "instructions.txt").read_text().split("\n")[0]
                 for folder in variants}) == 1
-    assert REGISTRY["classification_top1"] is score_classification
+    assert isinstance(REGISTRY["classification_top1"], ClassificationScorer)
 
 
 def test_classification_score_validates_labels_and_formats(benchmark_dir):
@@ -60,14 +60,15 @@ def test_classification_score_validates_labels_and_formats(benchmark_dir):
         "2": [{"turn_id": "t1", "decision": {"answer": {
             "label": "Could be cholecystitis or pancreatitis"}}, "termination": "completed"}],
     }
-    aggregate = score_classification(dataset, decisions)["aggregate"]
-    assert aggregate["accuracy"]["num"] == 1
-    assert aggregate["valid_answer_rate"]["num"] == 1
-    assert aggregate["answer_object_format"]["num"] == 2
+    scorer = REGISTRY["classification_top1"]
+    aggregate = scorer.score(dataset, decisions).aggregate
+    assert aggregate["accuracy"].num == 1
+    assert aggregate["valid_answer_rate"].num == 1
+    assert aggregate["answer_object_format"].num == 2
     decisions["1"][0]["decision"]["answer"] = "appendicitis"
-    recovered = score_classification(dataset, decisions)["aggregate"]
-    assert recovered["accuracy"]["num"] == 1
-    assert recovered["answer_object_format"]["num"] == 1
+    recovered = scorer.score(dataset, decisions).aggregate
+    assert recovered["accuracy"].num == 1
+    assert recovered["answer_object_format"].num == 1
 
 
 def test_mismatched_source_variant_fails_before_writing(tmp_path):

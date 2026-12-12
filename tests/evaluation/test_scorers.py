@@ -14,6 +14,14 @@ from tests.support.data import write_dataset
 from tests.support.fakes import FakeModel
 
 
+@pytest.mark.parametrize("name", REGISTRY)
+def test_registry_uses_named_scorers(name):
+    scorer = REGISTRY[name]
+    assert isinstance(scorer, BaseScorer)
+    assert scorer.name == name
+    assert scorer.primary_metric
+
+
 @pytest.mark.parametrize(
     "name, primary, target, wrong, rules",
     [

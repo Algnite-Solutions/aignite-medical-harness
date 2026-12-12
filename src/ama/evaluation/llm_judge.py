@@ -44,15 +44,8 @@ _THOUGHT_RE = re.compile(
 )
 
 
-def _strip_thoughts(raw: str) -> str:
-    return _THOUGHT_RE.sub("", raw).strip()
-
-
-def _extract_json_object(raw: str) -> dict[str, Any]:
+def _extract_json_object(text: str) -> dict[str, Any]:
     """Extract a JSON object from plain text or a fenced ```json block."""
-    if not isinstance(raw, str) or not raw.strip():
-        raise ValueError("empty judge output")
-    text = _strip_thoughts(raw)
     if not text:
         raise ValueError("empty judge output")
     match = _FENCE_RE.search(text)
@@ -68,7 +61,7 @@ def _extract_json_object(raw: str) -> dict[str, Any]:
             continue
         if isinstance(parsed, dict):
             return parsed
-    raise ValueError(f"malformed judge JSON output: {text[:200]!r}")
+    raise ValueError("malformed judge JSON output")
 
 
 def _extract_reason(payload: dict[str, Any]) -> str:
@@ -105,16 +98,21 @@ class LLMJudge(BaseEvaluator):
     def evaluate(self, prediction: str, reference: str, **context: Any) -> EvaluationResult:
         """Judge raw text and retain the verdict without copying the model transcript."""
         if not prediction.strip():
-            return EvaluationResult(score=0.0, valid_answer=False, metrics={self.name: 0.0},
-                                    metadata={"verdict": "empty"})
-        judged = self.judge(prediction, reference, question=context.get("question"),
-                            image_path=context.get("image_path"))
-        return EvaluationResult(
-            score=judged["score"],
-            valid_answer=True,
-            metrics={self.name: judged["score"]},
-            metadata={k: v for k, v in judged.items() if k not in {"score", "raw_output"}},
+            return EvaluationResult(
+                score=0.0, valid_answer=False, metrics={self.name: 0.0}, metadata={"verdict": "empty"},
+            )
+        messages = self._build_messages(
+            prediction, reference, question=context.get("question"), image_path=context.get("image_path"),
         )
+        retries_left = self.max_retries
+        while True:
+            raw = self._call_model(messages)
+            try:
+                return self._parse(raw)
+            except ValueError:
+                if retries_left == 0:
+                    raise
+                retries_left -= 1
 
     def _build_messages(
         self,
@@ -146,9 +144,10 @@ class LLMJudge(BaseEvaluator):
             return response["content"]
         raise ValueError("judge model returned unsupported response format")
 
-    def _parse(self, raw: str) -> dict[str, Any]:
+    def _parse(self, raw: str) -> EvaluationResult:
+        text = _THOUGHT_RE.sub("", raw).strip()
         if self.mode == "rubric":
-            payload = _extract_json_object(raw)
+            payload = _extract_json_object(text)
             reason = _extract_reason(payload)
             verdict = payload.get("verdict")
             if not isinstance(verdict, str) or verdict not in RUBRIC_SCORES:
@@ -160,21 +159,19 @@ class LLMJudge(BaseEvaluator):
                     raise ValueError(f"invalid rubric score: {score!r}")
                 if float(score) != derived_score:
                     raise ValueError("conflicting verdict and score")
-            return {
-                "score": derived_score,
-                "verdict": verdict,
-                "reason": reason,
-                "raw_output": raw,
-            }
+            return EvaluationResult(
+                score=derived_score, valid_answer=True, metrics={self.name: derived_score},
+                metadata={"verdict": verdict, "reason": reason},
+            )
 
         try:
-            payload = _extract_json_object(raw)
+            payload = _extract_json_object(text)
         except ValueError:
-            match = _RISK_LEVEL_RE.search(raw)
+            match = _RISK_LEVEL_RE.search(text)
             if not match:
                 raise
             risk_level = int(match.group(1))
-            reason, error_type = raw.strip(), ""
+            reason, error_type = text, ""
         else:
             reason = _extract_reason(payload)
             risk_level = payload.get("risk_level")
@@ -184,31 +181,13 @@ class LLMJudge(BaseEvaluator):
             if not isinstance(error_type, str):
                 raise ValueError("judge error_type must be a string")
 
-        return {
-            "score": MEDVAL_RISK_SCORES[risk_level],
-            "verdict": MEDVAL_RISK_VERDICTS[risk_level],
-            "risk_level": risk_level,
-            "error_type": error_type,
-            "reason": reason,
-            "raw_output": raw,
-        }
-
-    def judge(
-        self,
-        prediction: str,
-        reference: str,
-        *,
-        question: str | None = None,
-        image_path: str | Path | None = None,
-    ) -> dict[str, Any]:
-        """Evaluate a prediction against a reference and return structured judge metadata."""
-        messages = self._build_messages(prediction, reference, question=question, image_path=image_path)
-        last_error: ValueError | None = None
-        for _ in range(self.max_retries + 1):
-            raw = self._call_model(messages)
-            try:
-                return self._parse(raw)
-            except ValueError as exc:
-                last_error = exc
-        assert last_error is not None
-        raise last_error
+        score = MEDVAL_RISK_SCORES[risk_level]
+        return EvaluationResult(
+            score=score, valid_answer=True, metrics={self.name: score},
+            metadata={
+                "verdict": MEDVAL_RISK_VERDICTS[risk_level],
+                "risk_level": risk_level,
+                "error_type": error_type,
+                "reason": reason,
+            },
+        )

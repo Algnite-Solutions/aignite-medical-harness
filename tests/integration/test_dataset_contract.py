@@ -12,6 +12,7 @@ import pytest
 from ama.catalog import REGISTRY, suite_directory
 from ama.cli import _eval_run
 from ama.data import load_dataset
+from ama.evaluation import RateMetric, ScorerReport
 from ama.importers import register_importers
 from ama.regression.cli import check, default_site
 from ama.regression.config import RegressionError, Site
@@ -120,14 +121,25 @@ def test_import_prepare_check_fake_run_standard_eval(name, tmp_path, monkeypatch
         row = json.loads(line)
         decisions.setdefault(row['episode_id'], []).append(row)
     histories = read_json(run / 'messages.json')
-    expected = SCORERS[REGISTRY[name].scorer](original, decisions, histories=histories)
+    scorer = SCORERS[REGISTRY[name].scorer]
+    report = scorer.score(original, decisions, histories=histories)
+    assert isinstance(report, ScorerReport)
+    assert report.scorer == scored['scorer'] == scorer.name
+    assert report.primary_metric == scored['primary_metric'] == scorer.primary_metric
+    assert isinstance(report.aggregate[report.primary_metric], RateMetric)
+    for episode in original.episodes:
+        turns = report.per_episode[episode.id].turns
+        assert [turn.turn_id for turn in turns] == [turn.id for turn in episode.turns]
+        for turn in turns:
+            assert turn.primary_score == turn.metrics[report.primary_metric]
+    expected = report.model_dump(mode='json')
     assert scored['per_episode'] == expected['per_episode']
     for key, value in expected['aggregate'].items():
         assert scored['aggregate'][key] == value
     if name == 'medagentbench':
         assert scored['aggregate']['task_success']['value'] == 1
         with pytest.raises(ValueError, match='requires messages.json histories'):
-            SCORERS['medagentbench'](original, decisions)
+            scorer.score(original, decisions)
         tool_lock = read_json(out / 'tools/tool-data.json')
         assert set(tool_lock['files']) == {'patients.jsonl', 'cases.jsonl'}
         assert tool_lock['files']['patients.jsonl'] == digest(source / 'patients.jsonl')

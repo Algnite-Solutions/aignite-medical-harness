@@ -17,6 +17,7 @@ from ._vendor.automedbench_report.report_scorer import score_report_pair
 from .data import Dataset
 from .evaluation import BaseScorer, EpisodeEvaluation, EvaluationResult, RateMetric, ScorerReport, TurnEvaluation
 from .evaluation.base import Decisions
+from .evaluation.turns import expected_rows
 
 SCORER = "mimic_cxr_automedbench_v1"
 PRIMARY_METRIC = "case_mean_score"
@@ -116,8 +117,6 @@ def report_rows(
     dataset: Dataset, decisions: Decisions,
 ) -> Iterator[tuple[str, dict[str, Any], str, str | None]]:
     """Read only saved Decisions and evaluator targets, never raw model messages."""
-    from .scorer import expected_rows
-
     for episode in dataset.episodes:
         target = dataset.targets.get(episode.id)
         for row in expected_rows(episode, decisions):

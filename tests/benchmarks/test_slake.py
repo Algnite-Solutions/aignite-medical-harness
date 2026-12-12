@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 
 from ama.data import load_dataset, validate_dataset
-from ama.evaluation import score_open_qa
+from ama.evaluation import OpenQAScorer, RateMetric
 from ama.importers.slake import REPOSITORY, REVISION, digest, import_slake, write_json
 from ama.model import ModelError
 from ama.runner import execute
@@ -125,7 +125,7 @@ def test_empty_training_reference_is_explicit(tmp_path):
     ds = load_dataset(out, with_targets=True)
     ds.episodes = [ds.episode("slake-train-000000")]
     with pytest.raises(ValueError, match="target"):
-        score_open_qa(ds, {})
+        OpenQAScorer().score(ds, {})
 
 
 def test_closed_is_not_restricted_to_yes_no_and_failures_count(dataset):
@@ -133,9 +133,9 @@ def test_closed_is_not_restricted_to_yes_no_and_failures_count(dataset):
     ds.episodes = [ds.episode("slake-test-002070"), ds.episode("slake-test-002071"), ds.episode("slake-test-002000")]
     rows = {"slake-test-002070": [{"turn_id": "t1", "decision": {"answer": "LEFT LUNG!"}, "termination": "completed"}],
         "slake-test-002000": [{"turn_id": "t1", "decision": {"answer": "REFERENCE MARKER"}, "termination": "completed"}]}
-    a = score_open_qa(ds, rows)["aggregate"]
-    assert a["exact_match"] == {"num": 1, "den": 3, "value": 1 / 3}
-    assert a["valid_answer_rate"] == {"num": 2, "den": 3, "value": 2 / 3}
+    aggregate = OpenQAScorer().score(ds, rows).aggregate
+    assert aggregate["exact_match"] == RateMetric(num=1, den=3)
+    assert aggregate["valid_answer_rate"] == RateMetric(num=2, den=3)
 
 
 def test_prepare_is_deterministic_and_does_not_change_lock(dataset, tmp_path):
@@ -159,10 +159,10 @@ def test_shared_scorer_histories_do_not_change_final_answer_scores(dataset):
                   "termination": "completed"}],
     }
     histories = {eid: [{"role": "assistant", "content": "left lung"}] for eid in ids}
-    expected = score_open_qa(ds, rows)
-    assert expected["aggregate"]["exact_match"]["value"] == 1 / 3
-    assert REGISTRY["open_qa"](ds, rows, histories=None) == expected
-    assert REGISTRY["open_qa"](ds, rows, histories=histories) == expected
+    expected = OpenQAScorer().score(ds, rows)
+    assert expected.aggregate["exact_match"].value == 1 / 3
+    assert REGISTRY["open_qa"].score(ds, rows, histories=None) == expected
+    assert REGISTRY["open_qa"].score(ds, rows, histories=histories) == expected
 
 
 def test_run_without_targets_or_eval_rules_and_audited_requests(dataset, tmp_path, monkeypatch):

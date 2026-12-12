@@ -17,6 +17,7 @@ from ..data import Dataset
 from ..dataset_card import write_dataset_cards
 from ..evaluation.base import BaseScorer, Decisions
 from ..evaluation.schemas import EpisodeEvaluation, EvaluationResult, RateMetric, ScorerReport, TurnEvaluation
+from ..evaluation.turns import expected_rows
 
 SCORER = "rocov2"
 _SPLIT_RE = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -230,8 +231,6 @@ class ROCOv2Scorer(BaseScorer):
     def score(
         self, dataset: Dataset, decisions: Decisions, *, histories: Mapping[str, Any] | None = None,
     ) -> ScorerReport:
-        from ..scorer import expected_rows
-
         per = {}
         totals: Counter[str] = Counter()
         refs_covered = refs_total = 0

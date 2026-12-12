@@ -17,7 +17,7 @@ from uuid import uuid4
 
 from ..data import Dataset
 from ..dataset_card import write_dataset_cards
-from ..evaluation import BaseScorer, ChoiceEvaluator, LLMJudge, RateMetric, ScorerReport, score_open_qa
+from ..evaluation import BaseScorer, ChoiceEvaluator, LLMJudge, OpenQAScorer, RateMetric, ScorerReport
 from ..evaluation.base import Decisions
 from ..evaluation.turns import iter_turns
 from ..tools import Tool, ToolResult
@@ -326,8 +326,9 @@ class MimicCDMScorer(BaseScorer):
                     or not isinstance(gold, dict) or gold.get("diagnosis") not in PATHOLOGIES):
                 raise ValueError(f"missing or invalid pathology target: {episode.id}")
 
-        text = score_open_qa.score(dataset, decisions, answer_text=self.answer_text,
-                                   judge=judge, judge_with_image=judge_with_image)
+        text = OpenQAScorer().score(
+            dataset, decisions, answer_text=self.answer_text, judge=judge, judge_with_image=judge_with_image,
+        )
         choice = ChoiceEvaluator()
         per_pathology = {label: {"correct": 0, "total": 0} for label in PATHOLOGIES}
         objects = 0
@@ -352,9 +353,6 @@ class MimicCDMScorer(BaseScorer):
             "per_pathology": per_pathology,
             "treatment_scored": False,
         })
-
-
-score_mimic_cdm = MimicCDMScorer()
 
 
 def main(argv=None) -> int:

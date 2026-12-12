@@ -1,64 +1,47 @@
-"""Scorer registry and shared turn-alignment helpers."""
+"""Dataset scorers and diagnostics for runs without a scoring protocol."""
 from __future__ import annotations
 
 from typing import Any
 
 from .cxr_report import CXRReportScorer
 from .cxr_report_v2 import CXRAssertionScorer
-from .data import Dataset, Episode
-from .evaluation import (
-    CLASSIFICATION_TOP1_SCORER,
-    CLOSED_QA_CHOICE_SCORER,
-    OPEN_QA_SCORER,
-    RateMetric,
-    score_classification,
-    score_closed_qa_choice,
-    score_open_qa,
-)
+from .data import Dataset
+from .evaluation import BaseScorer, ClassificationScorer, ClosedQAChoiceScorer, OpenQAScorer, RateMetric
 from .evaluation.base import Decisions
+from .evaluation.turns import expected_rows
 from .importers.medagentbench import MedAgentBenchScorer
-from .importers.mimic_cdm import score_mimic_cdm
+from .importers.mimic_cdm import MimicCDMScorer
 from .importers.rocov2 import ROCOv2Scorer
 from .importers.symptom2disease import Symptom2DiseaseScorer
 from .importers.vqa_rad import VQARadScorer
 
+REGISTRY: dict[str, BaseScorer] = {
+    scorer.name: scorer
+    for scorer in (
+        OpenQAScorer(),
+        ClosedQAChoiceScorer(),
+        ClassificationScorer(),
+        ROCOv2Scorer(),
+        VQARadScorer(),
+        MimicCDMScorer(),
+        Symptom2DiseaseScorer(),
+        CXRReportScorer(),
+        CXRAssertionScorer(),
+        MedAgentBenchScorer(),
+    )
+}
 
-def _rate(num: int | float, den: int) -> dict[str, Any]:
-    return RateMetric(num=num, den=den).model_dump()
 
-
-def expected_rows(episode: Episode, decisions: Decisions) -> list[dict[str, Any]]:
-    """Missing/failed answers remain in the expected-turn denominator."""
-    indexed = {row["turn_id"]: row for row in decisions.get(episode.id, [])}
-    return [{"turn_id": turn.id, "decision": None, "termination": "not_executed",
-             "model_calls": 0, "usage": None, "duration_ms": 0,
-             **indexed.get(turn.id, {})} for turn in episode.turns]
-
-
-def score_unscored(dataset: Dataset, decisions: dict[str, list[dict[str, Any]]], *, histories=None) -> dict[str, Any]:
+def unscored_summary(dataset: Dataset, decisions: Decisions) -> dict[str, Any]:
+    """Report runtime diagnostics without assigning a score to an unlabelled run."""
     per = {}
     for ep in dataset.episodes:
         rows = expected_rows(ep, decisions)
         usage = [r["usage"] for r in rows if isinstance(r.get("usage"), dict)]
         per[ep.id] = {
-            "completion": _rate(sum(1 for r in rows if r["decision"]), len(rows)),
+            "completion": RateMetric(num=sum(bool(r["decision"]) for r in rows), den=len(rows)).model_dump(),
             "terminations": sorted({r["termination"] for r in rows}),
             "model_calls": sum(r["model_calls"] for r in rows),
             "tokens": sum(u.get("total_tokens", 0) for u in usage) if usage else "unknown",
         }
-    return {"scorer": "unscored", "per_episode": per, "aggregate": None}
-
-
-REGISTRY = {
-    OPEN_QA_SCORER: score_open_qa,
-    CLOSED_QA_CHOICE_SCORER: score_closed_qa_choice,
-    CLASSIFICATION_TOP1_SCORER: score_classification,
-    "unscored": score_unscored,
-    ROCOv2Scorer.name: ROCOv2Scorer(),
-    VQARadScorer.name: VQARadScorer(),
-    "mimic_cdm": score_mimic_cdm,
-    Symptom2DiseaseScorer.name: Symptom2DiseaseScorer(),
-    CXRReportScorer.name: CXRReportScorer(),
-    CXRAssertionScorer.name: CXRAssertionScorer(),
-    MedAgentBenchScorer.name: MedAgentBenchScorer(),
-}
+    return {"scorer": "unscored", "per_episode": per, "aggregate": {}}

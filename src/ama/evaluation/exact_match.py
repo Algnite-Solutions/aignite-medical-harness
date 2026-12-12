@@ -23,19 +23,10 @@ class ExactMatchEvaluator(BaseEvaluator):
         **context: Any,
     ) -> EvaluationResult:
         """Compare normalized prediction against reference."""
-        score, valid = _match(prediction, reference)
+        valid = bool(prediction.strip())
+        score = float(valid and prediction == reference)
         return EvaluationResult(
             score=score,
             valid_answer=valid,
             metrics={self.name: score},
         )
-
-
-def _match(prediction: str, reference: str) -> tuple[int, bool]:
-    valid = bool(prediction.strip())
-    return int(valid and prediction == reference), valid
-
-
-def exact_match(prediction: str, reference: str) -> int:
-    """Compare normalized text. Two empty strings do not count as a hit."""
-    return _match(prediction, reference)[0]

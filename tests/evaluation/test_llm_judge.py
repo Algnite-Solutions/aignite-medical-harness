@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 from ama.data import load_dataset
-from ama.evaluation import LLMJudge, MEDVAL_RISK_SCORES, score_open_qa
+from ama.evaluation import LLMJudge, MEDVAL_RISK_SCORES, OpenQAScorer, RateMetric
 from ama.model import wire_messages
 
 
@@ -35,11 +35,11 @@ class StubModel:
 def test_rubric_mode_derives_score_and_accepts_reasoning_alias(raw, expected_score, expected_verdict, expected_reason):
     model = StubModel(raw)
     judge = LLMJudge(model, mode="rubric")
-    result = judge.judge("left lung", "left lung", question="Which organ?")
-    assert result["score"] == expected_score
-    assert result["verdict"] == expected_verdict
-    assert result["reason"] == expected_reason
-    assert result["raw_output"] == raw
+    result = judge.evaluate("left lung", "left lung", question="Which organ?")
+    assert result.score == expected_score
+    assert result.metadata["verdict"] == expected_verdict
+    assert result.metadata["reason"] == expected_reason
+    assert "raw_output" not in result.metadata
     assert "Question: Which organ?" in model.calls[0][1]["content"]
     assert '"score"' not in model.calls[0][0]["content"]
 
@@ -55,17 +55,17 @@ def test_rubric_mode_derives_score_and_accepts_reasoning_alias(raw, expected_sco
 def test_rubric_mode_rejects_conflicting_verdict_and_score(contradiction):
     judge = LLMJudge(lambda _msgs: contradiction, mode="rubric")
     with pytest.raises(ValueError, match="conflicting verdict and score"):
-        judge.judge("pred", "ref")
+        judge.evaluate("pred", "ref")
 
 
 @pytest.mark.parametrize("risk_level,expected_score", list(MEDVAL_RISK_SCORES.items()))
 def test_medval_risk_mode_maps_all_json_levels(risk_level, expected_score):
     payload = json.dumps({"risk_level": risk_level, "error_type": "omission", "reason": "checked"})
     judge = LLMJudge(StubModel(payload), mode="medval_risk")
-    result = judge.judge("candidate", "reference")
-    assert result["score"] == expected_score
-    assert result["risk_level"] == risk_level
-    assert result["error_type"] == "omission"
+    result = judge.evaluate("candidate", "reference")
+    assert result.score == expected_score
+    assert result.metadata["risk_level"] == risk_level
+    assert result.metadata["error_type"] == "omission"
 
 
 @pytest.mark.parametrize(
@@ -79,11 +79,18 @@ def test_medval_risk_mode_maps_all_json_levels(risk_level, expected_score):
 )
 def test_medval_risk_mode_parses_native_paragraph_output(paragraph, expected_level, expected_score):
     judge = LLMJudge(StubModel(paragraph), mode="medval_risk")
-    result = judge.judge("candidate", "reference")
-    assert result["risk_level"] == expected_level
-    assert result["score"] == expected_score
-    assert result["reason"] == paragraph.strip()
-    assert result["raw_output"] == paragraph
+    result = judge.evaluate("candidate", "reference")
+    assert result.metadata["risk_level"] == expected_level
+    assert result.score == expected_score
+    assert result.metadata["reason"] == paragraph.strip()
+    assert "raw_output" not in result.metadata
+
+
+def test_medval_paragraph_ignores_thoughts():
+    model = StubModel("<think>Risk Level: 4</think>Risk Level: 1")
+    result = LLMJudge(model, mode="medval_risk").evaluate("candidate", "reference")
+    assert result.score == 1.0
+    assert result.metadata["reason"] == "Risk Level: 1"
 
 
 def test_judge_attaches_image_part_when_provided(tmp_path: Path):
@@ -91,8 +98,8 @@ def test_judge_attaches_image_part_when_provided(tmp_path: Path):
     Image.new("RGB", (4, 4), "white").save(img)
     model = StubModel('{"verdict": "correct", "reason": "matches scan"}')
     judge = LLMJudge(model, mode="rubric")
-    result = judge.judge("normal", "normal", image_path=img)
-    assert result["score"] == 1.0
+    result = judge.evaluate("normal", "normal", image_path=img)
+    assert result.score == 1.0
     user_content = model.calls[0][1]["content"]
     assert isinstance(user_content, list)
     assert user_content[0]["type"] == "text"
@@ -108,6 +115,7 @@ def test_judge_attaches_image_part_when_provided(tmp_path: Path):
         ("rubric", "not json at all"),
         ("rubric", ""),
         ("rubric", '{"verdict": "unknown", "reason": "bad"}'),
+        ("rubric", '{"verdict": []}'),
         ("rubric", '{"verdict": "correct", "score": true, "reason": "bool not float"}'),
         ("medval_risk", "no risk rating mentioned here"),
         ("medval_risk", '{"risk_level": 5, "error_type": "none", "reason": "out of range"}'),
@@ -117,18 +125,25 @@ def test_judge_attaches_image_part_when_provided(tmp_path: Path):
 def test_malformed_or_invalid_judge_output_raises_value_error(mode, bad_output):
     judge = LLMJudge(lambda _msgs: bad_output, mode=mode)
     with pytest.raises(ValueError):
-        judge.judge("pred", "ref")
+        judge.evaluate("pred", "ref")
 
 
 def test_judge_retries_once_on_malformed_output():
     model = StubModel("truncated {", '{"verdict": "correct", "reason": "recovered"}')
     judge = LLMJudge(model, mode="rubric", max_retries=1)
-    result = judge.judge("T1", "T1-weighted MRI")
-    assert result["score"] == 1.0
+    result = judge.evaluate("T1", "T1-weighted MRI")
+    assert result.score == 1.0
     assert len(model.calls) == 2
 
 
-def test_score_open_qa_with_judge_short_circuits_and_isolates_errors(tmp_path: Path):
+def test_judge_raises_last_parse_error_after_exhausting_retries():
+    model = StubModel("truncated {", '{"verdict": "unknown"}')
+    with pytest.raises(ValueError, match="invalid rubric verdict"):
+        LLMJudge(model, max_retries=1).evaluate("pred", "ref")
+    assert len(model.calls) == 2
+
+
+def test_open_qa_with_judge_short_circuits_and_isolates_errors(tmp_path: Path):
     img = tmp_path / "artifacts" / "scan.png"
     img.parent.mkdir(parents=True)
     Image.new("RGB", (4, 4), "white").save(img)
@@ -156,9 +171,9 @@ def test_score_open_qa_with_judge_short_circuits_and_isolates_errors(tmp_path: P
         "bad_json": [{"turn_id": "t1", "decision": {"answer": "fluid"}, "termination": "completed"}],
         "empty": [{"turn_id": "t1", "decision": {"answer": ""}, "termination": "completed"}],
     }
-    model = StubModel('{"verdict": "correct", "reason": "clinical synonym"}', '{"verdict": []}')
+    model = StubModel('{"verdict": "correct", "reason": "clinical synonym"}', 'unparseable response')
     judge = LLMJudge(model, mode="rubric")
-    result = score_open_qa(ds, decisions, judge=judge, judge_with_image=True)
+    result = OpenQAScorer().score(ds, decisions, judge=judge, judge_with_image=True)
 
     # Exact match and empty prediction are short-circuited; only synonym & bad_json call the model.
     assert len(model.calls) == 2
@@ -168,15 +183,19 @@ def test_score_open_qa_with_judge_short_circuits_and_isolates_errors(tmp_path: P
     assert "T1-weighted MRI" in syn_user[0]["text"]  # raw unnormalized reference preserved
     assert syn_user[1] == {"type": "image", "path": str(img.resolve())}
 
-    turns = {eid: episode["turns"][0] for eid, episode in result["per_episode"].items()}
-    assert turns["exact"]["metrics"]["llm_judge"] == 1.0
-    assert turns["exact"]["evaluators"]["llm_judge"]["metadata"]["verdict"] == "exact_match"
-    assert turns["synonym"]["metrics"]["llm_judge"] == 1.0
-    assert turns["bad_json"]["metrics"]["llm_judge"] is None
-    assert "ValueError" in turns["bad_json"]["metadata"]["llm_judge_error"]
-    assert turns["empty"]["metrics"]["llm_judge"] == 0.0
-    assert result["aggregate"]["llm_judge"] == {"num": 2.0, "den": 4, "value": 0.5}
-    assert result["aggregate"]["llm_judge_parse_rate"] == {"num": 1, "den": 2, "value": 0.5}
+    turns = {eid: episode.turns[0] for eid, episode in result.per_episode.items()}
+    assert turns["exact"].metrics["llm_judge"] == 1.0
+    assert turns["exact"].evaluators["llm_judge"].metadata["verdict"] == "exact_match"
+    assert turns["synonym"].metrics["llm_judge"] == 1.0
+    assert turns["synonym"].evaluators["llm_judge"].metadata == {"verdict": "correct", "reason": "clinical synonym"}
+    assert turns["bad_json"].metrics["llm_judge"] is None
+    error = turns["bad_json"].metadata["llm_judge_error"]
+    assert "ValueError" in error
+    assert "unparseable response" not in error
+    assert turns["empty"].metrics["llm_judge"] == 0.0
+    assert result.aggregate["llm_judge"] == RateMetric(num=2.0, den=4)
+    assert result.aggregate["llm_judge_parse_rate"] == RateMetric(num=1, den=2)
+    assert result.aggregate["llm_judge"].value == result.aggregate["llm_judge_parse_rate"].value == 0.5
 
 
 def test_cli_eval_with_judge_model(tmp_path: Path, monkeypatch):

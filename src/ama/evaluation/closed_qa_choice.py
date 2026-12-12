@@ -58,6 +58,3 @@ class ClosedQAChoiceScorer(BaseScorer):
             "execution_failure_count": failures,
             "termination_counts": dict(sorted(terminations.items())),
         })
-
-
-score_closed_qa_choice = ClosedQAChoiceScorer()

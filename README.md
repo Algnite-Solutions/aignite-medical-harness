@@ -79,6 +79,28 @@ Tool errors go back to the model. API errors terminate the episode instead of pr
 
 The [Chinese code walkthrough](docs/minimal-agent.zh-CN.md) includes runnable review examples.
 
+### Evaluation API
+
+Use `evaluator.evaluate(prediction, reference)` for one answer. It returns an
+`EvaluationResult` with a score and a separate `valid_answer` flag. For a dataset,
+replace calls to the old `score_*` functions with a scorer from [the registry](src/ama/scorer.py).
+Given a dataset loaded with targets and decisions grouped by episode ID, use
+
+```python
+from ama.scorer import REGISTRY
+
+scorer = REGISTRY[dataset.eval_config.scorer]
+report = scorer.score(dataset, decisions, histories=histories)
+primary = report.aggregate[report.primary_metric]
+print(primary.num, primary.den, primary.value)
+```
+
+`histories` holds the contents of `messages.json`. Only MedAgentBench requires it.
+The CLI writes the report under `metrics.json` → `scored`. Read individual answers
+from `per_episode[id].turns` and the primary rate from `aggregate[primary_metric]`.
+For CXR, read `case_mean_score.value`. ROCOv2 pools token counts before computing
+`caption_token_f1`. Runs configured as `unscored` have diagnostics only and bypass the registry.
+
 ### Similar MIMIC-CXR image retrieval
 
 Use `--tools src/ama/image_search_tools.py` for the episode-bound
@@ -158,10 +180,9 @@ credentialed source and model transcripts should remain on restricted storage; i
 not call a model.
 
 For a controlled comparison of model diagnosis and tool use, the
-[matched open-answer protocol](docs/mimic-cdm-open-benchmark.md) builds HPI-only,
-interactive, and full-information views from the same admissions. It gives all views
-the same answer field and hides the four candidate labels from the prompt; source
-targets remain four-group, with conservative automatic mapping and a review queue.
+[matched diagnosis protocol](docs/mimic-cdm-open-benchmark.md) builds HPI-only,
+interactive, and full-information views from the same admissions. Each view asks
+for one of four diagnoses in `answer.label` and uses `classification_top1`.
 
 Records include `manifest.json` (model configuration, dataset, expected turns and status),
 `messages.json` (episode IDs mapped to ordered message arrays, including the actual system prompt),
