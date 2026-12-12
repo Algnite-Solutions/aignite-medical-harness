@@ -168,12 +168,13 @@ def test_score_open_qa_with_judge_short_circuits_and_isolates_errors(tmp_path: P
     assert "T1-weighted MRI" in syn_user[0]["text"]  # raw unnormalized reference preserved
     assert syn_user[1] == {"type": "image", "path": str(img.resolve())}
 
-    assert result["per_episode"]["exact"]["turns"][0]["llm_judge"] == 1.0
-    assert result["per_episode"]["exact"]["turns"][0]["llm_judge_verdict"] == "exact_match"
-    assert result["per_episode"]["synonym"]["turns"][0]["llm_judge"] == 1.0
-    assert result["per_episode"]["bad_json"]["turns"][0]["llm_judge"] is None
-    assert "ValueError" in result["per_episode"]["bad_json"]["turns"][0]["llm_judge_error"]
-    assert result["per_episode"]["empty"]["turns"][0]["llm_judge"] == 0.0
+    turns = {eid: episode["turns"][0] for eid, episode in result["per_episode"].items()}
+    assert turns["exact"]["metrics"]["llm_judge"] == 1.0
+    assert turns["exact"]["evaluators"]["llm_judge"]["metadata"]["verdict"] == "exact_match"
+    assert turns["synonym"]["metrics"]["llm_judge"] == 1.0
+    assert turns["bad_json"]["metrics"]["llm_judge"] is None
+    assert "ValueError" in turns["bad_json"]["metadata"]["llm_judge_error"]
+    assert turns["empty"]["metrics"]["llm_judge"] == 0.0
     assert result["aggregate"]["llm_judge"] == {"num": 2.0, "den": 4, "value": 0.5}
     assert result["aggregate"]["llm_judge_parse_rate"] == {"num": 1, "den": 2, "value": 0.5}
 

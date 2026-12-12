@@ -73,17 +73,17 @@ def run(dataset: Path, lock_path: Path, root: Path, config_path: Path, alias: st
         raise ValueError("baseline requires temperature=0 and max_tokens=8192")
     batch = root / alias
     batch.mkdir(parents=True, exist_ok=True)
+    code_root = Path(__file__).resolve().parents[1]
+    code_files = (
+        "scripts/pathvqa.py", "src/ama/runner.py", "src/ama/importers/pathvqa.py",
+        "src/ama/scorer.py", "src/ama/model.py",
+        *(str(p.relative_to(code_root)) for p in sorted((code_root / "src/ama/evaluation").glob("*.py"))),
+    )
     protocol = {"schema": "ama-pathvqa-protocol-v2", "alias": alias,
                 "model_config": model.config, "timeout": timeout, "max_calls": 1,
                 "interval_seconds": interval, "max_attempts": max_attempts,
                 "lock_sha256": digest(lock_path),
-                "code_sha256": canonical({name: digest(Path(__file__).resolve().parents[1] / name)
-                                           for name in ("scripts/pathvqa.py", "src/ama/runner.py",
-                                                        "src/ama/importers/pathvqa.py",
-                                                        "src/ama/evaluation/exact_match.py",
-                                                        "src/ama/evaluation/text.py",
-                                                        "src/ama/evaluation/token_f1.py",
-                                                        "src/ama/scorer.py", "src/ama/model.py")})}
+                "code_sha256": canonical({name: digest(code_root / name) for name in code_files})}
     ppath = batch / "protocol.json"
     if ppath.exists():
         existing = json.loads(ppath.read_text(encoding="utf-8"))

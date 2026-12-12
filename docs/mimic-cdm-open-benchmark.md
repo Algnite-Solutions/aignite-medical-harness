@@ -8,11 +8,10 @@ This protocol separates three questions on the **same admissions**:
 | Interactive | HPI, then examination/labs/imaging through tools | Benefit and cost of evidence acquisition |
 | Full info | All source evidence in one observation; no tools | Diagnostic ability with complete evidence |
 
-Every view requests the same free-text `answer.diagnosis`, citations, and brief summary.
-No candidate labels appear in the prompt. The importer still selects admissions from four
-source pathology groups, so this is **unprompted four-group diagnosis**, not an open-world
-clinical diagnosis benchmark. It is also not closed-book: every view supplies case evidence.
-The HPI view is the closest available low-evidence baseline.
+All three prompts ask for one diagnosis in `answer.label` from four named choices
+(appendicitis, cholecystitis, diverticulitis, pancreatitis). The default scorer is
+`classification_top1`. The original imported datasets `mimic_cdm_interactive` and
+`mimic_cdm_full_info` use `answer.diagnosis` and the `mimic_cdm` scorer.
 
 ## Create a fixed, paired cohort
 
@@ -92,15 +91,29 @@ paired outcomes as:
 - **Harness gain:** compare interactive against HPI for each model.
 - **Evidence gap:** compare full-info against interactive for each model.
 
-Also compare tool calls, model calls, tokens, citation validity, and output compliance.
-The automatic free-text scorer recognizes only conservative equivalents of the four
-source labels. It reports mapping coverage and lists ambiguous or unmapped answers
-for blinded clinical review; `diagnosis_accuracy_auto` is a lower bound until review.
-It scores a diagnosis string directly in `answer` when a model omits the requested
-`answer.diagnosis` object, and reports `answer_object_format` separately.
-Treatment quality and citation support are not automatically adjudicated.
+The comparison reports `accuracy` over all selected cases. A completed prediction
+must match the reference label after case folding and whitespace normalization.
+A bare string is accepted too. Check `valid_answer_rate`, `completion`, and
+`output_quality` separately to distinguish invalid labels, missing decisions,
+and protocol compliance.
+
+## Optional diagnosis text scoring
+
+For either the three benchmark views or the original imported datasets, use
+`ama eval RUN --scorer open_qa` to compute exact match and token F1 on the diagnosis.
+To add a model judge, run `ama eval RUN --scorer open_qa --judge-model MODEL` in
+an environment authorized for the data. The judge receives the predicted and
+reference diagnoses and an optional question. Treatment plans remain unscored.
+
+Each evaluation overwrites `RUN/metrics.json`. Keep a copy of the default report
+before rescoring. Paired comparisons require the current classification report
+with `primary_metric` set to `accuracy`. Regenerate older reports with `ama eval RUN`.
 
 ## Seed-42 pilot results (100 admissions, 2026-10-02)
+
+This historical pilot asked for a free-text `answer.diagnosis` without listing
+candidate labels. Its lexical matching scores predate the current four-choice
+protocol and should be reported separately.
 
 The fixed cohort has 25 admissions from each of four source pathology groups.
 All three models saw the same admissions in the same order across HPI,

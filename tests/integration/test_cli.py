@@ -342,26 +342,33 @@ def test_shared_task_metrics_from_eval_json(tmp_path, scorer, rules, target, hit
     if partial_f1 is not None:
         assert result["aggregate"]["token_f1"]["value"] == pytest.approx((1 + partial_f1) / 4)
     if scorer == "classification_top1":
-        assert result["per_episode"]["correct"]["answer_is_object"] is True
-        assert result["per_episode"]["incorrect"]["answer_is_object"] is False
+        assert result["per_episode"]["correct"]["turns"][0]["metadata"]["answer_is_object"] is True
+        assert result["per_episode"]["incorrect"]["turns"][0]["metadata"]["answer_is_object"] is False
         assert result["aggregate"]["answer_object_format"]["num"] == 2
 
 
-def test_open_qa_accepts_custom_metric_protocol(tmp_path):
+def test_open_qa_accepts_custom_evaluator(tmp_path):
     from ama.data import load_dataset
-    from ama.evaluation import Metric, score_open_qa
+    from ama.evaluation import BaseEvaluator, EvaluationResult, TokenF1Evaluator, score_open_qa
 
-    class SubstringJudge:
-        def __call__(self, prediction: str, reference: str, /) -> float:
-            return 1.0 if reference and reference in prediction else 0.0
+    class SubstringJudge(BaseEvaluator):
+        name = "substring"
 
-    judge: Metric[str, str] = SubstringJudge()
+        def evaluate(self, prediction: str, reference: str, **context) -> EvaluationResult:
+            return EvaluationResult(score=float(reference in prediction), valid_answer=bool(prediction))
+
+    judge = SubstringJudge()
     episodes = [{"id": "ep1", "turns": [{"id": "t1", "evidence": []}]}]
     write_dataset(tmp_path, episodes, [{"id": "ep1", "turns": {"t1": {"answer": "pneumonia"}}}])
     (tmp_path / "eval.json").write_text(json.dumps({"scorer": "open_qa", "rules": {}}))
     ds = load_dataset(tmp_path, with_targets=True)
     decisions = {"ep1": [{"turn_id": "t1", "decision": {"answer": "acute pneumonia"}, "termination": "completed"}]}
-    result = score_open_qa(ds, decisions, metrics={"llm_judge": judge})
+    evaluators = {"token_f1": TokenF1Evaluator(), judge.name: judge}
+    with pytest.raises(ValueError, match="primary_metric"):
+        score_open_qa(ds, decisions, evaluators=evaluators)
+    result = score_open_qa(ds, decisions, evaluators=evaluators, primary_metric=judge.name)
     assert result["scorer"] == "open_qa"
-    assert result["per_episode"]["ep1"]["turns"][0]["llm_judge"] == 1.0
-    assert result["aggregate"]["llm_judge"] == {"num": 1.0, "den": 1, "value": 1.0}
+    assert result["primary_metric"] == judge.name
+    assert result["per_episode"]["ep1"]["turns"][0]["primary_score"] == 1.0
+    assert result["per_episode"]["ep1"]["turns"][0]["metrics"][judge.name] == 1.0
+    assert result["aggregate"][judge.name] == {"num": 1.0, "den": 1, "value": 1.0}

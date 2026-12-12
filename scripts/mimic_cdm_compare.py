@@ -1,4 +1,4 @@
-"""Compare matched open-answer runs without making model calls."""
+"""Compare matched four-way diagnosis runs without making model calls."""
 from __future__ import annotations
 
 import argparse
@@ -13,11 +13,20 @@ def _read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _correct(episode: dict) -> bool:
+    """Read the single top-1 classification outcome for an admission."""
+    turn, = episode["turns"]
+    score = turn["primary_score"]
+    if score not in (0.0, 1.0):
+        raise ValueError("expected a binary classification score")
+    return score == 1.0
+
+
 def _paired(left: dict, right: dict, ids: list[str]) -> dict:
     both = left_only = right_only = neither = 0
     for case_id in ids:
-        a = bool(left[case_id]["correct"])
-        b = bool(right[case_id]["correct"])
+        a = _correct(left[case_id])
+        b = _correct(right[case_id])
         both += a and b
         left_only += a and not b
         right_only += b and not a
@@ -86,6 +95,8 @@ def compare_runs(runs: dict[str, dict[str, Path]]) -> dict:
                 timeout = manifest["timeout"]
             if manifest["timeout"] != timeout:
                 raise ValueError("request timeouts differ across runs")
+            if metrics["scored"].get("primary_metric") != "accuracy":
+                raise ValueError(f"expected classification accuracy: {folder}")
             per = metrics["scored"]["per_episode"]
             if set(per) != set(ids):
                 raise ValueError(f"evaluation coverage differs from run: {folder}")
@@ -100,7 +111,7 @@ def compare_runs(runs: dict[str, dict[str, Path]]) -> dict:
             scores[model][variant] = {
                 "run": str(folder.resolve()),
                 "accuracy": aggregate["accuracy"],
-                "valid_choice": aggregate["valid_choice"],
+                "valid_answer_rate": aggregate["valid_answer_rate"],
                 "completion": aggregate["completion"],
                 "output_quality": aggregate.get("output_quality"),
                 "tool_calls": calls, "tool_results": results,
@@ -126,10 +137,9 @@ def compare_runs(runs: dict[str, dict[str, Path]]) -> dict:
     return {"protocol": "mimic_cdm_open_v1", "benchmark_root": str(benchmark_root),
             "episode_ids": baseline_ids, "timeout": timeout, "models": [left, right],
             "results": scores, "paired": comparisons,
-            "interpretation": ("Full-info accuracy is the model comparison; interactive versus HPI "
-                               "measures benefit from tool access; full-info versus interactive "
-                               "measures the remaining evidence-access gap. Automatic diagnosis "
-                               "scores are lower bounds until unmapped answers receive blinded review.")}
+            "interpretation": ("Compare models on full-info accuracy. Compare interactive with HPI "
+                               "to assess tool access and with full-info to assess the remaining "
+                               "evidence-access gap.")}
 
 
 def main(argv=None) -> int:
@@ -144,7 +154,7 @@ def main(argv=None) -> int:
         raise FileExistsError(args.out)
     args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     for model in report["models"]:
-        print(model, {variant: report["results"][model][variant]["correct_auto"]["value"]
+        print(model, {variant: report["results"][model][variant]["accuracy"]["value"]
                       for variant in VARIANTS})
     print(f"report: {args.out}")
     return 0

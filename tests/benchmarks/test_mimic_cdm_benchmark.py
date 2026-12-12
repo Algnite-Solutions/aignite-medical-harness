@@ -53,7 +53,7 @@ def test_classification_score_validates_labels_and_formats(tmp_path):
     }
     aggregate = score_classification(dataset, decisions)["aggregate"]
     assert aggregate["accuracy"]["num"] == 1
-    assert aggregate["valid_choice"]["num"] == 1
+    assert aggregate["valid_answer_rate"]["num"] == 1
     assert aggregate["answer_object_format"]["num"] == 2
     decisions["1"][0]["decision"]["answer"] = "appendicitis"
     recovered = score_classification(dataset, decisions)["aggregate"]

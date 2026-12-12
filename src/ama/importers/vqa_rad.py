@@ -21,7 +21,7 @@ from typing import Any
 
 from ..data import Dataset, validate_dataset
 from ..dataset_card import write_dataset_cards
-from ..evaluation import exact_match, token_f1
+from ..evaluation import ExactMatchEvaluator, TokenF1Evaluator
 
 SCORER = "vqa_rad_automedbench_v1"
 
@@ -275,8 +275,8 @@ def normalize_answer(text: str) -> str:
 def answer_metrics(prediction: str, reference: str) -> dict[str, float]:
     """Per-question scores in [0, 1]; F1 uses a token multiset, then macro mean."""
     pred, gold = normalize_answer(prediction), normalize_answer(reference)
-    em = float(exact_match(pred, gold))
-    f1 = token_f1(pred, gold)
+    em = ExactMatchEvaluator().evaluate(pred, gold).score
+    f1 = TokenF1Evaluator().evaluate(pred, gold).score
     return {"exact_match": em, "token_f1": f1,
             "accuracy_heuristic": em if gold in {"yes", "no"} else (em + f1) / 2}
 

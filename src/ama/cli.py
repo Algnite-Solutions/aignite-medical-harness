@@ -48,12 +48,13 @@ def _eval_run(run_dir: Path, scorer_override=None, *, judge=None, judge_with_ima
         raise ValueError(f"unknown scorer: {scorer}")
     history_path = run_dir / "messages.json"
     histories = json.loads(history_path.read_text(encoding="utf-8")) if history_path.exists() else None
+    selected = REGISTRY[scorer]
+    options = {}
     if judge is not None:
-        if scorer != "open_qa":
-            raise ValueError(f"--judge-model is only supported with open_qa (got {scorer})")
-        result = REGISTRY[scorer](dataset, decisions, histories=histories, judge=judge, judge_with_image=judge_with_image)
-    else:
-        result = REGISTRY[scorer](dataset, decisions, histories=histories)
+        if not getattr(selected, "supports_judge", False):
+            raise ValueError(f"{scorer} does not support --judge-model. Use --scorer open_qa for text judging.")
+        options = {"judge": judge, "judge_with_image": judge_with_image}
+    result = selected(dataset, decisions, histories=histories, **options)
     quality = output_metrics([row for episode in dataset.episodes
                               for row in expected_rows(episode, decisions)],
                              manifest.get("output_contract_version"))
@@ -114,7 +115,7 @@ def main(argv=None):
     evaluate = sub.add_parser("eval", help="separate scoring; reads references only here")
     evaluate.add_argument("run_dir", type=Path)
     evaluate.add_argument("--scorer")
-    evaluate.add_argument("--judge-model", help="optional model alias in ama.json for LLM-based open_qa judging")
+    evaluate.add_argument("--judge-model", help="optional model alias for open_qa or mimic_cdm diagnosis judging")
     evaluate.add_argument("--judge-mode", choices=("rubric", "medval_risk"), default="rubric")
     evaluate.add_argument("--judge-with-image", action="store_true", help="attach episode image when judging open_qa")
     evaluate.add_argument("--config", type=Path, default=Path("ama.json"))

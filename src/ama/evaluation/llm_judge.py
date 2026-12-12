@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ..model import image as image_part
+from .base import BaseEvaluator
+from .schemas import EvaluationResult
 
 JudgeMode = Literal["rubric", "medval_risk"]
 
@@ -76,8 +78,10 @@ def _extract_reason(payload: dict[str, Any]) -> str:
     return reason
 
 
-class LLMJudge:
+class LLMJudge(BaseEvaluator):
     """Score an answer using optional question and image context."""
+
+    name = "llm_judge"
 
     def __init__(
         self,
@@ -97,6 +101,20 @@ class LLMJudge:
         self.mode: JudgeMode = mode
         self.system_prompt = _PROMPTS[mode] if system_prompt is None else system_prompt
         self.max_retries = max_retries
+
+    def evaluate(self, prediction: str, reference: str, **context: Any) -> EvaluationResult:
+        """Judge raw text and retain the verdict without copying the model transcript."""
+        if not prediction.strip():
+            return EvaluationResult(score=0.0, valid_answer=False, metrics={self.name: 0.0},
+                                    metadata={"verdict": "empty"})
+        judged = self.judge(prediction, reference, question=context.get("question"),
+                            image_path=context.get("image_path"))
+        return EvaluationResult(
+            score=judged["score"],
+            valid_answer=True,
+            metrics={self.name: judged["score"]},
+            metadata={k: v for k, v in judged.items() if k not in {"score", "raw_output"}},
+        )
 
     def _build_messages(
         self,

@@ -18,7 +18,7 @@ def render(summary: dict) -> str:
         open_f1_text = "n/a" if open_f1 is None else f"{open_f1:.4f}"
         rows.append(f"| `{run['alias']}` | {completed}/{valid['den']} | "
                     f"{valid['num']}/{valid['den']} | "
-                    f"{binary['num']}/{binary['den']} | {open_em['num']}/{open_em['den']} | "
+                    f"{binary['num']:.0f}/{binary['den']} | {open_em['num']:.0f}/{open_em['den']} | "
                     f"{open_f1_text} | {quality['num']}/{quality['den']} | "
                     f"{run['n_retries']} |")
     return "\n".join(rows) + "\n"

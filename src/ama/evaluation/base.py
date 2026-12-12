@@ -1,37 +1,28 @@
-"""Abstract base classes for AMA single-answer evaluators and dataset scorers."""
+"""Single-answer evaluation and dataset-level scoring interfaces."""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Protocol, TypeVar
+from typing import Any
 
-from .schemas import EvaluationResult, ScorerReport
+from ..data import Dataset
+from .schemas import AggregateValue, EpisodeEvaluation, EvaluationResult, RateMetric, ScorerReport
 
-if TYPE_CHECKING:
-    from ..data import Dataset
+Decisions = Mapping[str, list[dict[str, Any]]]
 
-Pred = TypeVar("Pred", contravariant=True)
-Ref = TypeVar("Ref", contravariant=True)
 
-# btw，之前只学了C++中的面向对象程序设计，老师强调了以后我又去类比学习了一下
 class BaseEvaluator(ABC):
-    """Abstract base class for single-prediction evaluators."""
+    """Evaluate one prediction against one reference."""
 
     name: str
 
-    # 这段语法类似于C++中的 virtual EvaluationResult evaluate(...) = 0
     @abstractmethod
-    def evaluate(
-        self,
-        prediction: str,
-        reference: str,
-        **context: Any,
-    ) -> EvaluationResult:
-        """Evaluate one prediction against one reference."""
+    def evaluate(self, prediction: str, reference: str, **context: Any) -> EvaluationResult:
+        """Return a score and distinguish invalid answers from valid mistakes."""
 
 
 class BaseScorer(ABC):
-    """Abstract base class for dataset-level scorers."""
+    """Score a dataset, counting missing or failed predictions in the denominator."""
 
     name: str
     primary_metric: str
@@ -39,16 +30,33 @@ class BaseScorer(ABC):
 
     @abstractmethod
     def score(
-        self,
-        dataset: Dataset,
-        decisions: Mapping[str, list[dict[str, Any]]],
-        *,
-        histories: Mapping[str, Any] | None = None,
+        self, dataset: Dataset, decisions: Decisions, *, histories: Mapping[str, Any] | None = None,
     ) -> ScorerReport:
-        """Score all expected turns of a dataset against reference targets."""
+        """Return a typed report for all expected turns."""
 
-# Temporary compatibility during migration; remove once callers migrate to BaseEvaluator.
-class Metric(Protocol[Pred, Ref]):
-    """Deprecated callable protocol replaced by BaseEvaluator."""
+    def __call__(self, dataset: Dataset, decisions: Decisions, **kwargs: Any) -> dict[str, Any]:
+        """Keep the registry and CLI boundary compatible with JSON consumers."""
+        return self.score(dataset, decisions, **kwargs).model_dump(mode="json")
 
-    def __call__(self, prediction: Pred, reference: Ref, /) -> float: ...
+    def _report(
+        self,
+        per_episode: dict[str, EpisodeEvaluation],
+        aggregate: dict[str, AggregateValue],
+        *,
+        primary_metric: str | None = None,
+    ) -> ScorerReport:
+        """Use the same population for primary scores, answer validity and submission."""
+        turns = [turn for episode in per_episode.values() for turn in episode.turns]
+        total = len(turns)
+        primary = self.primary_metric if primary_metric is None else primary_metric
+        return ScorerReport(
+            scorer=self.name,
+            primary_metric=primary,
+            per_episode=per_episode,
+            aggregate={
+                **aggregate,
+                primary: RateMetric(num=sum(t.primary_score for t in turns), den=total),
+                "valid_answer_rate": RateMetric(num=sum(t.valid_answer for t in turns), den=total),
+                "completion": RateMetric(num=sum(t.submitted for t in turns), den=total),
+            },
+        )

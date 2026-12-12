@@ -3,11 +3,27 @@ from __future__ import annotations
 
 from typing import Any
 
+from .cxr_report import SCORER as CXR_REPORT_SCORER, score_mimic_cxr_report
+from .cxr_report_v2 import SCORER as CXR_V2_SCORER, score_mimic_cxr_report_v2
 from .data import Dataset
+from .evaluation import (
+    CLASSIFICATION_TOP1_SCORER,
+    CLOSED_QA_CHOICE_SCORER,
+    OPEN_QA_SCORER,
+    RateMetric,
+    score_classification,
+    score_closed_qa_choice,
+    score_open_qa,
+)
+from .importers.medagentbench import score_medagentbench
+from .importers.mimic_cdm import score_mimic_cdm
+from .importers.rocov2 import SCORER as ROCOV2_SCORER, score_rocov2
+from .importers.symptom2disease import SCORER as SYMPTOM2DISEASE_SCORER, score_symptom2disease
+from .importers.vqa_rad import SCORER as VQA_RAD_SCORER, score_vqa_rad
 
 
 def _rate(num: int | float, den: int) -> dict[str, Any]:
-    return {"num": num, "den": den, "value": (num / den) if den else None}
+    return RateMetric(num=num, den=den).model_dump()
 
 
 def expected_rows(episode, decisions):
@@ -31,22 +47,6 @@ def score_unscored(dataset: Dataset, decisions: dict[str, list[dict[str, Any]]],
         }
     return {"scorer": "unscored", "per_episode": per, "aggregate": None}
 
-
-from .cxr_report import SCORER as CXR_REPORT_SCORER, score_mimic_cxr_report
-from .cxr_report_v2 import SCORER as CXR_V2_SCORER, score_mimic_cxr_report_v2
-from .evaluation import (
-    CLASSIFICATION_TOP1_SCORER,
-    CLOSED_QA_CHOICE_SCORER,
-    OPEN_QA_SCORER,
-    score_classification,
-    score_closed_qa_choice,
-    score_open_qa,
-)
-from .importers.medagentbench import score_medagentbench
-from .importers.mimic_cdm import score_mimic_cdm
-from .importers.rocov2 import SCORER as ROCOV2_SCORER, score_rocov2
-from .importers.symptom2disease import SCORER as SYMPTOM2DISEASE_SCORER, score_symptom2disease
-from .importers.vqa_rad import SCORER as VQA_RAD_SCORER, score_vqa_rad
 
 REGISTRY = {
     OPEN_QA_SCORER: score_open_qa,

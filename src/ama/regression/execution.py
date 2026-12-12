@@ -25,6 +25,7 @@ from ..recorder import write_json
 from .config import Budget, ModelCapabilities, REGISTRY, RegressionError, Site, Strict
 from .inference import capability_issues, inference_identity, resolve_inference
 from .inputs import BASE_FILES, canonical, digest, no_symlinks, read_json, verify_inputs
+from .reporting import score_value
 from .cli import local_path
 from ..recovery_run import RecoveryPolicy
 
@@ -780,7 +781,7 @@ def task_answer_valid(name, aggregate):
     if name == 'mimic-cxr':
         return aggregate.get('submission_format_valid') is True
     if name == 'pathvqa':
-        return aggregate.get('valid_answer_rate') == 1 and aggregate.get('binary_valid_choice_rate') == 1
+        return all(score_value(aggregate.get(key)) == 1 for key in ('valid_answer_rate', 'binary_valid_choice_rate'))
     return True
 
 

@@ -10,10 +10,16 @@ import json
 import os
 import shutil
 from collections import defaultdict
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
+from ..data import Dataset
 from ..dataset_card import write_dataset_cards
+from ..evaluation import BaseScorer, ChoiceEvaluator, LLMJudge, RateMetric, ScorerReport, score_open_qa
+from ..evaluation.base import Decisions
+from ..evaluation.turns import iter_turns
 from ..tools import Tool, ToolResult
 
 SOURCE_URL = "https://physionet.org/content/mimic-iv-ext-cdm/1.1/"
@@ -295,46 +301,54 @@ def make_case_tools(data: dict, episode_id: str) -> list[Tool]:
     ]
 
 
-def score_mimic_cdm(dataset, decisions: dict[str, list[dict]], *, histories=None) -> dict:
-    """Exact four-way diagnosis score; retain treatment answers without judging them."""
-    from ..scorer import expected_rows
+class MimicCDMScorer(BaseScorer):
+    """Keep four-way diagnosis accuracy primary and score diagnosis text separately."""
 
-    per_episode = {}
-    correct = completed = answer_objects = 0
-    per_pathology = {label: {"correct": 0, "total": 0} for label in PATHOLOGIES}
-    for episode in dataset.episodes:
-        target = dataset.targets.get(episode.id)
-        wanted = (target.turns.get("t1", {}).get("answer", {}).get("diagnosis")
-                  if target else None)
-        if wanted not in per_pathology:
-            raise ValueError(f"missing or invalid pathology target: {episode.id}")
-        row = expected_rows(episode, decisions)[0]
-        answer = (row.get("decision") or {}).get("answer")
-        given = answer.get("diagnosis") if isinstance(answer, dict) else answer
-        normalized = given.strip().casefold() if isinstance(given, str) else None
-        answer_is_object = isinstance(answer, dict)
-        submitted = row.get("decision") is not None
-        is_correct = normalized == wanted
-        completed += int(submitted)
-        correct += int(is_correct)
-        answer_objects += int(answer_is_object)
-        per_pathology[wanted]["correct"] += int(is_correct)
-        per_pathology[wanted]["total"] += 1
-        per_episode[episode.id] = {"submitted": submitted, "correct": is_correct,
-                                   "answer_is_object": answer_is_object,
-                                   "reference_pathology": wanted,
-                                   "predicted_pathology": normalized,
-                                   "termination": row["termination"]}
-    total = len(dataset.episodes)
-    return {"scorer": "mimic_cdm", "per_episode": per_episode,
-            "aggregate": {"diagnosis_accuracy": {"num": correct, "den": total,
-                                                 "value": correct / total if total else None},
-                          "completion": {"num": completed, "den": total,
-                                         "value": completed / total if total else None},
-                          "answer_object_format": {"num": answer_objects, "den": total,
-                                                   "value": answer_objects / total if total else None},
-                          "per_pathology": per_pathology,
-                          "treatment_scored": False}}
+    name = "mimic_cdm"
+    primary_metric = "diagnosis_accuracy"
+    supports_judge = True
+
+    def score(
+        self, dataset: Dataset, decisions: Decisions, *, histories: Mapping[str, Any] | None = None,
+        judge: LLMJudge | None = None, judge_with_image: bool = False,
+    ) -> ScorerReport:
+        """Use only answer.diagnosis. The targets contain no reference treatment plan."""
+        for episode in dataset.episodes:
+            target = dataset.targets.get(episode.id)
+            gold = target.turns.get("t1", {}).get("answer") if target else None
+            if (len(episode.turns) != 1 or episode.turns[0].id != "t1"
+                    or not isinstance(gold, dict) or gold.get("diagnosis") not in PATHOLOGIES):
+                raise ValueError(f"missing or invalid pathology target: {episode.id}")
+
+        text = score_open_qa.score(dataset, decisions, judge=judge, judge_with_image=judge_with_image)
+        choice = ChoiceEvaluator()
+        per_pathology = {label: {"correct": 0, "total": 0} for label in PATHOLOGIES}
+        objects = 0
+        for eid, row, target, answer in iter_turns(dataset, decisions):
+            wanted = target["answer"]["diagnosis"]
+            structured = isinstance(answer, dict)
+            objects += structured
+            given = answer.get("diagnosis") if structured else answer
+            pred = given.strip().casefold() if isinstance(given, str) and row["termination"] == "completed" else ""
+            result = choice.evaluate(pred, wanted, options=PATHOLOGIES)
+            turn = text.per_episode[eid].turns[0]
+            turn.primary_score = result.score
+            turn.valid_answer = result.valid_answer
+            turn.evaluators[self.primary_metric] = result
+            turn.metrics[self.primary_metric] = result.score
+            turn.metadata.update(reference_label=wanted, predicted_label=pred or None, answer_is_object=structured)
+            per_pathology[wanted]["correct"] += int(result.score)
+            per_pathology[wanted]["total"] += 1
+
+        return self._report(text.per_episode, {
+            **text.aggregate,
+            "answer_object_format": RateMetric(num=objects, den=len(dataset.episodes)),
+            "per_pathology": per_pathology,
+            "treatment_scored": False,
+        })
+
+
+score_mimic_cdm = MimicCDMScorer()
 
 
 def main(argv=None) -> int:

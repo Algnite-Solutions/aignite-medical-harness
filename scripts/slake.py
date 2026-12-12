@@ -150,14 +150,16 @@ def run(dataset, lock_path, root, config_path, alias, *, acknowledge_interrupted
     batch = root / alias
     batch.mkdir(parents=True, exist_ok=True)
     code_root = Path(__file__).resolve().parents[1]
+    code_files = (
+        "scripts/slake.py", "src/ama/runner.py", "src/ama/model.py", "src/ama/importers/slake.py",
+        "src/ama/scorer.py",
+        *(str(p.relative_to(code_root)) for p in sorted((code_root / "src/ama/evaluation").glob("*.py"))),
+    )
     protocol = {"schema": "slake-optimized-run-v1", "alias": alias, "model_config": model.config,
         "lock_sha256": canonical(lock), "timeout": 300, "max_calls": 1,
         "interval_seconds": 1, "max_attempts": 3,
         "decision_prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
-        "code_identity": {p: digest(code_root / p) for p in
-            ("scripts/slake.py", "src/ama/runner.py", "src/ama/model.py", "src/ama/importers/slake.py",
-             "src/ama/evaluation/exact_match.py", "src/ama/evaluation/text.py",
-             "src/ama/evaluation/token_f1.py", "src/ama/scorer.py")}}
+        "code_identity": {p: digest(code_root / p) for p in code_files}}
     freeze(batch / "protocol.json", protocol)
     state = batch_state(batch, lock, alias, model.config)
     for records in state.values():
