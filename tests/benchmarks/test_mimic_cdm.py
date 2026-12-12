@@ -1,19 +1,19 @@
-from tests.support.mimic_cdm import _source, _csv
+"""MIMIC-CDM import, tool and evaluation contracts."""
+
 import csv
 import json
 from pathlib import Path
 
 import pytest
 
+from ama.cli import main
 from ama.data import load_dataset, validate_dataset
 from ama.importers.mimic_cdm import LAB_COLUMNS, TABLES, import_mimic_cdm, score_mimic_cdm
+from ama.model import Model
 from ama.runner import execute
 from ama.tools import load_tools
 from tests.support.fakes import FakeModel, call, calls, decision
-
-
-
-
+from tests.support.mimic_cdm import _csv, _source
 
 
 def test_two_datasets_are_valid_and_targets_hidden(tmp_path):
@@ -82,6 +82,66 @@ def test_episode_tools_are_bound_and_tool_data_hashed(tmp_path):
     aggregate = score_mimic_cdm(dataset, rows)["aggregate"]
     assert aggregate["diagnosis_accuracy"]["value"] == 1
     assert aggregate["answer_object_format"]["value"] == 0
+
+
+@pytest.fixture
+def diagnosis_run(tmp_path: Path) -> Path:
+    out = tmp_path / "processed"
+    import_mimic_cdm(_source(tmp_path / "source"), out)
+    model = FakeModel(
+        decision(answer={"diagnosis": "appendicitis"}, citations=["hpi"]),
+        decision(answer={"diagnosis": "possible cholecystitis", "treatment_plan": "PLAN_MARKER"},
+                 citations=["hpi"]),
+    )
+    return execute(out / "mimic_cdm_interactive", model, episode_ids=["1", "2"], runs_root=tmp_path / "runs")
+
+
+def test_eval_judge_scores_only_diagnosis_and_preserves_accuracy(diagnosis_run, monkeypatch):
+    judge = FakeModel('{"verdict": "partial", "reason": "qualified answer"}')
+    monkeypatch.setattr(Model, "from_config", lambda *args, **kwargs: judge)
+
+    assert main(["eval", str(diagnosis_run), "--judge-model", "fake-judge"]) == 0
+    scored = json.loads((diagnosis_run / "metrics.json").read_text())["scored"]
+    assert scored["scorer"] == "mimic_cdm"
+    assert scored["primary_metric"] == "diagnosis_accuracy"
+    aggregate = scored["aggregate"]
+    assert aggregate["diagnosis_accuracy"]["value"] == 0.5
+    assert aggregate["treatment_scored"] is False
+    assert aggregate["llm_judge"] == {"num": 1.5, "den": 2, "value": 0.75}
+
+    # The exact match needs no model call. Only the second diagnosis goes to the judge.
+    assert len(judge.requests) == 1
+    history, _ = judge.requests[0]
+    prompt = history[-1]["content"]
+    assert "Reference answer: cholecystitis" in prompt
+    assert "Candidate answer: possible cholecystitis" in prompt
+    assert "PLAN_MARKER" not in json.dumps(history)
+
+
+def test_eval_open_qa_scores_diagnosis_text(diagnosis_run):
+    assert main(["eval", str(diagnosis_run), "--scorer", "open_qa"]) == 0
+    scored = json.loads((diagnosis_run / "metrics.json").read_text())["scored"]
+    assert scored["scorer"] == "open_qa"
+    assert scored["primary_metric"] == "exact_match"
+    assert scored["aggregate"]["exact_match"] == {"num": 1, "den": 2, "value": 0.5}
+    # The second prediction shares one of its two tokens with the one-token reference.
+    assert scored["aggregate"]["token_f1"]["value"] == pytest.approx((1 + 2 / 3) / 2)
+
+
+@pytest.mark.parametrize("default_scorer", [None, "open_qa"])
+def test_explicit_mimic_scorer_reads_diagnosis_without_mimic_default(diagnosis_run, default_scorer):
+    manifest = json.loads((diagnosis_run / "manifest.json").read_text())
+    config = Path(manifest["dataset_dir"]) / "eval.json"
+    if default_scorer is None:
+        config.unlink()
+    else:
+        config.write_text(json.dumps({"scorer": default_scorer}))
+
+    assert main(["eval", str(diagnosis_run), "--scorer", "mimic_cdm"]) == 0
+    scored = json.loads((diagnosis_run / "metrics.json").read_text())["scored"]
+    assert scored["primary_metric"] == "diagnosis_accuracy"
+    assert scored["aggregate"]["diagnosis_accuracy"]["value"] == 0.5
+    assert scored["aggregate"]["exact_match"]["value"] == 0.5
 
 
 def test_checksum_manifest_is_not_required(tmp_path):

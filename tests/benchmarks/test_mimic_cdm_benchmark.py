@@ -1,19 +1,33 @@
+"""MIMIC-CDM benchmark construction, scoring and paired comparisons."""
+
 import json
+from ast import literal_eval
+from pathlib import Path
 
 import pytest
 
+from ama.cli import _eval_run, main as ama_main
 from ama.data import load_dataset, validate_dataset
-from ama.cli import _eval_run
 from ama.evaluation import score_classification
 from ama.importers.mimic_cdm import PATHOLOGIES, import_mimic_cdm
-from ama.importers.mimic_cdm_benchmark import build_benchmark, _select_ids
-from scripts.mimic_cdm_compare import compare_runs
-from scripts.mimic_cdm_batch import PacedModel, merge_batch, run_batch
+from ama.importers.mimic_cdm_benchmark import _select_ids, build_benchmark
 from ama.model import Model, ModelError
 from ama.runner import execute
 from ama.scorer import REGISTRY
+from scripts.mimic_cdm_batch import PacedModel, merge_batch, run_batch
+from scripts.mimic_cdm_compare import compare_runs, main as compare_main
 from tests.support.fakes import FakeModel, call, calls
 from tests.support.mimic_cdm import _source
+
+
+@pytest.fixture
+def benchmark_dir(tmp_path: Path) -> Path:
+    processed = tmp_path / "processed"
+    import_mimic_cdm(_source(tmp_path / "source"), processed)
+    out = tmp_path / "benchmark"
+    build_benchmark(processed / "mimic_cdm_full_info",
+                    processed / "mimic_cdm_interactive", out, ids=["1", "2"])
+    return out
 
 
 def test_paired_views_have_same_task_targets_and_hpi(tmp_path):
@@ -38,13 +52,8 @@ def test_paired_views_have_same_task_targets_and_hpi(tmp_path):
     assert REGISTRY["classification_top1"] is score_classification
 
 
-def test_classification_score_validates_labels_and_formats(tmp_path):
-    processed = tmp_path / "processed"
-    import_mimic_cdm(_source(tmp_path / "source"), processed)
-    out = tmp_path / "benchmark"
-    build_benchmark(processed / "mimic_cdm_full_info",
-                    processed / "mimic_cdm_interactive", out, ids=["1", "2"])
-    dataset = load_dataset(out / "mimic_cdm_open_full_info", with_targets=True)
+def test_classification_score_validates_labels_and_formats(benchmark_dir):
+    dataset = load_dataset(benchmark_dir / "mimic_cdm_open_full_info", with_targets=True)
     decisions = {
         "1": [{"turn_id": "t1", "decision": {"answer": {"label": "Appendicitis"}},
                "termination": "completed"}],
@@ -86,35 +95,37 @@ def test_balanced_holdout_selection_excludes_pilot():
     assert _select_ids(targets, None, 1, 42, set()) == pilot
 
 
-def test_paired_comparison_separates_model_and_tool_effects(tmp_path):
-    processed = tmp_path / "processed"
-    import_mimic_cdm(_source(tmp_path / "source"), processed)
-    out = tmp_path / "benchmark"
-    build_benchmark(processed / "mimic_cdm_full_info",
-                    processed / "mimic_cdm_interactive", out, ids=["1", "2"])
+def _label_reply(diagnosis: str) -> str:
+    return json.dumps({"turn_id": "t1", "answer": {"label": diagnosis}, "citations": ["hpi"],
+                       "reasoning_summary": "The available findings support this diagnosis."})
+
+
+@pytest.fixture
+def paired_runs(tmp_path: Path, benchmark_dir: Path) -> dict[str, dict[str, Path]]:
     matrix = {}
     for model_name in ("model-a", "model-b"):
         matrix[model_name] = {}
         for variant in ("hpi", "interactive", "full_info"):
             second = ("pancreatitis" if (model_name, variant) in {
                 ("model-a", "hpi"), ("model-b", "interactive")} else "cholecystitis")
-            def reply(diagnosis):
-                return json.dumps({"turn_id": "t1", "answer": {"label": diagnosis},
-                                   "citations": ["hpi"],
-                                   "reasoning_summary": "The available findings support this diagnosis."})
-            messages = [reply("appendicitis"), reply(second)]
+            messages = [_label_reply("appendicitis"), _label_reply(second)]
             if model_name == "model-a" and variant == "interactive":
                 messages.insert(0, calls(call("physical_examination", "{}")))
             model = FakeModel(*messages)
             model.name = model_name
             model.config = {"model": model_name}
-            folder = out / f"mimic_cdm_open_{variant}"
+            folder = benchmark_dir / f"mimic_cdm_open_{variant}"
             # This matrix exercises the frozen V2 comparison protocol.
             run = execute(folder, model, runs_root=tmp_path / "runs", output_contract_version=2,
                           tools_path="src/ama/importers/mimic_cdm_tools.py"
                           if variant == "interactive" else None)
             assert _eval_run(run) == 0
             matrix[model_name][variant] = run
+    return matrix
+
+
+def test_paired_comparison_separates_model_and_tool_effects(paired_runs):
+    matrix = paired_runs
     report = compare_runs(matrix)
     assert report["paired"]["model-a"]["interactive_vs_hpi"]["left_only"] == 1
     assert report["paired"]["model-b"]["interactive_vs_hpi"]["right_only"] == 1
@@ -128,13 +139,42 @@ def test_paired_comparison_separates_model_and_tool_effects(tmp_path):
         compare_runs(matrix)
 
 
-def test_batch_merge_preserves_one_case_transcripts_and_scores(tmp_path):
-    processed = tmp_path / "processed"
-    import_mimic_cdm(_source(tmp_path / "source"), processed)
-    out = tmp_path / "benchmark"
-    build_benchmark(processed / "mimic_cdm_full_info",
-                    processed / "mimic_cdm_interactive", out, ids=["1", "2"])
-    folder = out / "mimic_cdm_open_hpi"
+def test_open_qa_judge_reads_benchmark_labels(benchmark_dir, tmp_path, monkeypatch):
+    model = FakeModel(_label_reply("appendicitis"), _label_reply("pancreatitis"))
+    run = execute(benchmark_dir / "mimic_cdm_open_hpi", model, runs_root=tmp_path / "runs",
+                  output_contract_version=2)
+    judge = FakeModel('{"verdict": "incorrect"}')
+    monkeypatch.setattr(Model, "from_config", lambda *args, **kwargs: judge)
+
+    assert ama_main(["eval", str(run), "--scorer", "open_qa", "--judge-model", "fake-judge"]) == 0
+    scored = json.loads((run / "metrics.json").read_text())["scored"]
+    assert scored["scorer"] == "open_qa"
+    assert scored["aggregate"]["exact_match"]["value"] == 0.5
+    assert scored["aggregate"]["llm_judge"]["value"] == 0.5
+    assert len(judge.requests) == 1
+    history, _ = judge.requests[0]
+    assert "Candidate answer: pancreatitis" in history[-1]["content"]
+    assert "Reference answer: cholecystitis" in history[-1]["content"]
+
+
+def test_compare_cli_prints_and_saves_accuracy(paired_runs, tmp_path, capsys):
+    output = tmp_path / "comparison.json"
+    args = ["--out", str(output)]
+    for model, runs in paired_runs.items():
+        args.extend(["--model", model, str(runs["hpi"]), str(runs["interactive"]), str(runs["full_info"])])
+
+    assert compare_main(args) == 0
+    results = json.loads(output.read_text())["results"]
+    assert results["model-a"]["hpi"]["accuracy"] == {"num": 1, "den": 2, "value": 0.5}
+    assert results["model-b"]["full_info"]["accuracy"]["value"] == 1.0
+    lines = capsys.readouterr().out.splitlines()
+    printed = dict(line.split(maxsplit=1) for line in lines if line.startswith("model-"))
+    assert literal_eval(printed["model-a"]) == {"hpi": 0.5, "interactive": 1.0, "full_info": 1.0}
+    assert literal_eval(printed["model-b"]) == {"hpi": 1.0, "interactive": 0.5, "full_info": 1.0}
+
+
+def test_batch_merge_preserves_one_case_transcripts_and_scores(tmp_path, benchmark_dir):
+    folder = benchmark_dir / "mimic_cdm_open_hpi"
     shards = {}
     for case_id, diagnosis in (("1", "appendicitis"), ("2", "cholecystitis")):
         model = FakeModel(json.dumps({"turn_id": "t1", "answer": diagnosis,

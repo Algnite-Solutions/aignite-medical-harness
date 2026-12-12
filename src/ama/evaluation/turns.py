@@ -1,8 +1,16 @@
 """Shared turn alignment and label validation helpers for dataset scorers."""
 from __future__ import annotations
 
+from collections.abc import Iterator
+from typing import Any
 
-def iter_turns(dataset, decisions):
+from ..data import Dataset
+from .base import Decisions
+
+
+def iter_turns(
+    dataset: Dataset, decisions: Decisions,
+) -> Iterator[tuple[str, dict[str, Any], dict[str, Any], object]]:
     """Match each prediction to one expected turn and keep missing predictions."""
     from ..scorer import expected_rows
 
@@ -26,7 +34,7 @@ def iter_turns(dataset, decisions):
             yield episode.id, row, target.turns[turn], answer
 
 
-def validate_labels(values) -> list[str]:
+def validate_labels(values: object) -> list[str]:
     """Validate that label/option lists contain at least two distinct nonempty strings."""
     if (
         not isinstance(values, list)

@@ -1,7 +1,7 @@
 """Score normalized open answers, with optional binary questions and a text judge."""
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -31,15 +31,6 @@ def _first_image_path(folder: Path, turn: Turn) -> Path | None:
     return None
 
 
-def _answer_text(answer: object, field: str | None) -> str:
-    """Project only the requested text field. Never send a whole answer object to a judge."""
-    if field and isinstance(answer, dict):
-        if field == "label" and set(answer) != {"label"}:
-            return ""
-        answer = answer.get(field)
-    return answer if isinstance(answer, str) else ""
-
-
 class OpenQAScorer(BaseScorer):
     """Average each evaluator over all expected turns, including missing predictions."""
 
@@ -55,17 +46,22 @@ class OpenQAScorer(BaseScorer):
         histories: Mapping[str, Any] | None = None,
         evaluators: Mapping[str, BaseEvaluator] | None = None,
         primary_metric: str | None = None,
+        answer_text: Callable[[object], str] | None = None,
         judge: LLMJudge | None = None,
         judge_with_image: bool = False,
     ) -> ScorerReport:
         """Use exact match by default. Custom sets without it must name their primary metric.
 
-        Only nonbinary turns enter the judge mean.
+        For rescoring, use the dataset scorer's text extraction unless the caller
+        supplies one. Only nonbinary turns enter the judge mean.
         """
         config = dataset.eval_config
         rules = config.rules if config else {}
-        # An explicit --scorer open_qa can rescore structured diagnoses without rewriting targets.
-        field = {"mimic_cdm": "diagnosis", "classification_top1": "label"}.get(config.scorer) if config else None
+        if answer_text is None:
+            from ..scorer import REGISTRY
+
+            source = REGISTRY.get(config.scorer) if config else None
+            answer_text = source.answer_text if isinstance(source, BaseScorer) else self.answer_text
         options = validate_labels(rules["binary_choices"]) if "binary_choices" in rules else None
         active = DEFAULT_EVALUATORS if evaluators is None else evaluators
         primary = self.primary_metric if primary_metric is None else primary_metric
@@ -80,8 +76,8 @@ class OpenQAScorer(BaseScorer):
             tid = row["turn_id"]
             is_binary = options is not None and target.get("question_type") == "binary"
             normalize = normalize_answer if is_binary else normalize_open_answer
-            raw_gold = _answer_text(target.get("answer"), field)
-            raw_pred = _answer_text(answer, field) if row["termination"] == "completed" else ""
+            raw_gold = answer_text(target.get("answer"))
+            raw_pred = answer_text(answer) if row["termination"] == "completed" else ""
             gold, pred = normalize(raw_gold), normalize(raw_pred)
             if not gold:
                 raise ValueError(f"empty text target: {eid}/{tid}")

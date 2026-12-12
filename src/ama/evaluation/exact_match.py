@@ -23,8 +23,7 @@ class ExactMatchEvaluator(BaseEvaluator):
         **context: Any,
     ) -> EvaluationResult:
         """Compare normalized prediction against reference."""
-        valid = bool(prediction.strip())
-        score = float(exact_match(prediction, reference))
+        score, valid = _match(prediction, reference)
         return EvaluationResult(
             score=score,
             valid_answer=valid,
@@ -32,6 +31,11 @@ class ExactMatchEvaluator(BaseEvaluator):
         )
 
 
+def _match(prediction: str, reference: str) -> tuple[int, bool]:
+    valid = bool(prediction.strip())
+    return int(valid and prediction == reference), valid
+
+
 def exact_match(prediction: str, reference: str) -> int:
     """Compare normalized text. Two empty strings do not count as a hit."""
-    return int(bool(prediction.strip()) and prediction == reference)
+    return _match(prediction, reference)[0]

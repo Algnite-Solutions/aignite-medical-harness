@@ -5,7 +5,7 @@ from typing import Any
 
 from .cxr_report import SCORER as CXR_REPORT_SCORER, score_mimic_cxr_report
 from .cxr_report_v2 import SCORER as CXR_V2_SCORER, score_mimic_cxr_report_v2
-from .data import Dataset
+from .data import Dataset, Episode
 from .evaluation import (
     CLASSIFICATION_TOP1_SCORER,
     CLOSED_QA_CHOICE_SCORER,
@@ -15,6 +15,7 @@ from .evaluation import (
     score_closed_qa_choice,
     score_open_qa,
 )
+from .evaluation.base import Decisions
 from .importers.medagentbench import score_medagentbench
 from .importers.mimic_cdm import score_mimic_cdm
 from .importers.rocov2 import SCORER as ROCOV2_SCORER, score_rocov2
@@ -26,7 +27,7 @@ def _rate(num: int | float, den: int) -> dict[str, Any]:
     return RateMetric(num=num, den=den).model_dump()
 
 
-def expected_rows(episode, decisions):
+def expected_rows(episode: Episode, decisions: Decisions) -> list[dict[str, Any]]:
     """Missing/failed answers remain in the expected-turn denominator."""
     indexed = {row["turn_id"]: row for row in decisions.get(episode.id, [])}
     return [{"turn_id": turn.id, "decision": None, "termination": "not_executed",

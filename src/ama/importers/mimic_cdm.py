@@ -308,6 +308,12 @@ class MimicCDMScorer(BaseScorer):
     primary_metric = "diagnosis_accuracy"
     supports_judge = True
 
+    def answer_text(self, answer: object) -> str:
+        """Extract the diagnosis without exposing the treatment plan to the judge."""
+        if isinstance(answer, dict):
+            answer = answer.get("diagnosis")
+        return super().answer_text(answer)
+
     def score(
         self, dataset: Dataset, decisions: Decisions, *, histories: Mapping[str, Any] | None = None,
         judge: LLMJudge | None = None, judge_with_image: bool = False,
@@ -320,7 +326,8 @@ class MimicCDMScorer(BaseScorer):
                     or not isinstance(gold, dict) or gold.get("diagnosis") not in PATHOLOGIES):
                 raise ValueError(f"missing or invalid pathology target: {episode.id}")
 
-        text = score_open_qa.score(dataset, decisions, judge=judge, judge_with_image=judge_with_image)
+        text = score_open_qa.score(dataset, decisions, answer_text=self.answer_text,
+                                   judge=judge, judge_with_image=judge_with_image)
         choice = ChoiceEvaluator()
         per_pathology = {label: {"correct": 0, "total": 0} for label in PATHOLOGIES}
         objects = 0
@@ -328,8 +335,7 @@ class MimicCDMScorer(BaseScorer):
             wanted = target["answer"]["diagnosis"]
             structured = isinstance(answer, dict)
             objects += structured
-            given = answer.get("diagnosis") if structured else answer
-            pred = given.strip().casefold() if isinstance(given, str) and row["termination"] == "completed" else ""
+            pred = self.answer_text(answer).strip().casefold() if row["termination"] == "completed" else ""
             result = choice.evaluate(pred, wanted, options=PATHOLOGIES)
             turn = text.per_episode[eid].turns[0]
             turn.primary_score = result.score

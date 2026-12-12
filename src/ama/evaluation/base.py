@@ -28,6 +28,10 @@ class BaseScorer(ABC):
     primary_metric: str
     supports_judge: bool = False
 
+    def answer_text(self, answer: object) -> str:
+        """Return the text eligible for OpenQA scoring. Structured tasks select their own field."""
+        return answer if isinstance(answer, str) else ""
+
     @abstractmethod
     def score(
         self, dataset: Dataset, decisions: Decisions, *, histories: Mapping[str, Any] | None = None,

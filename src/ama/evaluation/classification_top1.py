@@ -31,6 +31,12 @@ class ClassificationScorer(BaseScorer):
     name = SCORER
     primary_metric = "accuracy"
 
+    def answer_text(self, answer: object) -> str:
+        """Accept a plain label or an object containing only the label."""
+        if isinstance(answer, dict) and set(answer) == {"label"}:
+            answer = answer["label"]
+        return super().answer_text(answer)
+
     def score(
         self, dataset: Dataset, decisions: Decisions, *, histories: Mapping[str, Any] | None = None,
     ) -> ScorerReport:
@@ -51,8 +57,7 @@ class ClassificationScorer(BaseScorer):
             if not isinstance(gold, dict) or _key(gold.get("label")) not in vocabulary:
                 raise ValueError(f"invalid label target: {eid}/{row['turn_id']}")
             reference = vocabulary[_key(gold["label"])]
-            label = answer["label"] if isinstance(answer, dict) and set(answer) == {"label"} else answer
-            key = _key(label)
+            key = _key(self.answer_text(answer))
             is_object = isinstance(answer, dict) and bool(key)
             objects += is_object
             pred = vocabulary.get(key) if row["termination"] == "completed" else None
