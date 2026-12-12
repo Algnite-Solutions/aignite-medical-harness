@@ -100,7 +100,8 @@ def evaluate(path):
     _eval_run(path)
     manifest = json.loads((path / 'manifest.json').read_text())
     metrics = json.loads((path / 'metrics.json').read_text())['scored']
-    statuses = Counter(row['termination'] for row in metrics['per_episode'].values())
+    statuses = Counter(turn['termination'] for episode in metrics['per_episode'].values()
+                       for turn in episode['turns'])
     summary = {'run_id': manifest['run_id'], 'model': manifest['model'],
                'model_config': manifest['model_config'], 'max_calls': manifest['max_calls'],
                'timeout': manifest['timeout'], 'dataset_dir': manifest['dataset_dir'],

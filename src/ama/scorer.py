@@ -16,7 +16,7 @@ from .evaluation import (
     score_open_qa,
 )
 from .evaluation.base import Decisions
-from .importers.medagentbench import score_medagentbench
+from .importers.medagentbench import MedAgentBenchScorer
 from .importers.mimic_cdm import score_mimic_cdm
 from .importers.rocov2 import ROCOv2Scorer
 from .importers.symptom2disease import Symptom2DiseaseScorer
@@ -60,5 +60,5 @@ REGISTRY = {
     Symptom2DiseaseScorer.name: Symptom2DiseaseScorer(),
     CXRReportScorer.name: CXRReportScorer(),
     CXRAssertionScorer.name: CXRAssertionScorer(),
-    "medagentbench": score_medagentbench,
+    MedAgentBenchScorer.name: MedAgentBenchScorer(),
 }
