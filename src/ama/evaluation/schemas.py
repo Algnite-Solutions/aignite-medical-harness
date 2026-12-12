@@ -19,7 +19,10 @@ class RateMetric(BaseModel):
 
 
 # Also allow protocol diagnostics, termination counts and per-pathology counts.
-AggregateValue = RateMetric | int | bool | dict[str, RateMetric | int | None] | dict[str, dict[str, int]]
+AggregateValue = (
+    RateMetric | int | bool | float | str | None
+    | dict[str, RateMetric | int | None] | dict[str, dict[str, int]]
+)
 
 
 class EvaluationResult(BaseModel):
@@ -77,6 +80,7 @@ class ScorerReport(BaseModel):
     primary_metric: str
     per_episode: dict[str, EpisodeEvaluation]
     aggregate: dict[str, AggregateValue]
+    protocol: str | dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def check_primary_metric(self) -> Self:

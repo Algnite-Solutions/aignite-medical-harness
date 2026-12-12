@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from .cxr_report import SCORER as CXR_REPORT_SCORER, score_mimic_cxr_report
-from .cxr_report_v2 import SCORER as CXR_V2_SCORER, score_mimic_cxr_report_v2
+from .cxr_report import CXRReportScorer
+from .cxr_report_v2 import CXRAssertionScorer
 from .data import Dataset, Episode
 from .evaluation import (
     CLASSIFICATION_TOP1_SCORER,
@@ -58,7 +58,7 @@ REGISTRY = {
     VQARadScorer.name: VQARadScorer(),
     "mimic_cdm": score_mimic_cdm,
     Symptom2DiseaseScorer.name: Symptom2DiseaseScorer(),
-    CXR_REPORT_SCORER: score_mimic_cxr_report,
-    CXR_V2_SCORER: score_mimic_cxr_report_v2,
+    CXRReportScorer.name: CXRReportScorer(),
+    CXRAssertionScorer.name: CXRAssertionScorer(),
     "medagentbench": score_medagentbench,
 }

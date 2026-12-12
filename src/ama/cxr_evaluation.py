@@ -15,9 +15,10 @@ from importlib.metadata import version
 from pathlib import Path
 
 from ._vendor.automedbench_report.report_scorer import score_report_pair
-from .cxr_report import _mean, score_mimic_cxr_report
-from .cxr_report_v2 import report_errors, report_rows, score_mimic_cxr_report_v2
+from .cxr_report import CXRReportScorer, _mean, report_rows
+from .cxr_report_v2 import CXRAssertionScorer, report_errors
 from .data import load_dataset
+from .evaluation import ScorerReport
 
 
 def sha256(path: Path) -> str:
@@ -104,23 +105,21 @@ def load_run(run: Path, dataset_dir: Path | None = None):
     return dataset, decisions, manifest, hashes
 
 
-def diagnostics(dataset, decisions, v1, v2) -> dict:
+def diagnostics(dataset, decisions, v1: ScorerReport, v2: ScorerReport) -> dict:
     cases = []
     for episode_id, row, reference, text in report_rows(dataset, decisions):
-        old = v1["per_episode"][episode_id]["turns"]
-        new = v2["per_episode"][episode_id]["turns"]
-        old = next(c for c in old if c["turn_id"] == row["turn_id"])
-        new = next(c for c in new if c["turn_id"] == row["turn_id"])
+        old = next(c for c in v1.per_episode[episode_id].turns if c.turn_id == row["turn_id"])
+        new = next(c for c in v2.per_episode[episode_id].turns if c.turn_id == row["turn_id"])
         pair = score_report_pair(reference, text or "")
         cases.append({"episode_id": episode_id, "turn_id": row["turn_id"],
-                      "strict_ama": (row.get("output_validation") or {}).get("strict_compliance"),
-                      "v1_valid": old["report_format_valid"], "v2_valid": new["report_format_valid"],
-                      "v1_score": old["case_score"], "v2_score": new["case_score"],
+                      "strict_ama": old.strict_output_compliance,
+                      "v1_valid": old.valid_answer, "v2_valid": new.valid_answer,
+                      "v1_score": old.primary_score, "v2_score": new.primary_score,
                       "v1_labels": {"reference": pair["reference_positive_labels"],
                                     "prediction": pair["predicted_positive_labels"]},
                       "v1_counts": {k: pair[k] for k in ("tp", "fp", "fn")},
                       "v1_double_empty": not pair["reference_positive_labels"] and not pair["predicted_positive_labels"],
-                      "v2_assertions": new["diagnostics"]})
+                      "v2_assertions": new.metadata["diagnostics"]})
     groups = {}
     for name, rows in (("strict", [c for c in cases if c["strict_ama"] is True]),
                        ("non_strict", [c for c in cases if c["strict_ama"] is False]),
@@ -145,9 +144,10 @@ def constant_baselines(dataset) -> dict:
         rows = {ep.id: [{"turn_id": turn.id, "termination": "completed",
                         "decision": {"answer": {"findings": text}}} for turn in ep.turns]
                 for ep in dataset.episodes}
-        result[name] = {"synthetic_text": text,
-                        "v1": score_mimic_cxr_report(dataset, rows)["aggregate"],
-                        "v2": score_mimic_cxr_report_v2(dataset, rows)["aggregate"]}
+        result[name] = {"synthetic_text": text}
+        for version, scorer in (("v1", CXRReportScorer()), ("v2", CXRAssertionScorer())):
+            report = scorer.score(dataset, rows)
+            result[name][version] = report.model_dump(mode="json", include={"aggregate"})["aggregate"]
     return result
 
 
@@ -216,6 +216,32 @@ def score_green(dataset, decisions, *, model_dir: Path, output_dir: Path, cpu=Fa
                          "limitations": "reference-based language-model judge; not image-grounded clinical accuracy"}}
 
 
+def _frozen_v1_turn(turn: dict) -> dict:
+    metrics = turn["metrics"]
+    return {
+        "turn_id": turn["turn_id"], "termination": turn["termination"],
+        "report_format_valid": turn["valid_answer"], "case_score": turn["primary_score"],
+        "observation_f1": metrics["observation_f1"], "rouge_l_f1": metrics["rouge_l_f1"],
+        "label_exact_match": metrics["label_exact_match"], **turn["metadata"],
+    }
+
+
+def _matches_v1(saved: dict, replay: dict) -> bool:
+    """Compare all original V1 scores, including immutable runs saved before ScorerReport."""
+    per_episode, aggregate = replay["per_episode"], replay["aggregate"]
+    if "primary_metric" not in saved:
+        # Only the replay copy is projected into the original CXR file format.
+        per_episode = {
+            eid: {"turns": [_frozen_v1_turn(t) for t in ep["turns"]]}
+            for eid, ep in per_episode.items()
+        }
+        aggregate = {k: v for k, v in aggregate.items() if k not in {"completion", "valid_answer_rate"}}
+        aggregate["case_mean_score"] = aggregate["case_mean_score"]["value"]
+    elif saved["primary_metric"] != replay["primary_metric"]:
+        return False
+    return saved["per_episode"] == per_episode and aggregate.items() <= saved["aggregate"].items()
+
+
 def evaluate_runs(runs: list[Path], output: Path, *, dataset_dir: Path | None = None,
                   green_model: Path | None = None, green_cpu=False) -> dict:
     if output.exists():
@@ -232,19 +258,19 @@ def evaluate_runs(runs: list[Path], output: Path, *, dataset_dir: Path | None = 
         if any(path in hashes and hashes[path] != digest for path, digest in inputs.items()):
             raise ValueError("shared evaluation input changed between runs")
         hashes.update(inputs)
-        v1 = score_mimic_cxr_report(dataset, decisions)
-        v2 = score_mimic_cxr_report_v2(dataset, decisions)
+        v1 = CXRReportScorer().score(dataset, decisions)
+        v2 = CXRAssertionScorer().score(dataset, decisions)
+        replay = v1.model_dump(mode="json")
         saved_path = run / "metrics.json"
         verified = None
         if saved_path.exists():
             saved = json.loads(saved_path.read_text()).get("scored", {})
-            if saved.get("scorer") == v1["scorer"]:
-                verified = saved["per_episode"] == v1["per_episode"] and all(
-                    saved["aggregate"].get(k) == value for k, value in v1["aggregate"].items())
+            if saved.get("scorer") == v1.scorer:
+                verified = _matches_v1(saved, replay)
                 if not verified:
                     raise ValueError("v1 replay differs from saved metrics; investigate before comparing")
         evaluated.append({"model": manifest["model"], "run_id": manifest["run_id"],
-                          "v1_replay_matches_saved": verified, "v1": v1, "v2": v2,
+                          "v1_replay_matches_saved": verified, "v1": replay, "v2": v2.model_dump(mode="json"),
                           "diagnostics": diagnostics(dataset, decisions, v1, v2),
                           "green": {"status": "not_requested"}})
     if not evaluated:

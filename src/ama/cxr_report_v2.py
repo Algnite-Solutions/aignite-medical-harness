@@ -9,9 +9,14 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Mapping
+from typing import Any
 
 from ._vendor.automedbench_report.report_scorer import OBSERVATION_SCHEMA, rouge_l_f1
-from .cxr_report import LIMITS, _mean
+from .cxr_report import LIMITS, PRIMARY_METRIC, _case_mean, _case_turn, _mean, report_rows
+from .data import Dataset
+from .evaluation import BaseScorer, EpisodeEvaluation, ScorerReport
+from .evaluation.base import Decisions
 
 SCORER = "mimic_cxr_assertion_v2"
 CONCEPTS = {label: tuple(rule["positive"]) for label, rule in OBSERVATION_SCHEMA.items()}
@@ -38,6 +43,52 @@ NORMAL_HEART = re.compile(r"\b(?:heart(?: size)? (?:is )?normal(?: in size)?|"
                           r"(?:cardiac|cardiomediastinal) silhouette (?:is )?normal)\b")
 PUNCTUATION = str.maketrans({"–": "-", "—": "-", "−": "-", "‘": "'", "’": "'",
                             "“": '"', "”": '"', "…": "...", "\u00a0": " "})
+
+
+class CXRAssertionScorer(BaseScorer):
+    """Average 70% assertion F1 and 30% ROUGE-L across all expected cases."""
+
+    name = SCORER
+    primary_metric = PRIMARY_METRIC
+
+    def score(
+        self, dataset: Dataset, decisions: Decisions, *, histories: Mapping[str, Any] | None = None,
+    ) -> ScorerReport:
+        """Normalize Unicode for metrics only. Invalid reports score zero."""
+        per_episode = {ep.id: EpisodeEvaluation() for ep in dataset.episodes}
+        cases = []
+        for eid, row, reference, text in report_rows(dataset, decisions):
+            errors = report_errors(text)
+            pair = assertion_metrics(reference, text or "")
+            rouge = rouge_l_f1(normalize(reference), normalize(text or "")) if not errors else 0.0
+            turn = _case_turn(row, not errors, "assertion_f1", pair["f1"], rouge,
+                              report_format_errors=errors, diagnostics=pair)
+            per_episode[eid].turns.append(turn)
+            cases.append(turn)
+
+        rate = _case_mean(cases)
+        valid = [c for c in cases if c.valid_answer]
+        report = self._report(per_episode, {
+            "cases_total": len(cases), "valid_reports": len(valid),
+            "mean_assertion_f1": _mean([c.metrics["assertion_f1"] for c in cases]),
+            "mean_rouge_l_f1": _mean([c.metrics["rouge_l_f1"] for c in cases]),
+            "valid_case_mean_score": _mean([c.primary_score for c in valid]),
+            "reference_covered_cases": sum(c.metadata["diagnostics"]["reference_covered"] for c in cases),
+            "valid_prediction_covered_cases": sum(c.metadata["diagnostics"]["prediction_covered"] for c in valid),
+            "valid_double_empty_cases": sum(c.metadata["diagnostics"]["double_empty"] for c in valid),
+        }, primary_rate=rate)
+        report.protocol = {
+            "version": 2, "concepts": list(CONCEPTS),
+            "assertion_states": ["present", "absent", "uncertain"],
+            "unmentioned": "unknown; no true-negative or empty-set credit",
+            "weights": {"assertion_f1": 0.7, "rouge_l_f1": 0.3},
+            "invalid_policy": "zero per case; all expected turns retained",
+            "text_policy": "raw length/letters/printability; NFKC and punctuation normalization for metrics",
+            "strict_ama": "reported separately; never gates content score",
+            "official_leaderboard_result": False,
+            "limitations": "rule overlap, not clinical correctness; no anatomy, severity or temporal reasoning",
+        }
+        return report
 
 
 def normalize(text: str) -> str:
@@ -89,58 +140,3 @@ def report_errors(text: str | None) -> list[str]:
     if any(not c.isprintable() and c not in "\n\r\t" for c in text):
         errors.append("nonprintable_characters")
     return errors
-
-
-def report_rows(dataset, decisions):
-    """Read only saved Decisions and evaluator targets, never raw model messages."""
-    from .scorer import expected_rows
-
-    for episode in dataset.episodes:
-        target = dataset.targets.get(episode.id)
-        for row in expected_rows(episode, decisions):
-            answer = target.turns.get(row["turn_id"], {}).get("answer") if target else None
-            reference = answer.get("findings") if isinstance(answer, dict) else None
-            if not isinstance(reference, str) or not reference.strip():
-                raise ValueError(f"missing reference findings: {episode.id}/{row['turn_id']}")
-            decision = row.get("decision")
-            answer = decision.get("answer") if isinstance(decision, dict) else None
-            text = answer.get("findings") if isinstance(answer, dict) else None
-            text = text if isinstance(text, str) and row["termination"] == "completed" else None
-            yield episode.id, row, reference, text
-
-
-def score_mimic_cxr_report_v2(dataset, decisions: dict, *, histories=None) -> dict:
-    per_episode, cases = {}, []
-    for episode_id, row, reference, text in report_rows(dataset, decisions):
-        errors = report_errors(text)
-        pair = assertion_metrics(reference, text or "")
-        f1 = pair["f1"] if not errors else 0.0
-        rouge = rouge_l_f1(normalize(reference), normalize(text or "")) if not errors else 0.0
-        entry = {"turn_id": row["turn_id"], "termination": row["termination"],
-                 "report_format_valid": not errors, "report_format_errors": errors,
-                 "assertion_f1": f1, "rouge_l_f1": rouge,
-                 "case_score": round(0.7 * f1 + 0.3 * rouge, 4),
-                 "diagnostics": pair}
-        per_episode.setdefault(episode_id, {"turns": []})["turns"].append(entry)
-        cases.append(entry)
-    if not cases:
-        raise ValueError("no expected turns to score")
-    valid = [c for c in cases if c["report_format_valid"]]
-    aggregate = {"cases_total": len(cases), "valid_reports": len(valid),
-                 "case_mean_score": _mean([c["case_score"] for c in cases]),
-                 "mean_assertion_f1": _mean([c["assertion_f1"] for c in cases]),
-                 "mean_rouge_l_f1": _mean([c["rouge_l_f1"] for c in cases]),
-                 "valid_case_mean_score": _mean([c["case_score"] for c in valid]),
-                 "reference_covered_cases": sum(c["diagnostics"]["reference_covered"] for c in cases),
-                 "valid_prediction_covered_cases": sum(c["diagnostics"]["prediction_covered"] for c in valid),
-                 "valid_double_empty_cases": sum(c["diagnostics"]["double_empty"] for c in valid)}
-    return {"scorer": SCORER, "per_episode": per_episode, "aggregate": aggregate,
-            "protocol": {"version": 2, "concepts": list(CONCEPTS),
-                         "assertion_states": ["present", "absent", "uncertain"],
-                         "unmentioned": "unknown; no true-negative or empty-set credit",
-                         "weights": {"assertion_f1": 0.7, "rouge_l_f1": 0.3},
-                         "invalid_policy": "zero per case; all expected turns retained",
-                         "text_policy": "raw length/letters/printability; NFKC and punctuation normalization for metrics",
-                         "strict_ama": "reported separately; never gates content score",
-                         "official_leaderboard_result": False,
-                         "limitations": "rule overlap, not clinical correctness; no anatomy, severity or temporal reasoning"}}
