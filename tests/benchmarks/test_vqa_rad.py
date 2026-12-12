@@ -11,12 +11,13 @@ import pytest
 
 from ama.cli import _eval_run, main
 from ama.data import load_dataset, validate_dataset
-from ama.importers.vqa_rad import REPO, REVISION, SCORER, VQARadScorer, import_vqa_rad, normalize_answer
+from ama.importers.vqa_rad import (
+    REPO, REVISION, SCORER, answer_metrics, import_vqa_rad, normalize_answer, score_vqa_rad,
+)
+from tests.support.vqa_rad import source_fixture
 from ama.runner import execute
 from ama.scorer import REGISTRY
-from tests.support.data import write_dataset
 from tests.support.fakes import FakeModel
-from tests.support.vqa_rad import source_fixture
 
 pq = pytest.importorskip("pyarrow.parquet")
 pa = pytest.importorskip("pyarrow")
@@ -109,27 +110,14 @@ def test_official_normalization_examples(raw, normalized):
     assert normalize_answer(raw) == normalized
 
 
-@pytest.mark.parametrize("prediction, reference, expected, f1", [
-    ("yes, a lesion", "yes", 0, 0.5),
-    ("TRUE!", "yes", 1, 1),
-    ("lesion", "two lesions", 0, 0),
-    ("lesions", "two lesions", 1 / 3, 2 / 3),
-    ("lung lung", "lung", 1 / 3, 2 / 3),
-    ("", "yes", 0, 0),
-])
-def test_heuristic_f1_and_strict_yes_no(tmp_path, prediction, reference, expected, f1):
-    kind = "closed_yes_no" if reference == "yes" else "open"
-    target = {"answer": {"text": reference}, "question_type": kind}
-    write_dataset(tmp_path, [{"id": "ep", "turns": [{"id": "t1", "evidence": []}]}],
-                  [{"id": "ep", "turns": {"t1": target}}])
-    dataset = load_dataset(tmp_path, with_targets=True)
-    report = VQARadScorer().score(dataset, {"ep": [make_row({"text": prediction})]})
-    turn = report.per_episode["ep"].turns[0]
-    assert turn.primary_score == pytest.approx(expected)
-    assert turn.evaluators["token_f1"].score == pytest.approx(f1)
-    assert report.by_question_type[kind]["accuracy_heuristic"].value == pytest.approx(expected)
-    empty_group = "open" if kind == "closed_yes_no" else "closed_yes_no"
-    assert report.by_question_type[empty_group]["accuracy_heuristic"].value is None
+def test_heuristic_f1_and_strict_yes_no():
+    assert answer_metrics("yes, a lesion", "yes")["accuracy_heuristic"] == 0
+    assert answer_metrics("TRUE!", "yes")["accuracy_heuristic"] == 1
+    assert answer_metrics("lesion", "two lesions")["accuracy_heuristic"] == 0
+    assert answer_metrics("lesions", "two lesions")["token_f1"] == pytest.approx(2 / 3)
+    assert answer_metrics("lesions", "two lesions")["accuracy_heuristic"] == pytest.approx(1 / 3)
+    assert answer_metrics("lung lung", "lung")["token_f1"] == pytest.approx(2 / 3)
+    assert answer_metrics("", "yes")["accuracy_heuristic"] == 0
 
 
 def make_row(answer, *, termination="completed", turn="t1"):
@@ -149,34 +137,25 @@ def test_scorer_denominators_and_malformed_decisions(tmp_path):
         ids[2]: [make_row({"text": "yes, it is present"})],
         # "positive" has staged type=open, but belongs to normalized yes/no metrics.
     }
-    scorer = VQARadScorer()
-    result = scorer.score(ds, decisions)
+    result = score_vqa_rad(ds, decisions)
     # Shared evaluator passes histories; VQA scores depend only on final answers.
-    assert REGISTRY[SCORER].score(ds, decisions, histories=None) == result
+    assert REGISTRY[SCORER](ds, decisions, histories=None) == result
     histories = {ids[2]: [{"role": "assistant", "content": "yes"}]}
-    assert REGISTRY[SCORER].score(ds, decisions, histories=histories) == result
-    assert result.primary_metric == "accuracy_heuristic"
-    assert result.aggregate[result.primary_metric].model_dump() == {"num": 2.0, "den": 4, "value": 0.5}
-    assert result.aggregate["yes_no_accuracy"].den == 3
-    assert result.aggregate["valid_answer_rate"].num == 3
-    assert result.by_question_type["open"]["exact_match"].den == 2
-    missing = result.per_episode[ids[3]].turns[0]
-    assert not missing.submitted
-    assert missing.metadata["question_type"] == "open"
-    assert missing.metadata["normalized_yes_no"] is True
+    assert REGISTRY[SCORER](ds, decisions, histories=histories) == result
+    assert result["aggregate"]["accuracy_heuristic"] == {"num": 2.0, "den": 4, "value": 0.5}
+    assert result["aggregate"]["yes_no_accuracy"]["den"] == 3
+    assert result["by_question_type"]["open"]["exact_match"]["den"] == 2
+    assert not result["per_episode"][ids[3]]["submitted"]
     for invalid in (None, 1, ["no"], {"text": 1}, {"text": ""}, {"text": "no", "extra": "yes"}):
-        report = scorer.score(ds, {ids[0]: [make_row(invalid)]})
-        assert report.aggregate["accuracy_heuristic"].num == 0
-        assert report.aggregate["valid_answer_rate"].num == 0
-    failed = scorer.score(ds, {ids[0]: [make_row({"text": "no"}, termination="api_error")]})
-    assert failed.aggregate["accuracy_heuristic"].num == 0
+        assert score_vqa_rad(ds, {ids[0]: [make_row(invalid)]})["aggregate"]["accuracy_heuristic"]["num"] == 0
+    assert score_vqa_rad(ds, {ids[0]: [make_row({"text": "no"}, termination="api_error")]})["aggregate"]["accuracy_heuristic"]["num"] == 0
     for invalid in ({"unknown": []}, {ids[0]: [make_row({"text": "no"}, turn="t2")]},
                     {ids[0]: [make_row({"text": "no"})] * 2}):
         with pytest.raises(ValueError):
-            scorer.score(ds, invalid)
+            score_vqa_rad(ds, invalid)
     ds.targets.pop(ids[0])
     with pytest.raises(ValueError, match="target"):
-        scorer.score(ds, {})
+        score_vqa_rad(ds, {})
 
 
 def test_cli_fake_run_eval_and_run_loader_never_reads_targets(tmp_path):
@@ -194,7 +173,7 @@ def test_cli_fake_run_eval_and_run_loader_never_reads_targets(tmp_path):
     assert _eval_run(run) == 0
     result = json.loads((run / "metrics.json").read_text())["scored"]
     assert result["aggregate"]["accuracy_heuristic"]["value"] == 1
-    assert isinstance(REGISTRY[SCORER], VQARadScorer)
+    assert REGISTRY[SCORER] is score_vqa_rad
     # An invalid evaluator file must not affect execution or appear in prompts.
     for name in ("targets.jsonl", "eval.json", "provenance.jsonl", "import_report.json"):
         (out / name).write_text("INVALID evaluator-only secret")

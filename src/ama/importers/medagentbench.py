@@ -11,21 +11,17 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections import Counter, defaultdict
-from collections.abc import Mapping
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 # Absolute imports also work when AMA loads this file through --tools.
-from ama.data import Dataset, validate_dataset
+from ama.data import validate_dataset
 from ama.dataset_card import write_dataset_cards
-from ama.evaluation import BaseScorer, EpisodeEvaluation, EvaluationResult, RateMetric, ScorerReport, TurnEvaluation
-from ama.evaluation.base import Decisions
-from ama.evaluation.turns import iter_turns
 from ama.tools import Tool, ToolResult
 
 RESOURCES = ("Patient", "Observation")
@@ -463,19 +459,15 @@ def _patient_store(patients_path: Path, cases_path: Path, version: tuple) -> _Pa
     return _PatientStore(patients_path, cases_path)
 
 
-def _load_patient_store(dataset_dir: Path) -> _PatientStore:
-    folder = Path(dataset_dir).resolve()
-    patients_path, cases_path = folder / "patients.jsonl", folder / "cases.jsonl"
-    version = tuple((p.stat().st_mtime_ns, p.stat().st_size) for p in (patients_path, cases_path))
-    return _patient_store(patients_path, cases_path, version)
-
-
 def make_tools(dataset_dir: Path, episode_id: str) -> list[Tool]:
     """AMA's existing tool factory; each episode gets its own submission sequence."""
     if dataset_dir is None or episode_id is None:
         raise ValueError("MedAgentBench tools require dataset_dir and episode_id")
     _text(episode_id, "episode_id")
-    store = _load_patient_store(dataset_dir)
+    folder = Path(dataset_dir).resolve()
+    patients_path, cases_path = folder / "patients.jsonl", folder / "cases.jsonl"
+    version = tuple((p.stat().st_mtime_ns, p.stat().st_size) for p in (patients_path, cases_path))
+    store = _patient_store(patients_path, cases_path, version)
     sequence = 0
 
     def patient_search(identifier=None, given=None, family=None, birth_date=None, offset=0, limit=50):
@@ -788,78 +780,69 @@ def _actions_correct(task: int, attempts: int, actions: list[dict], reference: d
     raise ValueError(f"unsupported task: {task}")
 
 
-class MedAgentBenchScorer(BaseScorer):
-    """Grade final answers and logged actions against the offline patient snapshot."""
+def score_medagentbench(dataset, decisions: dict[str, list[dict]], *, histories=None) -> dict:
+    """Native AMA scoring. Reference code is not imported; no server or model is called."""
+    from ama.scorer import expected_rows
 
-    name = "medagentbench"
-    primary_metric = "task_success"
-
-    def score(
-        self, dataset: Dataset, decisions: Decisions, *, histories: Mapping[str, Any] | None = None,
-    ) -> ScorerReport:
-        """A task succeeds when both its answer and its actions are correct.
-
-        All expected episodes count. A completed decision with an answer object is
-        valid even when wrong. Missing or damaged action history precludes success.
-        """
-        if not isinstance(histories, Mapping):
-            raise ValueError("MedAgentBench scoring requires messages.json histories; regenerate the run if missing")
-        store = _load_patient_store(dataset.folder)
-        for episode in dataset.episodes:
-            if [turn.id for turn in episode.turns] != ["t1"]:
-                raise ValueError(f"invalid MedAgentBench episode: {episode.id}")
-
-        per_episode = {}
-        per_task = defaultdict(list)
-        counts = Counter()
-        for eid, row, target, answer in iter_turns(dataset, decisions):
-            match = re.fullmatch(r"task(10|[1-9])_[1-9][0-9]*", eid)
-            if not match:
-                raise ValueError(f"invalid MedAgentBench episode: {eid}")
-            task = int(match.group(1))
-            case = target.get("case_data")
-            if not isinstance(case, dict) or case.get("id") != eid:
-                raise ValueError(f"missing or mismatched MedAgentBench target: {eid}")
-            try:
-                reference = _reference(task, case, store)
-            except (ValueError, KeyError, TypeError) as exc:
-                raise ValueError(f"cannot grade {eid}: {exc}") from exc
-
-            attempts, actions, history_error = 0, [], None
-            try:
-                if eid not in histories:
-                    raise ValueError("missing episode history")
-                attempts, actions = _logged_submissions(histories[eid], eid)
-            except (ValueError, KeyError, TypeError) as exc:
-                history_error = str(exc)
-
-            submitted = row["decision"] is not None and row["termination"] == "completed"
-            valid = submitted and isinstance(answer, dict)
-            answer_correct = valid and _answer_correct(task, answer, reference)
-            actions_correct = history_error is None and _actions_correct(task, attempts, actions, reference)
-            success = answer_correct and actions_correct
-            result = EvaluationResult(score=float(success), valid_answer=valid)
-            turn = TurnEvaluation.from_row(
-                row, self.primary_metric, {self.primary_metric: result}, task=f"task{task}", reference=reference,
-                submission_attempts=attempts if history_error is None else None,
-                accepted_submissions=len(actions) if history_error is None else None, history_error=history_error,
-            )
-            # MedAgentBench completion requires a successfully terminated decision.
-            turn.submitted = submitted
-            metrics = {"answer_accuracy": answer_correct, "action_accuracy": actions_correct,
-                       "answer_object_format": isinstance(answer, dict), "valid_history": history_error is None}
-            turn.metrics.update(metrics)
-            counts.update(metrics)
-            per_episode[eid] = EpisodeEvaluation(turns=[turn])
-            per_task[f"task{task}"].append(success)
-
-        report = self._report(per_episode, {
-            **{name: RateMetric(num=counts[name], den=len(per_episode))
-               for name in ("answer_accuracy", "action_accuracy", "answer_object_format", "valid_history")},
-            "per_task": {name: RateMetric(num=sum(scores), den=len(scores)) for name, scores in per_task.items()},
-        })
-        report.protocol = "ama-medagentbench-v1"
-        return report
+    if not isinstance(histories, dict):
+        raise ValueError("MedAgentBench scoring requires messages.json histories; regenerate the run if missing")
+    folder = Path(dataset.folder).resolve()
+    patients_path, cases_path = folder / "patients.jsonl", folder / "cases.jsonl"
+    version = tuple((p.stat().st_mtime_ns, p.stat().st_size) for p in (patients_path, cases_path))
+    store = _patient_store(patients_path, cases_path, version)
+    per_episode, per_task = {}, {}
+    counts = Counter()
+    for episode in dataset.episodes:
+        match = re.fullmatch(r"task(10|[1-9])_[1-9][0-9]*", episode.id)
+        if not match or [turn.id for turn in episode.turns] != ["t1"]:
+            raise ValueError(f"invalid MedAgentBench episode: {episode.id}")
+        task = int(match.group(1))
+        target = dataset.targets.get(episode.id)
+        case = target.turns.get("t1", {}).get("case_data") if target else None
+        if not isinstance(case, dict) or case.get("id") != episode.id:
+            raise ValueError(f"missing or mismatched MedAgentBench target: {episode.id}")
+        try:
+            reference = _reference(task, case, store)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ValueError(f"cannot grade {episode.id}: {exc}") from exc
+        row = expected_rows(episode, decisions)[0]
+        answer = (row.get("decision") or {}).get("answer")
+        submitted = row.get("decision") is not None and row["termination"] == "completed"
+        answer_is_object = isinstance(answer, dict)
+        attempts, actions, history_error = 0, [], None
+        try:
+            if episode.id not in histories:
+                raise ValueError("missing episode history")
+            attempts, actions = _logged_submissions(histories[episode.id], episode.id)
+        except (ValueError, KeyError, TypeError) as exc:
+            history_error = str(exc)
+        answer_correct = submitted and answer_is_object and _answer_correct(task, answer, reference)
+        actions_correct = history_error is None and _actions_correct(task, attempts, actions, reference)
+        correct = answer_correct and actions_correct
+        per_episode[episode.id] = {
+            "task": f"task{task}", "submitted": submitted, "answer_is_object": answer_is_object,
+            "answer_correct": answer_correct, "actions_correct": actions_correct, "correct": correct,
+            "submission_attempts": attempts if history_error is None else None,
+            "accepted_submissions": len(actions) if history_error is None else None,
+            "history_valid": history_error is None, "history_error": history_error,
+            "termination": row["termination"], "reference": reference}
+        for key, value in {"correct": correct, "submitted": submitted, "answer_correct": answer_correct,
+                           "actions_correct": actions_correct, "answer_objects": answer_is_object,
+                           "history_valid": history_error is None}.items():
+            counts[key] += int(value)
+        group = per_task.setdefault(f"task{task}", {"num": 0, "den": 0})
+        group["num"] += int(correct)
+        group["den"] += 1
+    total = len(dataset.episodes)
+    rate = lambda n: {"num": n, "den": total, "value": n / total if total else None}
+    for group in per_task.values():
+        group["value"] = group["num"] / group["den"]
+    return {"scorer": "medagentbench", "protocol": "ama-medagentbench-v1",
+            "per_episode": per_episode, "aggregate": {
+                "task_success": rate(counts["correct"]), "answer_accuracy": rate(counts["answer_correct"]),
+                "action_accuracy": rate(counts["actions_correct"]), "completion": rate(counts["submitted"]),
+                "answer_object_format": rate(counts["answer_objects"]), "valid_history": rate(counts["history_valid"]),
+                "per_task": per_task}}
 
 
 def import_medagentbench(source: Path, out: Path, *, fhir_base: str = "http://localhost:8080/fhir/",

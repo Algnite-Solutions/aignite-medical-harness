@@ -249,9 +249,9 @@ PYTHONPATH=src python -m ama.cli run datasets/medagentbench \
 PYTHONPATH=src python -m ama.cli eval runs/<run-id>
 ```
 
-`MedAgentBenchScorer().score(dataset, decisions, histories=...)` 读取 AMA 的答案对象和会话日志，使用离线患者和检验事实计算参考值，返回以 `task_success` 为主指标的 `ScorerReport`。评分无需导入上游的 `refsol.py`，也无需调用模型或服务器。
+`score_medagentbench(dataset, decisions, histories=...)` 直接读取 AMA 的答案对象和会话日志，不把答案转成原 benchmark 的 FINISH 列表，也不导入/运行 `refsol.py`。使用离线患者和检验事实计算参考值；不调用模型或服务器。
 
-`ama eval` 统一读取 `messages.json`，将内容通过 `histories` 参数传给注册的评分器。MedAgentBench 必须有日志，缺文件时明确报错。日志缺失无法证明模型没有尝试开医嘱。
+`cli.py` 统一读取 `messages.json`，将内容通过可选的 `histories` 参数传给 registry 中的 scorer。因此 scorer 不需要运行目录，也没有 `if scorer == "medagentbench"` 分支。原有 scorer 仅增加这个可选参数并忽略它，原评分规则不变；缺少会话文件的旧 ROCO/MIMIC 运行仍可评测。MedAgentBench 必须有日志，缺文件时明确报错，不将“没有日志”当作“没有开医嘱”。
 
 ### 十类任务的规则
 
@@ -280,18 +280,17 @@ PYTHONPATH=src python -m ama.cli eval runs/<run-id>
 
 - `task_success`：答案和操作都正确的任务比例，包含失败/未执行任务。
 - `answer_accuracy`、`action_accuracy`：分别定位答案错误和操作错误。
-- `completion` 统计成功完成的 Decision，`valid_answer_rate` 统计其中提交了答案对象的任务，两者的分母都是全部任务数。答错仍可以是有效答案。
-- `answer_object_format` 和 `valid_history` 分别统计答案对象和有效日志的比例。
+- `completion`、`answer_object_format`、`valid_history`：完成、答案对象和日志状态。
 - `per_task`：各任务类型的成功数、总数及比例。
-- `scored.per_episode[id].turns[0]` 中的 `primary_score` 为单题任务得分，`metrics` 记录答案与操作判断，`metadata` 记录提交尝试数、成功提交数、日志错误和参考值。参考值只在评测产物中出现。
+- `per_episode`：每例的答案/操作判断、提交尝试数、成功提交数、日志错误和参考值。参考值只在评测产物中出现。
 
 与原 grader 的对照测试仅在测试中做格式适配，以验证规则，不影响运行或评分接口。这些确定性测试的通过率不是模型实验成绩。
 
 ## 验证
 
 ```bash
-python -m pytest -q tests/benchmarks/test_medagentbench.py
-python -m pytest -q tests/benchmarks/test_medagentbench_scoring.py
+python -m pytest -q tests/test_medagentbench.py
+python -m pytest -q tests/test_medagentbench_scoring.py
 ```
 
 Importer 在发布输出目录前自动检查数据结构，`run` 和 `eval` 分别检查运行输入和评分数据。测试覆盖公开数据隔离、检索/分页/时区、提交校验、原数据不变、十类评分、边界、失败分母、日志配对及 `ama eval`。有相邻 MedAgentBench 仓库时，还会离线执行原 `refsol.py` 的对照测试；不需要 FHIR 服务或新增依赖。

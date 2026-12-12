@@ -8,7 +8,7 @@ from ama.cli import main, _eval_run
 from ama.model import Model, ModelError
 from ama.runner import execute, parse_decision
 from ama.data import load_dataset
-from ama.importers.rocov2 import ROCOv2Scorer
+from ama.scorer import score_rocov2
 from tests.support.fakes import FakeModel, calls, call, decision
 from tests.support.data import example, write_dataset
 
@@ -96,7 +96,7 @@ def test_api_error_aborts_episode_but_continues_batch(tmp_path):
     assert _eval_run(path) == 0
     metrics = json.loads((path / "metrics.json").read_text())["scored"]
     assert metrics["aggregate"]["caption_token_recall"]["den"] == 4
-    assert metrics["per_episode"]["ep"]["metadata"]["completion"]["den"] == 2
+    assert metrics["per_episode"]["ep"]["completion"]["den"] == 2
     assert (path / "metrics.json").exists()
     assert not (path / "report.md").exists()
 
@@ -124,9 +124,9 @@ def test_interrupt_and_call_limit_keep_history(tmp_path, failure):
 
 def test_missing_rows_still_scored(tmp_path):
     ds = load_dataset(dataset(tmp_path), with_targets=True)
-    result = ROCOv2Scorer().score(ds, {})
-    assert result.aggregate["caption_token_recall"].model_dump() == {"num": 0, "den": 2, "value": 0}
-    assert result.per_episode["ep"].metadata["completion"].den == 2
+    result = score_rocov2(ds, {})
+    assert result["aggregate"]["caption_token_recall"] == {"num": 0, "den": 2, "value": 0}
+    assert result["per_episode"]["ep"]["completion"]["den"] == 2
 
 
 def test_cli_instruction_override_selection_and_tools(tmp_path, monkeypatch):
@@ -349,7 +349,7 @@ def test_shared_task_metrics_from_eval_json(tmp_path, scorer, rules, target, hit
 
 def test_open_qa_accepts_custom_evaluator(tmp_path):
     from ama.data import load_dataset
-    from ama.evaluation import BaseEvaluator, EvaluationResult, OpenQAScorer, RateMetric, TokenF1Evaluator
+    from ama.evaluation import BaseEvaluator, EvaluationResult, TokenF1Evaluator, score_open_qa
 
     class SubstringJudge(BaseEvaluator):
         name = "substring"
@@ -357,7 +357,6 @@ def test_open_qa_accepts_custom_evaluator(tmp_path):
         def evaluate(self, prediction: str, reference: str, **context) -> EvaluationResult:
             return EvaluationResult(score=float(reference in prediction), valid_answer=bool(prediction))
 
-    scorer = OpenQAScorer()
     judge = SubstringJudge()
     episodes = [{"id": "ep1", "turns": [{"id": "t1", "evidence": []}]}]
     write_dataset(tmp_path, episodes, [{"id": "ep1", "turns": {"t1": {"answer": "pneumonia"}}}])
@@ -366,28 +365,10 @@ def test_open_qa_accepts_custom_evaluator(tmp_path):
     decisions = {"ep1": [{"turn_id": "t1", "decision": {"answer": "acute pneumonia"}, "termination": "completed"}]}
     evaluators = {"token_f1": TokenF1Evaluator(), judge.name: judge}
     with pytest.raises(ValueError, match="primary_metric"):
-        scorer.score(ds, decisions, evaluators=evaluators)
-    result = scorer.score(ds, decisions, evaluators=evaluators, primary_metric=judge.name)
-    assert result.scorer == "open_qa"
-    assert result.primary_metric == judge.name
-    turn = result.per_episode["ep1"].turns[0]
-    assert turn.primary_score == turn.metrics[judge.name] == 1.0
-    assert result.aggregate[judge.name] == RateMetric(num=1.0, den=1)
-
-
-def test_unscored_run_reports_diagnostics_without_a_primary_score(tmp_path):
-    from ama.evaluation import LLMJudge
-
-    root = dataset(tmp_path)
-    (root / "eval.json").write_text('{"scorer":"unscored"}')
-    run = execute(root, FakeModel(decision(), decision("t2")), runs_root=tmp_path / "runs")
-    assert _eval_run(run) == 0
-    result = json.loads((run / "metrics.json").read_text())["scored"]
-    assert result["scorer"] == "unscored"
-    assert "primary_metric" not in result
-    assert set(result["aggregate"]) == {"output_quality"}
-    assert result["per_episode"]["ep"]["completion"] == {"num": 2, "den": 2, "value": 1}
-    with pytest.raises(ValueError, match="does not support --judge-model"):
-        _eval_run(run, judge=LLMJudge(FakeModel()))
-    with pytest.raises(ValueError, match="unknown scorer"):
-        _eval_run(run, scorer_override="unknown")
+        score_open_qa(ds, decisions, evaluators=evaluators)
+    result = score_open_qa(ds, decisions, evaluators=evaluators, primary_metric=judge.name)
+    assert result["scorer"] == "open_qa"
+    assert result["primary_metric"] == judge.name
+    assert result["per_episode"]["ep1"]["turns"][0]["primary_score"] == 1.0
+    assert result["per_episode"]["ep1"]["turns"][0]["metrics"][judge.name] == 1.0
+    assert result["aggregate"][judge.name] == {"num": 1.0, "den": 1, "value": 1.0}

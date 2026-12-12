@@ -105,12 +105,7 @@ missing/invalid predictions stay in the denominator.
 
 ## Scoring and differences from AutoMedBench
 
-`VQARadScorer` is registered as `vqa_rad_automedbench_v1`. Its primary metric is
-`accuracy_heuristic`. The report stores per-question scores in
-`per_episode[id].turns[0]` and groups rates by the staged `question_type` in
-`by_question_type`. Overall and grouped rates use `num`, `den` and `value`.
-`valid_answer_rate` counts completed answers with a single nonblank string
-field named `text`, before answer normalization.
+Scorer: `vqa_rad_automedbench_v1`; metrics use 0–1 rates with numerator/denominator.
 
 1. Lowercase, delete ASCII punctuation, collapse whitespace and strip.
 2. Map whole-answer yes/no synonyms; otherwise normalize number words and

@@ -14,7 +14,7 @@ import random
 from pathlib import Path
 
 from ama.data import load_dataset, validate_dataset
-from ama.importers.vqa_rad import REPO, REVISION, VQARadScorer
+from ama.importers.vqa_rad import REPO, REVISION, score_vqa_rad
 
 
 def require(condition: bool, message: str) -> None:
@@ -96,9 +96,8 @@ def verify(source: Path, dataset: Path) -> dict:
     oracle = {ep.id: [{"turn_id": "t1", "decision": {"answer": ds.targets[ep.id].turns["t1"]["answer"]},
                       "termination": "completed", "model_calls": 0, "usage": None, "duration_ms": 0}]
               for ep in ds.episodes}
-    scorer = VQARadScorer()
-    perfect = scorer.score(ds, oracle).aggregate[scorer.primary_metric].value
-    empty = scorer.score(ds, {}).aggregate[scorer.primary_metric].value
+    perfect = score_vqa_rad(ds, oracle)["aggregate"]["accuracy_heuristic"]["value"]
+    empty = score_vqa_rad(ds, {})["aggregate"]["accuracy_heuristic"]["value"]
     require(perfect == 1 and empty == 0, "oracle/empty scorer sanity check failed")
     return {"offline_validation": "passed", "revision": REVISION,
             "subset": report["selection"]["subset"], "episodes": len(ds.episodes),

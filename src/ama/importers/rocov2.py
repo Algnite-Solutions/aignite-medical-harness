@@ -8,16 +8,12 @@ import re
 import shutil
 import unicodedata
 from collections import Counter
-from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from ..data import Dataset
 from ..dataset_card import write_dataset_cards
-from ..evaluation.base import BaseScorer, Decisions
-from ..evaluation.schemas import EpisodeEvaluation, EvaluationResult, RateMetric, ScorerReport, TurnEvaluation
-from ..evaluation.turns import expected_rows
 
 SCORER = "rocov2"
 _SPLIT_RE = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -181,6 +177,17 @@ def import_rocov2(source: Path, out: Path, split: str = "test", limit: int | Non
     return report
 
 
+def _base_turn_entry(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "turn_id": row["turn_id"],
+        "submitted": row["decision"] is not None,
+        "turn_termination": row["termination"],
+        "model_calls": row["model_calls"],
+        "usage": row["usage"],
+        "duration_ms": row["duration_ms"],
+    }
+
+
 def _caption_tokens(value: Any) -> list[str]:
     if not isinstance(value, str):
         return []
@@ -193,82 +200,77 @@ def _cui_set(value: Any) -> set[str]:
     return {v.strip().upper() for v in value if isinstance(v, str) and v.strip()}
 
 
-def _overlap_counts(prediction: object, reference: object) -> Counter[str]:
-    pred = prediction if isinstance(prediction, dict) else {}
-    gold = reference if isinstance(reference, dict) else {}
-    tokens = Counter(_caption_tokens(pred.get("caption")))
-    gold_tokens = Counter(_caption_tokens(gold.get("caption")))
-    cuis = _cui_set(pred.get("cuis"))
-    gold_cuis = _cui_set(gold.get("cuis"))
-    return Counter(
-        caption_token_overlap=(tokens & gold_tokens).total(),
-        caption_token_predicted=tokens.total(),
-        caption_token_gold=gold_tokens.total(),
-        cui_overlap=len(cuis & gold_cuis),
-        cui_predicted=len(cuis),
-        cui_gold=len(gold_cuis),
-    )
+def score_rocov2(dataset: Dataset, decisions: dict[str, list[dict[str, Any]]], *, histories=None) -> dict[str, Any]:
+    """Score normalized caption token overlap and unordered UMLS CUI overlap."""
+    from ..scorer import _rate, expected_rows
 
+    def _prf(overlap: int, predicted: int, gold: int) -> dict[str, dict[str, Any]]:
+        return {
+            "precision": _rate(overlap, predicted),
+            "recall": _rate(overlap, gold),
+            "f1": _rate(2 * overlap, predicted + gold),
+        }
 
-def _rates(counts: Counter[str]) -> dict[str, RateMetric]:
-    rates = {}
-    for name in ("caption_token", "cui"):
-        matched = counts[f"{name}_overlap"]
-        predicted = counts[f"{name}_predicted"]
-        gold = counts[f"{name}_gold"]
-        rates[f"{name}_precision"] = RateMetric(num=matched, den=predicted)
-        rates[f"{name}_recall"] = RateMetric(num=matched, den=gold)
-        rates[f"{name}_f1"] = RateMetric(num=2 * matched, den=predicted + gold)
-    return rates
-
-
-class ROCOv2Scorer(BaseScorer):
-    """Pool caption tokens and distinct CUIs across turns before computing micro F1."""
-
-    name = SCORER
-    primary_metric = "caption_token_f1"
-
-    def score(
-        self, dataset: Dataset, decisions: Decisions, *, histories: Mapping[str, Any] | None = None,
-    ) -> ScorerReport:
-        per = {}
-        totals: Counter[str] = Counter()
-        refs_covered = refs_total = 0
-        for episode in dataset.episodes:
-            target = dataset.targets.get(episode.id)
-            turns = []
-            for row in expected_rows(episode, decisions):
-                decision = row["decision"] or {}
-                reference = target.turns.get(row["turn_id"]) if target else None
-                counts = _overlap_counts(decision.get("answer"), (reference or {}).get("answer"))
-                rates = _rates(counts) if reference is not None else {}
-                primary = EvaluationResult(
-                    score=(rates[self.primary_metric].value or 0.0) if rates else 0.0,
-                    valid_answer=counts["caption_token_predicted"] > 0,
-                )
-                turn = TurnEvaluation.from_row(
-                    row, self.primary_metric, {self.primary_metric: primary},
-                    model_calls=row["model_calls"], usage=row["usage"], duration_ms=row["duration_ms"],
-                    scored=reference is not None,
-                )
-                turns.append(turn)
-                if reference is None:
-                    continue
-                totals.update(counts)
-                turn.metrics.update({k: rate.value for k, rate in rates.items()})
-                turn.metadata["overlap_counts"] = dict(counts)
-                required = set(reference.get("required_evidence") or [])
-                if required:
-                    covered = required <= set(decision.get("citations") or [])
-                    turn.metrics["refs_covered"] = covered
-                    refs_covered += int(covered)
-                    refs_total += 1
-            per[episode.id] = EpisodeEvaluation(turns=turns, metadata={
-                "target_present": target is not None,
-                "completion": RateMetric(num=sum(t.submitted for t in turns), den=len(turns)),
+    per_episode: dict[str, Any] = {}
+    totals = {"caption_overlap": 0, "caption_predicted": 0, "caption_gold": 0,
+              "cui_overlap": 0, "cui_predicted": 0, "cui_gold": 0,
+              "refs_covered": 0, "refs_total": 0}
+    for ep in dataset.episodes:
+        rows = expected_rows(ep, decisions)
+        target = dataset.targets.get(ep.id)
+        turns_out: list[dict[str, Any]] = []
+        for row in rows:
+            entry = _base_turn_entry(row)
+            t = target.turns.get(row["turn_id"]) if target else None
+            if t is None:
+                entry["scored"] = False
+                turns_out.append(entry)
+                continue
+            decision = row.get("decision") or {}
+            state = decision.get("answer") if isinstance(decision.get("answer"), dict) else {}
+            want = t.get("answer") if isinstance(t.get("answer"), dict) else {}
+            predicted_tokens = Counter(_caption_tokens(state.get("caption")))
+            gold_tokens = Counter(_caption_tokens(want.get("caption")))
+            caption_overlap = sum((predicted_tokens & gold_tokens).values())
+            predicted_cuis = _cui_set(state.get("cuis"))
+            gold_cuis = _cui_set(want.get("cuis"))
+            cui_overlap = len(predicted_cuis & gold_cuis)
+            caption = _prf(caption_overlap, sum(predicted_tokens.values()), sum(gold_tokens.values()))
+            cui = _prf(cui_overlap, len(predicted_cuis), len(gold_cuis))
+            entry.update({
+                "caption_token_precision": caption["precision"],
+                "caption_token_recall": caption["recall"],
+                "caption_token_f1": caption["f1"],
+                "cui_precision": cui["precision"],
+                "cui_recall": cui["recall"],
+                "cui_f1": cui["f1"],
             })
-
-        aggregate = _rates(totals)
-        aggregate["refs_covered"] = RateMetric(num=refs_covered, den=refs_total)
-        primary_rate = aggregate.pop(self.primary_metric)
-        return self._report(per, aggregate, primary_rate=primary_rate)
+            required = set(t.get("required_evidence") or [])
+            if required:
+                entry["refs_covered"] = required <= set(decision.get("citations") or [])
+                totals["refs_covered"] += int(entry["refs_covered"])
+                totals["refs_total"] += 1
+            totals["caption_overlap"] += caption_overlap
+            totals["caption_predicted"] += sum(predicted_tokens.values())
+            totals["caption_gold"] += sum(gold_tokens.values())
+            totals["cui_overlap"] += cui_overlap
+            totals["cui_predicted"] += len(predicted_cuis)
+            totals["cui_gold"] += len(gold_cuis)
+            entry["scored"] = True
+            turns_out.append(entry)
+        per_episode[ep.id] = {
+            "turns": turns_out,
+            "target_present": target is not None,
+            "completion": _rate(sum(1 for r in rows if r.get("decision")), len(rows)),
+        }
+    caption = _prf(totals["caption_overlap"], totals["caption_predicted"], totals["caption_gold"])
+    cui = _prf(totals["cui_overlap"], totals["cui_predicted"], totals["cui_gold"])
+    return {"scorer": SCORER, "per_episode": per_episode, "aggregate": {
+        "caption_token_precision": caption["precision"],
+        "caption_token_recall": caption["recall"],
+        "caption_token_f1": caption["f1"],
+        "cui_precision": cui["precision"],
+        "cui_recall": cui["recall"],
+        "cui_f1": cui["f1"],
+        "refs_covered": _rate(totals["refs_covered"], totals["refs_total"]),
+    }}

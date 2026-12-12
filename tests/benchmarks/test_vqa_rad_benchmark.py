@@ -50,7 +50,7 @@ def test_responses_factory_retry_resume_and_compare(tmp_path, monkeypatch, alias
     protocol.run_model(root, alias, config=config, runs_root=runs, delay=0)
     result = protocol.compare(root, [alias], runs)["results"][alias]
     assert len(requests) == 4 and result["transport_retry_events"] == 1
-    assert result["aggregate"]["valid_answer_rate"]["num"] == 3
+    assert result["aggregate"]["valid_answer"]["num"] == 3
     assert result["aggregate"]["exact_match"]["value"] == 1
 
 
@@ -103,7 +103,7 @@ def test_responses_failure_accounting(tmp_path, monkeypatch, failure):
     protocol.run_model(root, "sol-flex", config=config, runs_root=runs, delay=0)
     result = protocol.compare(root, ["sol-flex"], runs)["results"]["sol-flex"]
     assert len(requests) == (4 if failure == "timeout" else 3)
-    assert result["aggregate"]["valid_answer_rate"]["num"] == (3 if failure == "timeout" else 2)
+    assert result["aggregate"]["valid_answer"]["num"] == (3 if failure == "timeout" else 2)
 
 
 def test_prepare_and_export_subcommands(tmp_path):

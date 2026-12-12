@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from ama.cxr_report import SCORER, CXRReportScorer
+from ama.cxr_report import SCORER, score_mimic_cxr_report
 from ama.data import load_dataset
 from ama._vendor.automedbench_report import report_scorer
 
@@ -43,14 +43,13 @@ def test_vendored_source_hashes_and_modifications_are_recorded():
 
 def test_perfect_and_negation_pairs_match_upstream(tmp_path):
     ds = fixture(tmp_path)
-    result = CXRReportScorer().score(ds, decisions(ds, [REPORT, REPORT]))
-    assert result.primary_metric == 'case_mean_score'
-    assert result.aggregate['case_mean_score'].value == 1
-    assert result.aggregate['complete_submission_score'] == 1
+    result = score_mimic_cxr_report(ds, decisions(ds, [REPORT, REPORT]))
+    assert result['aggregate']['case_mean_score'] == 1
+    assert result['aggregate']['complete_submission_score'] == 1
     negative = report_scorer.score_report_pair(REPORT, 'Pleural effusion is present. The cardiac silhouette is normal in size.')
-    result = CXRReportScorer().score(ds, decisions(ds, [REPORT, 'Pleural effusion is present. The cardiac silhouette is normal in size.']))
-    assert result.per_episode['case-1'].turns[0].metrics['observation_f1'] == negative['observation_f1']
-    assert result.per_episode['case-1'].turns[0].metrics['rouge_l_f1'] == negative['report_similarity']
+    result = score_mimic_cxr_report(ds, decisions(ds, [REPORT, 'Pleural effusion is present. The cardiac silhouette is normal in size.']))
+    assert result['per_episode']['case-1']['turns'][0]['observation_f1'] == negative['observation_f1']
+    assert result['per_episode']['case-1']['turns'][0]['rouge_l_f1'] == negative['report_similarity']
     assert report_scorer.rouge_l_f1('A B C', 'A C') == 0.8
 
 
@@ -68,16 +67,16 @@ def test_invalid_cases_are_zero_and_keep_denominator(tmp_path, failure, referenc
     else:
         row['decision']['answer']['findings'] = {
             'short': 'Clear.', 'non_ascii': REPORT + ' — normal.', 'wrong_type': 23}[failure]
-    result = CXRReportScorer().score(ds, rows)
-    agg = result.aggregate
+    result = score_mimic_cxr_report(ds, rows)
+    agg = result['aggregate']
     assert agg['cases_total'] == 2 and agg['valid_reports'] == 1
-    assert agg['case_mean_score'].value == 0.5 and agg['valid_case_mean_score'] == 1
+    assert agg['case_mean_score'] == 0.5 and agg['valid_case_mean_score'] == 1
     assert agg['complete_submission_score'] == 0
-    assert result.per_episode['case-1'].turns[0].metrics['observation_f1'] == 0
+    assert result['per_episode']['case-1']['turns'][0]['observation_f1'] == 0
 
 
 def test_missing_reference_is_not_silently_dropped(tmp_path):
     ds = fixture(tmp_path)
     ds.targets['case-1'].turns['t1']['answer']['findings'] = ''
     with pytest.raises(ValueError, match='missing reference'):
-        CXRReportScorer().score(ds, decisions(ds, [REPORT, REPORT]))
+        score_mimic_cxr_report(ds, decisions(ds, [REPORT, REPORT]))

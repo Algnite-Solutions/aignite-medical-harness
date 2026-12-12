@@ -4,22 +4,16 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
-from ..data import Dataset, Episode
+from ..data import Dataset
 from .base import Decisions
-
-
-def expected_rows(episode: Episode, decisions: Decisions) -> list[dict[str, Any]]:
-    """Missing/failed answers remain in the expected-turn denominator."""
-    indexed = {row["turn_id"]: row for row in decisions.get(episode.id, [])}
-    return [{"turn_id": turn.id, "decision": None, "termination": "not_executed",
-             "model_calls": 0, "usage": None, "duration_ms": 0,
-             **indexed.get(turn.id, {})} for turn in episode.turns]
 
 
 def iter_turns(
     dataset: Dataset, decisions: Decisions,
 ) -> Iterator[tuple[str, dict[str, Any], dict[str, Any], object]]:
     """Match each prediction to one expected turn and keep missing predictions."""
+    from ..scorer import expected_rows
+
     if decisions.keys() - {episode.id for episode in dataset.episodes}:
         raise ValueError("unknown prediction episode")
     for episode in dataset.episodes:

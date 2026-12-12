@@ -8,7 +8,7 @@ import pytest
 
 from ama.cli import main, _eval_run
 from ama.data import load_dataset, validate_dataset
-from ama.importers.symptom2disease import LABELS, SCORER, Symptom2DiseaseScorer, import_symptom2disease
+from ama.importers.symptom2disease import LABELS, SCORER, import_symptom2disease, score_symptom2disease
 from ama.runner import execute
 from ama.scorer import REGISTRY
 from tests.support.fakes import FakeModel, decision
@@ -110,7 +110,7 @@ def test_committed_demo_is_valid_and_has_no_visible_labels():
     assert report["selection"]["rows"] == [2, 52, 102, 152, 202, 252]
     assert not Path(report["source_file"]).is_absolute()
     assert full.eval_config.scorer == SCORER
-    assert len(LABELS) == 24 and isinstance(REGISTRY[SCORER], Symptom2DiseaseScorer)
+    assert len(LABELS) == 24 and REGISTRY[SCORER] is score_symptom2disease
 
 
 def test_six_demo_episodes_run_and_eval_offline(tmp_path):
@@ -126,7 +126,7 @@ def test_six_demo_episodes_run_and_eval_offline(tmp_path):
     result = json.loads((run / "metrics.json").read_text())["scored"]
     assert result["scorer"] == SCORER
     assert result["aggregate"]["disease_accuracy"] == {"num": 6, "den": 6, "value": 1.0}
-    assert result["aggregate"]["valid_answer_rate"]["num"] == 6
+    assert result["aggregate"]["valid_choice"]["num"] == 6
     assert result["aggregate"]["completion"]["num"] == 6
 
 
@@ -145,24 +145,21 @@ def test_scorer_counts_wrong_invalid_and_missing_in_denominator():
         episodes[3]: [row(episodes[3], {"disease": "Chicken pox", "other": "Dengue"})],
         episodes[4]: [row(episodes[4], "Impetigo")],
     }
-    scorer = Symptom2DiseaseScorer()
-    result = scorer.score(dataset, decisions)
-    aggregate = result.aggregate
-    assert aggregate["answer_object_format"].num == 3
-    assert aggregate["disease_accuracy"].model_dump() == {"num": 2, "den": 6, "value": 2 / 6}
-    assert aggregate["valid_answer_rate"].model_dump() == {"num": 3, "den": 6, "value": 0.5}
-    assert aggregate["completion"].model_dump() == {"num": 5, "den": 6, "value": 5 / 6}
-    missing = result.per_episode[episodes[-1]].turns[0]
-    assert missing.termination == "not_executed"
-    assert not missing.submitted
-    with pytest.raises(ValueError, match="duplicate or unknown prediction turn"):
-        scorer.score(dataset, {episodes[0]: [decisions[episodes[0]][0]] * 2})
-    with pytest.raises(ValueError, match="unknown prediction episode"):
-        scorer.score(dataset, {"unknown": [row("unknown", "Acne")]})
+    result = score_symptom2disease(dataset, decisions)
+    aggregate = result["aggregate"]
+    assert aggregate["disease_accuracy"] == {"num": 2, "den": 6, "value": 2 / 6}
+    assert aggregate["valid_choice"] == {"num": 3, "den": 6, "value": 0.5}
+    assert aggregate["completion"] == {"num": 5, "den": 6, "value": 5 / 6}
+    assert result["per_episode"][episodes[-1]]["termination"] == "not_executed"
+    assert not result["per_episode"][episodes[-1]]["submitted"]
+    with pytest.raises(ValueError, match="duplicate recorded decisions"):
+        score_symptom2disease(dataset, {episodes[0]: [decisions[episodes[0]][0]] * 2})
+    with pytest.raises(ValueError, match="unexpected decision episodes"):
+        score_symptom2disease(dataset, {"unknown": [row("unknown", "Acne")]})
     bad_turn = row(episodes[0], "Psoriasis")
     bad_turn["turn_id"] = "t2"
-    with pytest.raises(ValueError, match="duplicate or unknown prediction turn"):
-        scorer.score(dataset, {episodes[0]: [bad_turn]})
+    with pytest.raises(ValueError, match="unexpected decision turn"):
+        score_symptom2disease(dataset, {episodes[0]: [bad_turn]})
     dataset.targets.pop(episodes[0])
-    with pytest.raises(ValueError, match="missing target"):
-        scorer.score(dataset, {})
+    with pytest.raises(ValueError, match="missing disease target"):
+        score_symptom2disease(dataset, {})

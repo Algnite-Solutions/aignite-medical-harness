@@ -1,14 +1,18 @@
-"""Synthetic ROCOv2 inputs."""
+"""Shared synthetic helpers extracted without changing their behavior."""
 import csv
+import json
 from pathlib import Path
-
+import pytest
+from ama.cli import main
+from ama.data import load_dataset, validate_dataset
+from ama.importers.rocov2 import import_rocov2
+from ama.scorer import score_rocov2
 
 def write_csv(path: Path, fields: list[str], rows: list[dict[str, str]]) -> None:
     with path.open("w", encoding="utf-8", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
-
 
 def source_fixture(tmp_path: Path) -> Path:
     source = tmp_path / "source"

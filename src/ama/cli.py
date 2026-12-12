@@ -22,8 +22,7 @@ def _load_dotenv(path=Path(".env")):
 def _eval_run(run_dir: Path, scorer_override=None, *, judge=None, judge_with_image: bool = False):
     from .data import load_dataset, validate_dataset
     from .recorder import write_json
-    from .evaluation.turns import expected_rows
-    from .scorer import REGISTRY, unscored_summary
+    from .scorer import REGISTRY, expected_rows
     from .decisions import output_metrics
 
     manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
@@ -45,28 +44,28 @@ def _eval_run(run_dir: Path, scorer_override=None, *, judge=None, judge_with_ima
             row = json.loads(line)
             decisions.setdefault(row["episode_id"], []).append(row)
     scorer = scorer_override or (dataset.eval_config.scorer if dataset.eval_config else "unscored")
-    selected = REGISTRY.get(scorer)
-    if selected is None and scorer != "unscored":
+    if scorer not in REGISTRY:
         raise ValueError(f"unknown scorer: {scorer}")
-    if judge is not None and (selected is None or not selected.supports_judge):
-        raise ValueError(f"{scorer} does not support --judge-model. Use --scorer open_qa for text judging.")
-    if selected is None:
-        result = unscored_summary(dataset, decisions)
-    else:
-        history_path = run_dir / "messages.json"
-        histories = json.loads(history_path.read_text(encoding="utf-8")) if history_path.exists() else None
-        options = {"judge": judge, "judge_with_image": judge_with_image} if judge is not None else {}
-        report = selected.score(dataset, decisions, histories=histories, **options)
-        result = report.model_dump(mode="json", exclude={"protocol"} if report.protocol is None else None)
+    history_path = run_dir / "messages.json"
+    histories = json.loads(history_path.read_text(encoding="utf-8")) if history_path.exists() else None
+    selected = REGISTRY[scorer]
+    options = {}
+    if judge is not None:
+        if not getattr(selected, "supports_judge", False):
+            raise ValueError(f"{scorer} does not support --judge-model. Use --scorer open_qa for text judging.")
+        options = {"judge": judge, "judge_with_image": judge_with_image}
+    result = selected(dataset, decisions, histories=histories, **options)
     quality = output_metrics([row for episode in dataset.episodes
                               for row in expected_rows(episode, decisions)],
                              manifest.get("output_contract_version"))
+    if result.get("aggregate") is None:
+        result["aggregate"] = {}
     result["aggregate"]["output_quality"] = quality
     write_json(run_dir / "metrics.json", {
         "run_id": manifest["run_id"], "model": manifest["model"], "scorer": scorer,
         "scored": result,
     })
-    print(json.dumps(result["aggregate"], ensure_ascii=False, indent=2))
+    print(json.dumps(result.get("aggregate"), ensure_ascii=False, indent=2))
     print(f"metrics: {run_dir / 'metrics.json'}")
     return 0
 

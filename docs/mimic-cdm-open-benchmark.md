@@ -105,13 +105,6 @@ To add a model judge, run `ama eval RUN --scorer open_qa --judge-model MODEL` in
 an environment authorized for the data. The judge receives the predicted and
 reference diagnoses and an optional question. Treatment plans remain unscored.
 
-On the two original imports, `ama eval RUN --judge-model MODEL` keeps
-`diagnosis_accuracy` as the primary metric and adds the judge score. The default
-`rubric` mode uses correct, partial and incorrect verdicts. Add
-`--judge-mode medval_risk` for risk levels 1 through 4, scored as 1, 0.75, 0.25
-and 0. Exact matches and blank answers skip the model. Check
-`llm_judge_parse_rate` for the fraction of attempted judgments that parsed successfully.
-
 Each evaluation overwrites `RUN/metrics.json`. Keep a copy of the default report
 before rescoring. Paired comparisons require the current classification report
 with `primary_metric` set to `accuracy`. Regenerate older reports with `ama eval RUN`.

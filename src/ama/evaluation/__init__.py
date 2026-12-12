@@ -1,17 +1,24 @@
 """Shared single-answer evaluators, dataset scorers and result types."""
 from .base import BaseEvaluator, BaseScorer
-from .classification_top1 import ClassificationScorer
-from .closed_qa_choice import ChoiceEvaluator, ClosedQAChoiceScorer
-from .exact_match import ExactMatchEvaluator
+from .classification_top1 import SCORER as CLASSIFICATION_TOP1_SCORER, ClassificationScorer, score_classification
+from .closed_qa_choice import (
+    SCORER as CLOSED_QA_CHOICE_SCORER,
+    ChoiceEvaluator,
+    ClosedQAChoiceScorer,
+    score_closed_qa_choice,
+)
+from .exact_match import ExactMatchEvaluator, exact_match
 from .llm_judge import LLMJudge, MEDVAL_RISK_SCORES
-from .open_qa import DEFAULT_EVALUATORS, OpenQAScorer
+from .open_qa import DEFAULT_EVALUATORS, SCORER as OPEN_QA_SCORER, OpenQAScorer, score_open_qa
 from .schemas import EpisodeEvaluation, EvaluationResult, RateMetric, ScorerReport, TurnEvaluation
 from .text import normalize_answer, normalize_open_answer
-from .token_f1 import TokenF1Evaluator
+from .token_f1 import TokenF1Evaluator, token_f1
 
 __all__ = [
     "BaseEvaluator",
     "BaseScorer",
+    "CLASSIFICATION_TOP1_SCORER",
+    "CLOSED_QA_CHOICE_SCORER",
     "ChoiceEvaluator",
     "ClassificationScorer",
     "ClosedQAChoiceScorer",
@@ -21,11 +28,17 @@ __all__ = [
     "ExactMatchEvaluator",
     "LLMJudge",
     "MEDVAL_RISK_SCORES",
+    "OPEN_QA_SCORER",
     "OpenQAScorer",
     "RateMetric",
     "ScorerReport",
     "TokenF1Evaluator",
     "TurnEvaluation",
+    "exact_match",
     "normalize_answer",
     "normalize_open_answer",
+    "score_classification",
+    "score_closed_qa_choice",
+    "score_open_qa",
+    "token_f1",
 ]

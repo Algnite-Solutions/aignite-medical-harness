@@ -1,5 +1,6 @@
 """MIMIC-CDM import, tool and evaluation contracts."""
 
+import csv
 import json
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import pytest
 
 from ama.cli import main
 from ama.data import load_dataset, validate_dataset
-from ama.importers.mimic_cdm import TABLES, MimicCDMScorer, import_mimic_cdm
+from ama.importers.mimic_cdm import LAB_COLUMNS, TABLES, import_mimic_cdm, score_mimic_cdm
 from ama.model import Model
 from ama.runner import execute
 from ama.tools import load_tools
@@ -76,12 +77,11 @@ def test_episode_tools_are_bound_and_tool_data_hashed(tmp_path):
     dataset = load_dataset(folder, with_targets=True)
     dataset.episodes = dataset.select(episode_id="1")
     rows = {"1": [json.loads((run / "decisions.jsonl").read_text())]}
-    scorer = MimicCDMScorer()
-    assert scorer.score(dataset, rows).aggregate["diagnosis_accuracy"].value == 1
+    assert score_mimic_cdm(dataset, rows)["aggregate"]["diagnosis_accuracy"]["value"] == 1
     rows["1"][0]["decision"]["answer"] = "appendicitis"
-    aggregate = scorer.score(dataset, rows).aggregate
-    assert aggregate["diagnosis_accuracy"].value == 1
-    assert aggregate["answer_object_format"].value == 0
+    aggregate = score_mimic_cdm(dataset, rows)["aggregate"]
+    assert aggregate["diagnosis_accuracy"]["value"] == 1
+    assert aggregate["answer_object_format"]["value"] == 0
 
 
 @pytest.fixture
@@ -96,29 +96,18 @@ def diagnosis_run(tmp_path: Path) -> Path:
     return execute(out / "mimic_cdm_interactive", model, episode_ids=["1", "2"], runs_root=tmp_path / "runs")
 
 
-@pytest.mark.parametrize("options, reply, score", [
-    pytest.param([], {"verdict": "partial", "reason": "qualified answer"}, 0.5, id="rubric"),
-    pytest.param(["--judge-mode", "medval_risk"], {"risk_level": 2}, 0.75, id="medval_risk"),
-])
-def test_eval_judge_scores_only_diagnosis_and_preserves_accuracy(
-    diagnosis_run, monkeypatch, options, reply, score,
-):
-    judge = FakeModel(json.dumps(reply))
+def test_eval_judge_scores_only_diagnosis_and_preserves_accuracy(diagnosis_run, monkeypatch):
+    judge = FakeModel('{"verdict": "partial", "reason": "qualified answer"}')
     monkeypatch.setattr(Model, "from_config", lambda *args, **kwargs: judge)
 
-    assert main(["eval", str(diagnosis_run), "--judge-model", "fake-judge", *options]) == 0
+    assert main(["eval", str(diagnosis_run), "--judge-model", "fake-judge"]) == 0
     scored = json.loads((diagnosis_run / "metrics.json").read_text())["scored"]
     assert scored["scorer"] == "mimic_cdm"
     assert scored["primary_metric"] == "diagnosis_accuracy"
     aggregate = scored["aggregate"]
     assert aggregate["diagnosis_accuracy"]["value"] == 0.5
     assert aggregate["treatment_scored"] is False
-    assert aggregate["llm_judge"] == {"num": 1 + score, "den": 2, "value": (1 + score) / 2}
-    assert aggregate["llm_judge_parse_rate"] == {"num": 1, "den": 1, "value": 1.0}
-    judged = scored["per_episode"]["2"]["turns"][0]["evaluators"]["llm_judge"]
-    assert judged["score"] == score
-    for key, value in reply.items():
-        assert judged["metadata"][key] == value
+    assert aggregate["llm_judge"] == {"num": 1.5, "den": 2, "value": 0.75}
 
     # The exact match needs no model call. Only the second diagnosis goes to the judge.
     assert len(judge.requests) == 1

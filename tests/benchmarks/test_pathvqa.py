@@ -10,9 +10,9 @@ import pytest
 from PIL import Image
 
 from ama.data import load_dataset, validate_dataset
-from ama.evaluation import LLMJudge, OpenQAScorer, RateMetric, TokenF1Evaluator, normalize_answer
 from ama.importers.pathvqa import REPOSITORY, REVISION, import_pathvqa as _import_pathvqa
 from ama.runner import execute
+from ama.evaluation import LLMJudge, normalize_answer, score_open_qa, token_f1
 
 
 def _source(tmp_path, open_answer="bright red", binary_answer="yes"):
@@ -70,13 +70,13 @@ def test_import_scoring_and_reference_isolation(tmp_path):
                                   "usage": None, "duration_ms": 1}],
     }
     judge = LLMJudge(lambda _: '{"verdict": "partial"}')
-    aggregate = OpenQAScorer().score(dataset, decisions, judge=judge).aggregate
-    assert aggregate["exact_match"] == RateMetric(num=1, den=2)
-    assert aggregate["token_f1"].value == pytest.approx((1 + 2 / 3) / 2)
-    assert aggregate["valid_answer_rate"] == RateMetric(num=2, den=2)
-    assert aggregate["binary_accuracy"] == RateMetric(num=1, den=1)
-    assert aggregate["open_token_f1"].value == pytest.approx(2 / 3)
-    assert aggregate["llm_judge"] == RateMetric(num=0.5, den=1)
+    aggregate = score_open_qa(dataset, decisions, judge=judge)["aggregate"]
+    assert aggregate["exact_match"] == {"num": 1, "den": 2, "value": 0.5}
+    assert aggregate["token_f1"]["value"] == pytest.approx((1 + 2 / 3) / 2)
+    assert aggregate["valid_answer_rate"] == {"num": 2, "den": 2, "value": 1.0}
+    assert aggregate["binary_accuracy"] == {"num": 1, "den": 1, "value": 1.0}
+    assert aggregate["open_token_f1"]["value"] == pytest.approx(2 / 3)
+    assert aggregate["llm_judge"] == {"num": 0.5, "den": 1, "value": 0.5}
 
 
 def test_missing_and_invalid_answers_count_as_wrong(tmp_path):
@@ -87,10 +87,10 @@ def test_missing_and_invalid_answers_count_as_wrong(tmp_path):
     decisions = {"pathvqa-test-000000": [{"turn_id": "t1", "decision": {"answer": {"yes": True}},
                                            "termination": "completed", "model_calls": 1,
                                            "usage": None, "duration_ms": 1}]}
-    aggregate = OpenQAScorer().score(dataset, decisions).aggregate
-    assert aggregate["exact_match"] == RateMetric(num=0, den=2)
-    assert aggregate["token_f1"] == RateMetric(num=0, den=2)
-    assert aggregate["valid_answer_rate"] == RateMetric(num=0, den=2)
+    aggregate = score_open_qa(dataset, decisions)["aggregate"]
+    assert aggregate["exact_match"] == {"num": 0, "den": 2, "value": 0.0}
+    assert aggregate["token_f1"] == {"num": 0, "den": 2, "value": 0.0}
+    assert aggregate["valid_answer_rate"] == {"num": 0, "den": 2, "value": 0.0}
 
 
 def test_checksum_mismatch_rejects_source(tmp_path):
@@ -211,22 +211,21 @@ def test_binary_label_contract(tmp_path, answer, expected, valid):
     dataset.episodes = dataset.select(episode_id="pathvqa-test-000000")
     decisions = {"pathvqa-test-000000": [{"turn_id": "t1", "decision": {"answer": answer},
                  "termination": "completed", "model_calls": 1, "usage": None, "duration_ms": 1}]}
-    judge = LLMJudge(lambda _: pytest.fail("binary questions should skip the judge"))
-    aggregate = OpenQAScorer().score(dataset, decisions, judge=judge).aggregate
-    assert aggregate["exact_match"].value == expected
-    assert aggregate["token_f1"].value == expected
-    assert aggregate["valid_answer_rate"].value == valid
-    assert aggregate["binary_accuracy"].value == expected
-    assert aggregate["binary_valid_choice_rate"].value == valid
-    assert aggregate["llm_judge"].den == 0
+    judge = LLMJudge(lambda _: pytest.fail("binary questions should use match_choice"))
+    aggregate = score_open_qa(dataset, decisions, judge=judge)["aggregate"]
+    assert aggregate["exact_match"]["value"] == expected
+    assert aggregate["token_f1"]["value"] == expected
+    assert aggregate["valid_answer_rate"]["value"] == valid
+    assert aggregate["binary_accuracy"]["value"] == expected
+    assert aggregate["binary_valid_choice_rate"]["value"] == valid
+    assert aggregate["llm_judge"]["den"] == 0
 
 
 def test_lexical_normalization_and_multiset_f1():
     assert normalize_answer("ＹＥＳ！") == "yes"
     assert normalize_answer("...？") == ""
-    evaluator = TokenF1Evaluator()
-    assert evaluator.evaluate("red red", "red blue").score == 0.5
-    assert evaluator.evaluate("red red", "red").score == 2 / 3
+    assert token_f1("red red", "red blue") == 0.5
+    assert token_f1("red red", "red") == 2 / 3
 
 
 def test_render_pathvqa_results_reads_open_qa_rate_objects(tmp_path):
@@ -244,8 +243,7 @@ def test_render_pathvqa_results_reads_open_qa_rate_objects(tmp_path):
                                   "termination": "completed", "model_calls": 1,
                                   "usage": None, "duration_ms": 1}],
     }
-    report = OpenQAScorer().score(dataset, decisions)
-    aggregate = report.model_dump(mode="json")["aggregate"]
+    aggregate = score_open_qa(dataset, decisions)["aggregate"]
     aggregate["output_quality"] = {"strict_output_compliance": {"num": 2, "den": 2, "value": 1.0}}
     table = render({"runs": [{"alias": "demo", "termination_counts": {"completed": 2},
                               "n_retries": 0, "aggregate": aggregate}]})

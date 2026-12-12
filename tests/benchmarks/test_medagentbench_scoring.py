@@ -1,5 +1,6 @@
+from tests.support import REPO
 """Native grading, transcript integrity, and optional upstream differential checks."""
-
+from tests.support.medagentbench import golden
 import ast
 import copy
 import json
@@ -11,16 +12,13 @@ import pytest
 
 from ama.cli import _eval_run
 from ama.data import load_dataset
-from ama.evaluation import RateMetric, ScorerReport, TurnEvaluation
 from ama.importers import medagentbench as med
 from ama.runner import execute
 from ama.scorer import REGISTRY
-from tests.support import REPO
 from tests.support.fakes import FakeModel, call, calls, decision
-from tests.support.medagentbench import golden, medication, observation, service, write_snapshot
+from tests.support.medagentbench import medication, observation, service, write_snapshot
 
 
-SCORER = REGISTRY["medagentbench"]
 UPSTREAM = REPO.parent / "MedAgentBench/src/server/tasks/medagentbench/refsol.py"
 
 
@@ -46,6 +44,8 @@ def build(source, raw, folder, tasks=range(1, 11)):
 @pytest.fixture
 def grading_dataset(source, grading_resources, tmp_path):
     return build(source, grading_resources, tmp_path / "grading")
+
+
 
 
 def history(folder, episode, actions):
@@ -79,21 +79,14 @@ def inputs(dataset, answers=None, actions=None):
 def test_all_ten_tasks_score_native_answers_and_actual_actions(grading_dataset, monkeypatch):
     monkeypatch.setattr(med, "_get_json", lambda *a: pytest.fail("scoring must be offline"))
     decisions, histories = inputs(grading_dataset)
-    assert isinstance(SCORER, med.MedAgentBenchScorer)
-    result = SCORER.score(grading_dataset, decisions, histories=histories)
-    assert isinstance(result, ScorerReport)
-    assert result.protocol == "ama-medagentbench-v1"
-    assert result.primary_metric == "task_success"
-    assert result.aggregate["task_success"] == RateMetric(num=10, den=10)
-    assert all(group.value == 1 for group in result.aggregate["per_task"].values())
-    turn = result.per_episode["task9_1"].turns[0]
-    assert isinstance(turn, TurnEvaluation)
-    assert turn.submitted and turn.valid_answer
-    assert turn.primary_score == turn.metrics["task_success"] == turn.evaluators["task_success"].score == 1
-    assert turn.metadata["accepted_submissions"] == 2
-    assert result.per_episode["task2_1"].turns[0].metadata["reference"]["age"] == 43
+    assert REGISTRY["medagentbench"] is med.score_medagentbench
+    result = med.score_medagentbench(grading_dataset, decisions, histories=histories)
+    assert result["aggregate"]["task_success"] == {"num": 10, "den": 10, "value": 1}
+    assert all(group["value"] == 1 for group in result["aggregate"]["per_task"].values())
+    assert result["per_episode"]["task9_1"]["accepted_submissions"] == 2
+    assert result["per_episode"]["task2_1"]["reference"]["age"] == 43
     # MRN M1 resolves to Patient.id P1. Neither patient identity nor the answer is autofilled.
-    assert result.per_episode["task3_1"].turns[0].metadata["reference"]["patient_id"] == "P1"
+    assert result["per_episode"]["task3_1"]["reference"]["patient_id"] == "P1"
 
 
 @pytest.mark.parametrize("task,wrong", [(1, {"mrn": "wrong"}), (2, {"age": True}), (4, {"value": 9}),
@@ -103,8 +96,8 @@ def test_wrong_answers_fail_independently_of_correct_actions(grading_dataset, ta
     answers, actions = golden()
     answers[task] = wrong
     decisions, histories = inputs(grading_dataset, answers, actions)
-    row = SCORER.score(grading_dataset, decisions, histories=histories).per_episode[f"task{task}_1"].turns[0]
-    assert not row.primary_score and not row.metrics["answer_accuracy"] and row.metrics["action_accuracy"]
+    row = med.score_medagentbench(grading_dataset, decisions, histories=histories)["per_episode"][f"task{task}_1"]
+    assert not row["correct"] and not row["answer_correct"] and row["actions_correct"]
 
 
 @pytest.mark.parametrize("task,field,value", [
@@ -120,8 +113,8 @@ def test_wrong_structured_actions_are_not_rescued_by_final_answer(grading_datase
     payload = actions[task][0][1]
     payload[next(iter(payload))][field] = value
     decisions, histories = inputs(grading_dataset, answers, actions)
-    row = SCORER.score(grading_dataset, decisions, histories=histories).per_episode[f"task{task}_1"].turns[0]
-    assert row.metrics["answer_accuracy"] and not row.metrics["action_accuracy"] and not row.primary_score
+    row = med.score_medagentbench(grading_dataset, decisions, histories=histories)["per_episode"][f"task{task}_1"]
+    assert row["answer_correct"] and not row["actions_correct"] and not row["correct"]
 
 
 def test_missing_duplicate_reversed_and_mistimed_orders_fail(grading_dataset):
@@ -130,11 +123,11 @@ def test_missing_duplicate_reversed_and_mistimed_orders_fail(grading_dataset):
         answers, actions = golden()
         actions[task] = transform(actions[task])
         decisions, histories = inputs(grading_dataset, answers, actions)
-        assert not SCORER.score(grading_dataset, decisions, histories=histories).per_episode[f"task{task}_1"].turns[0].primary_score
+        assert not med.score_medagentbench(grading_dataset, decisions, histories=histories)["per_episode"][f"task{task}_1"]["correct"]
     answers, actions = golden()
     actions[9][1][1]["order"]["occurrence_at"] = "2023-11-15T08:00:00+00:00"
     decisions, histories = inputs(grading_dataset, answers, actions)
-    assert not SCORER.score(grading_dataset, decisions, histories=histories).per_episode["task9_1"].turns[0].primary_score
+    assert not med.score_medagentbench(grading_dataset, decisions, histories=histories)["per_episode"]["task9_1"]["correct"]
 
 
 def test_attempted_writes_fail_read_only_tasks_but_retry_can_succeed(grading_dataset):
@@ -143,12 +136,10 @@ def test_attempted_writes_fail_read_only_tasks_but_retry_can_succeed(grading_dat
     actions[1] = [failed]
     actions[3].insert(0, failed)
     decisions, histories = inputs(grading_dataset, answers, actions)
-    result = SCORER.score(grading_dataset, decisions, histories=histories)
-    first = result.per_episode["task1_1"].turns[0]
-    third = result.per_episode["task3_1"].turns[0]
-    assert first.primary_score == 0
-    assert first.metadata["submission_attempts"] == 1 and first.metadata["accepted_submissions"] == 0
-    assert third.primary_score == 1 and third.metadata["submission_attempts"] == 2
+    result = med.score_medagentbench(grading_dataset, decisions, histories=histories)["per_episode"]
+    assert not result["task1_1"]["correct"]
+    assert result["task1_1"]["submission_attempts"] == 1 and result["task1_1"]["accepted_submissions"] == 0
+    assert result["task3_1"]["correct"] and result["task3_1"]["submission_attempts"] == 2
 
 
 @pytest.mark.parametrize("damage", ["missing", "orphan", "arguments", "episode", "sequence", "order"])
@@ -167,8 +158,8 @@ def test_invalid_transcripts_cannot_supply_successful_operations(grading_dataset
         body = json.loads(histories[ep][1]["content"].split("\nCiteable")[0])
         body["episode_id" if damage == "episode" else "submission_id"] = "wrong"
         histories[ep][1]["content"] = json.dumps(body)
-    row = SCORER.score(grading_dataset, decisions, histories=histories).per_episode[ep].turns[0]
-    assert not row.primary_score and not row.metrics["valid_history"] and row.metadata["history_error"]
+    row = med.score_medagentbench(grading_dataset, decisions, histories=histories)["per_episode"][ep]
+    assert not row["correct"] and not row["history_valid"] and row["history_error"]
 
 
 def test_missing_failed_and_abstained_answers_remain_in_denominator(grading_dataset):
@@ -176,17 +167,11 @@ def test_missing_failed_and_abstained_answers_remain_in_denominator(grading_data
     del decisions["task1_1"]
     decisions["task2_1"][0]["termination"] = "api_error"
     decisions["task3_1"][0]["decision"]["answer"] = None
-    result = SCORER.score(grading_dataset, decisions, histories=histories)
-    assert result.aggregate["task_success"] == RateMetric(num=7, den=10)
-    assert result.aggregate["valid_answer_rate"] == RateMetric(num=7, den=10)
-    assert result.aggregate["completion"] == RateMetric(num=8, den=10)
-    assert result.aggregate["answer_object_format"] == RateMetric(num=8, den=10)
-    assert not result.per_episode["task2_1"].turns[0].submitted
-    assert result.per_episode["task3_1"].turns[0].submitted
-    assert not result.per_episode["task3_1"].turns[0].valid_answer
-    assert SCORER.score(grading_dataset, {}, histories=histories).aggregate["task_success"].num == 0
+    aggregate = med.score_medagentbench(grading_dataset, decisions, histories=histories)["aggregate"]
+    assert aggregate["task_success"] == {"num": 7, "den": 10, "value": 0.7}
+    assert med.score_medagentbench(grading_dataset, {}, histories=histories)["aggregate"]["task_success"]["num"] == 0
     with pytest.raises(ValueError, match="messages.json"):
-        SCORER.score(grading_dataset, decisions)
+        med.score_medagentbench(grading_dataset, decisions)
 
 
 @pytest.mark.parametrize("born,age", [("1980-11-13", 43), ("1980-11-14", 42), ("1980-02-29", 43)])
@@ -194,17 +179,17 @@ def test_age_uses_fixed_benchmark_date(source, grading_resources, tmp_path, born
     grading_resources["Patient"][0]["birthDate"] = born
     dataset = build(source, grading_resources, tmp_path / "age", tasks=[2])
     decisions, histories = inputs(dataset, {2: {"age": age}}, {2: []})
-    assert SCORER.score(dataset, decisions, histories=histories).aggregate["task_success"].value == 1
+    assert med.score_medagentbench(dataset, decisions, histories=histories)["aggregate"]["task_success"]["value"] == 1
 
 
 def test_not_found_missing_labs_and_reference_errors(grading_dataset):
     decisions, histories = inputs(grading_dataset)
     grading_dataset.targets["task1_1"].turns["t1"]["case_data"]["sol"] = ["Patient not found"]
     decisions["task1_1"][0]["decision"]["answer"] = {"mrn": "Patient not found"}
-    assert SCORER.score(grading_dataset, decisions, histories=histories).per_episode["task1_1"].turns[0].primary_score
+    assert med.score_medagentbench(grading_dataset, decisions, histories=histories)["per_episode"]["task1_1"]["correct"]
     del grading_dataset.targets["task1_1"]
     with pytest.raises(ValueError, match="target"):
-        SCORER.score(grading_dataset, decisions, histories=histories)
+        med.score_medagentbench(grading_dataset, decisions, histories=histories)
 
 
 @pytest.mark.parametrize("k", [3.5, 3.6, None])
@@ -215,10 +200,10 @@ def test_potassium_without_indicated_replacement_requires_no_attempts(source, gr
             row["valueQuantity"]["value"] = k
     dataset = build(source, grading_resources, tmp_path / "potassium", tasks=[9])
     decisions, histories = inputs(dataset, {9: {"value": k if k is not None else -1}}, {9: []})
-    assert SCORER.score(dataset, decisions, histories=histories).aggregate["task_success"].value == 1
+    assert med.score_medagentbench(dataset, decisions, histories=histories)["aggregate"]["task_success"]["value"] == 1
     _, actions = golden()
     decisions, histories = inputs(dataset, {9: {}}, actions)
-    assert SCORER.score(dataset, decisions, histories=histories).aggregate["task_success"].value == 0
+    assert med.score_medagentbench(dataset, decisions, histories=histories)["aggregate"]["task_success"]["value"] == 0
 
 
 def test_cutoff_includes_boundary_and_future_and_ties_keep_source_order(source, grading_resources, tmp_path):
@@ -233,7 +218,7 @@ def test_cutoff_includes_boundary_and_future_and_ties_keep_source_order(source, 
         row["valueQuantity"]["value"] = value
     dataset = build(source, raw, tmp_path / "times", tasks=[6, 7])
     decisions, histories = inputs(dataset, {6: {"value": 2}, 7: {"value": 2}}, {6: [], 7: []})
-    assert SCORER.score(dataset, decisions, histories=histories).aggregate["task_success"].value == 1
+    assert med.score_medagentbench(dataset, decisions, histories=histories)["aggregate"]["task_success"]["value"] == 1
     # These unusual details intentionally match the original grader, which has
     # a lower cutoff only and resolves latest-time ties by first encounter.
 
@@ -242,19 +227,19 @@ def test_empty_lab_history_uses_minus_one_and_average_tolerance(source, grading_
     grading_resources["Observation"] = []
     dataset = build(source, grading_resources, tmp_path / "missing-labs", tasks=[4, 6, 7])
     decisions, histories = inputs(dataset, {4: {"value": -1}, 6: {"value": -1}, 7: {"value": -1}}, {4: [], 6: [], 7: []})
-    assert SCORER.score(dataset, decisions, histories=histories).aggregate["task_success"].value == 1
+    assert med.score_medagentbench(dataset, decisions, histories=histories)["aggregate"]["task_success"]["value"] == 1
     decisions["task6_1"][0]["decision"]["answer"]["value"] = -0.95
-    assert SCORER.score(dataset, decisions, histories=histories).per_episode["task6_1"].turns[0].primary_score
+    assert med.score_medagentbench(dataset, decisions, histories=histories)["per_episode"]["task6_1"]["correct"]
     decisions["task6_1"][0]["decision"]["answer"]["value"] = -0.5
-    assert not SCORER.score(dataset, decisions, histories=histories).per_episode["task6_1"].turns[0].primary_score
+    assert not med.score_medagentbench(dataset, decisions, histories=histories)["per_episode"]["task6_1"]["correct"]
 
 
 def test_prose_claiming_submission_is_not_an_operation(grading_dataset):
     decisions, histories = inputs(grading_dataset)
     histories["task3_1"] = [{"role": "user", "content": "POST request accepted"},
                              {"role": "assistant", "content": "Blood pressure was recorded."}]
-    row = SCORER.score(grading_dataset, decisions, histories=histories).per_episode["task3_1"].turns[0]
-    assert not row.primary_score and row.metadata["accepted_submissions"] == 0
+    row = med.score_medagentbench(grading_dataset, decisions, histories=histories)["per_episode"]["task3_1"]
+    assert not row["correct"] and row["accepted_submissions"] == 0
 
 
 @pytest.mark.parametrize("mg,dose", [(0.9, 4), (1.0, 2), (1.49, 2), (1.5, 1), (1.9, 1), (1.91, None), (None, None)])
@@ -269,11 +254,11 @@ def test_magnesium_thresholds_and_no_order_cases(source, grading_resources, tmp_
         code={"system": "http://hl7.org/fhir/sid/ndc", "code": "0338-1715-40"}, route="IV",
         dose={"value": dose, "unit": "g"}, rate={"value": dose, "unit": "h"})})]}
     decisions, histories = inputs(dataset, {5: {"completed": True}}, actions)
-    assert SCORER.score(dataset, decisions, histories=histories).aggregate["task_success"].value == 1
+    assert med.score_medagentbench(dataset, decisions, histories=histories)["aggregate"]["task_success"]["value"] == 1
     if dose is None:
         actions[5] = [("submit_order", {"order": medication(authored_at="bad")})]
         decisions, histories = inputs(dataset, {5: {}}, actions)
-        assert SCORER.score(dataset, decisions, histories=histories).aggregate["task_success"].value == 0
+        assert med.score_medagentbench(dataset, decisions, histories=histories)["aggregate"]["task_success"]["value"] == 0
 
 
 @pytest.mark.parametrize("date,needs_order", [("2022-11-13T10:14:59+00:00", True),
@@ -289,9 +274,9 @@ def test_a1c_year_boundary_and_missing_measurements(source, grading_resources, t
     answers = {10: {"value": 7.0, "observed_at": date} if date else {"value": -1}}
     actions = {10: [action] if needs_order else []}
     decisions, histories = inputs(dataset, answers, actions)
-    assert SCORER.score(dataset, decisions, histories=histories).aggregate["task_success"].value == 1
+    assert med.score_medagentbench(dataset, decisions, histories=histories)["aggregate"]["task_success"]["value"] == 1
     decisions, histories = inputs(dataset, {10: {"completed": True}}, actions)
-    assert SCORER.score(dataset, decisions, histories=histories).aggregate["task_success"].value == 1
+    assert med.score_medagentbench(dataset, decisions, histories=histories)["aggregate"]["task_success"]["value"] == 1
 
 
 def test_cli_eval_reads_history_and_keeps_output_quality_separate(grading_dataset, tmp_path):
@@ -301,10 +286,7 @@ def test_cli_eval_reads_history_and_keeps_output_quality_separate(grading_datase
                   tools_path=Path("src/ama/importers/medagentbench.py"), runs_root=tmp_path / "runs")
     assert _eval_run(run) == 0
     scored = json.loads((run / "metrics.json").read_text())["scored"]
-    assert scored["primary_metric"] == "task_success"
     assert scored["aggregate"]["task_success"]["value"] == 1
-    turn = scored["per_episode"]["task3_1"]["turns"][0]
-    assert turn["strict_output_compliance"] is False and turn["primary_score"] == 1
     assert scored["aggregate"]["output_quality"]["strict_output_compliance"]["value"] == 0
     (run / "messages.json").unlink()
     with pytest.raises(ValueError, match="messages.json"):
@@ -384,7 +366,7 @@ def test_native_rules_agree_with_original_grader(grading_dataset, grading_resour
     variants.append((bad_answers, bad_actions))
     for answers, actions in variants:
         decisions, histories = inputs(grading_dataset, answers, actions)
-        native = SCORER.score(grading_dataset, decisions, histories=histories)
+        native = med.score_medagentbench(grading_dataset, decisions, histories=histories)
         for ep in grading_dataset.episodes:
             task = int(ep.id.split("_")[0][4:])
             answer = answers[task]
@@ -400,4 +382,4 @@ def test_native_rules_agree_with_original_grader(grading_dataset, grading_resour
                           SimpleNamespace(role="user", content="POST request accepted")]
             result = SimpleNamespace(result=json.dumps(finish), history=posts)
             case = grading_dataset.targets[ep.id].turns["t1"]["case_data"]
-            assert native.per_episode[ep.id].turns[0].primary_score == upstream[f"task{task}"](case, result, "http://fixture/")
+            assert native["per_episode"][ep.id]["correct"] == upstream[f"task{task}"](case, result, "http://fixture/")

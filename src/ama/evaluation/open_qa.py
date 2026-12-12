@@ -1,7 +1,6 @@
 """Score normalized open answers, with optional binary questions and a text judge."""
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -53,7 +52,6 @@ class OpenQAScorer(BaseScorer):
     ) -> ScorerReport:
         """Use exact match by default. Custom sets without it must name their primary metric.
 
-        Evaluator names must be distinct from the report's built-in metrics.
         For rescoring, use the dataset scorer's text extraction unless the caller
         supplies one. Only nonbinary turns enter the judge mean.
         """
@@ -62,20 +60,10 @@ class OpenQAScorer(BaseScorer):
         if answer_text is None:
             from ..scorer import REGISTRY
 
-            source = REGISTRY.get(config.scorer, self) if config else self
-            answer_text = source.answer_text
+            source = REGISTRY.get(config.scorer) if config else None
+            answer_text = source.answer_text if isinstance(source, BaseScorer) else self.answer_text
         options = validate_labels(rules["binary_choices"]) if "binary_choices" in rules else None
         active = DEFAULT_EVALUATORS if evaluators is None else evaluators
-        names = [*active, "valid_answer_rate", "completion", "output_quality"]
-        if options is not None:
-            names.extend(("binary_accuracy", "binary_valid_choice_rate"))
-            names.extend(f"open_{name}" for name in active)
-        if judge is not None:
-            names.extend((judge.name, "llm_judge_parse_rate"))
-        for name, count in Counter(names).items():
-            if count > 1:
-                raise ValueError(f"duplicate metric name: {name!r}")
-
         primary = self.primary_metric if primary_metric is None else primary_metric
         if primary not in active:
             raise ValueError(f"primary_metric {primary!r} must name an active evaluator")
@@ -149,3 +137,6 @@ class OpenQAScorer(BaseScorer):
             aggregate[judge.name] = mean(judge.name, opened)
             aggregate["llm_judge_parse_rate"] = RateMetric(num=parsed, den=attempted)
         return self._report(per, aggregate, primary_metric=primary)
+
+
+score_open_qa = OpenQAScorer()

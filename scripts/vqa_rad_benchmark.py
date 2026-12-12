@@ -36,7 +36,7 @@ CODE_FILES = (
     "src/ama/responses_model.py", "src/ama/runner.py", "src/ama/agent.py",
     "src/ama/model.py", "src/ama/data.py", "src/ama/recorder.py", "src/ama/cli.py",
     "src/ama/decisions.py", "src/ama/scorer.py",
-    "src/ama/evaluation/base.py", "src/ama/evaluation/schemas.py", "src/ama/evaluation/turns.py",
+    "src/ama/evaluation/base.py", "src/ama/evaluation/schemas.py",
     "src/ama/evaluation/exact_match.py", "src/ama/evaluation/token_f1.py",
     "src/ama/importers/vqa_rad.py",
 )
@@ -356,11 +356,9 @@ def compare(root: Path, names: list[str], runs_root: Path) -> dict:
         _eval_run(merged)
         scored = read(merged / "metrics.json")["scored"]
         require(scored["scorer"] == SCORER and set(scored["per_episode"]) == set(cohort["episode_ids"])
-                and scored["primary_metric"] == "accuracy_heuristic"
                 and scored["aggregate"]["accuracy_heuristic"]["den"] == cohort["count"],
                 "scorer or denominator mismatch")
-        by_model[name] = {eid: episode["turns"][0]["primary_score"]
-                          for eid, episode in scored["per_episode"].items()}
+        by_model[name] = scored["per_episode"]
         retries = out / "transport_retries.jsonl"
         results[name] = {
             "model_config": batch["model_config"], "aggregate": scored["aggregate"],
@@ -373,7 +371,8 @@ def compare(root: Path, names: list[str], runs_root: Path) -> dict:
         }
     for i, left in enumerate(names):
         for right in names[i + 1:]:
-            differences = [by_model[left][episode_id] - by_model[right][episode_id]
+            differences = [by_model[left][episode_id]["accuracy_heuristic"] -
+                           by_model[right][episode_id]["accuracy_heuristic"]
                            for episode_id in cohort["episode_ids"]]
             paired[f"{left}_vs_{right}"] = {"left_higher": sum(d > 1e-12 for d in differences),
                                              "right_higher": sum(d < -1e-12 for d in differences),
