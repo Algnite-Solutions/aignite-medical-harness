@@ -16,12 +16,18 @@ import string
 import tempfile
 from argparse import ArgumentParser, Namespace
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from ..data import Dataset, validate_dataset
 from ..dataset_card import write_dataset_cards
-from ..evaluation import ExactMatchEvaluator, TokenF1Evaluator
+from ..evaluation import (
+    BaseScorer, EpisodeEvaluation, EvaluationResult, ExactMatchEvaluator,
+    RateMetric, ScorerReport, TokenF1Evaluator, TurnEvaluation,
+)
+from ..evaluation.base import Decisions
+from ..evaluation.turns import iter_turns
 
 SCORER = "vqa_rad_automedbench_v1"
 
@@ -272,66 +278,68 @@ def normalize_answer(text: str) -> str:
     return " ".join(ABBREVIATIONS.get(token, token) for token in tokens)
 
 
-def answer_metrics(prediction: str, reference: str) -> dict[str, float]:
-    """Per-question scores in [0, 1]; F1 uses a token multiset, then macro mean."""
-    pred, gold = normalize_answer(prediction), normalize_answer(reference)
-    em = ExactMatchEvaluator().evaluate(pred, gold).score
-    f1 = TokenF1Evaluator().evaluate(pred, gold).score
-    return {"exact_match": em, "token_f1": f1,
-            "accuracy_heuristic": em if gold in {"yes", "no"} else (em + f1) / 2}
+class VQARadReport(ScorerReport):
+    """Group scores by the source question type before yes/no normalization."""
+
+    by_question_type: dict[str, dict[str, RateMetric]]
 
 
-def score_vqa_rad(dataset: Dataset, decisions: dict[str, list[dict[str, Any]]], *, histories=None) -> dict[str, Any]:
-    """Score final answers only; histories is accepted for the shared scorer interface.
+class VQARadScorer(BaseScorer):
+    """Average the heuristic over all questions, including missing and failed answers."""
 
-    Missing, failed, empty and malformed answers remain in the denominator.
-    """
-    from ..scorer import _rate, expected_rows
+    name = SCORER
+    primary_metric = "accuracy_heuristic"
 
-    if set(decisions) - {ep.id for ep in dataset.episodes}:
-        raise ValueError("unexpected decision episodes")
-    totals = Counter()
-    groups: dict[str, Counter] = {name: Counter() for name in ("open", "closed_yes_no")}
-    per_episode = {}
-    for ep in dataset.episodes:
-        if len(ep.turns) != 1:
-            raise ValueError(f"{ep.id}: VQA-RAD expects one turn")
-        turn = ep.turns[0]
-        rows = decisions.get(ep.id, [])
-        if len(rows) > 1 or rows and rows[0].get("turn_id") != turn.id:
-            raise ValueError(f"{ep.id}: duplicate or unexpected decision turn")
-        target = dataset.targets.get(ep.id)
-        payload = target.turns.get(turn.id, {}) if target else {}
-        answer = payload.get("answer")
-        gold = answer.get("text") if isinstance(answer, dict) else None
-        kind = payload.get("question_type")
-        if (not isinstance(gold, str) or not gold.strip()
-                or kind not in groups
-                or kind != ("closed_yes_no" if gold.strip().lower() in {"yes", "no"} else "open")):
-            raise ValueError(f"{ep.id}: missing or invalid VQA-RAD target")
-        row = expected_rows(ep, decisions)[0]
-        decision = row["decision"]
-        submitted = isinstance(decision, dict)
-        answer = decision.get("answer") if submitted else None
-        # AMA's task contract is one text field; no coercion of lists/numbers.
-        pred = answer.get("text") if isinstance(answer, dict) and set(answer) == {"text"} else None
-        valid = isinstance(pred, str) and bool(pred.strip()) and row["termination"] == "completed"
-        scores = answer_metrics(pred if valid else "", gold)
-        normalized_yes_no = normalize_answer(gold) in {"yes", "no"}
-        counts = {**scores, "count": 1, "completion": int(submitted), "valid_answer": int(valid),
-                  "yes_no_correct": scores["exact_match"] if normalized_yes_no else 0,
-                  "yes_no_count": int(normalized_yes_no)}
-        totals.update(counts)
-        groups[kind].update(counts)
-        per_episode[ep.id] = {"turn_id": turn.id, "question_type": kind,
-                              "normalized_yes_no": normalized_yes_no,
-                              "submitted": submitted, "valid_answer": valid,
-                              "termination": row["termination"], **scores}
+    def answer_text(self, answer: object) -> str:
+        """Require a single string field named text on the submitted answer."""
+        if isinstance(answer, dict) and set(answer) == {"text"}:
+            return super().answer_text(answer["text"])
+        return ""
 
-    def aggregate(values):
-        return {**{name: _rate(values[name], values["count"]) for name in
-                   ("accuracy_heuristic", "exact_match", "token_f1", "completion", "valid_answer")},
-                "yes_no_accuracy": _rate(values["yes_no_correct"], values["yes_no_count"])}
+    def score(
+        self, dataset: Dataset, decisions: Decisions, *, histories: Mapping[str, Any] | None = None,
+    ) -> VQARadReport:
+        """Use EM for normalized yes/no references and (EM + token F1) / 2 otherwise."""
+        if any(len(ep.turns) != 1 for ep in dataset.episodes):
+            raise ValueError("VQA-RAD expects one turn per episode")
+        em, f1 = ExactMatchEvaluator(), TokenF1Evaluator()
+        per_episode = {}
+        groups: dict[str, dict[str, EpisodeEvaluation]] = {"open": {}, "closed_yes_no": {}}
+        for eid, row, target, answer in iter_turns(dataset, decisions):
+            reference = target.get("answer")
+            gold = reference.get("text") if isinstance(reference, dict) else None
+            kind = target.get("question_type")
+            if (not isinstance(gold, str) or not gold.strip()
+                    or kind != ("closed_yes_no" if gold.strip().lower() in {"yes", "no"} else "open")):
+                raise ValueError(f"{eid}: missing or invalid VQA-RAD target")
 
-    return {"scorer": SCORER, "per_episode": per_episode, "aggregate": aggregate(totals),
-            "by_question_type": {name: aggregate(values) for name, values in groups.items()}}
+            text = self.answer_text(answer) if row["termination"] == "completed" else ""
+            pred, gold = normalize_answer(text), normalize_answer(gold)
+            yes_no = gold in {"yes", "no"}
+            exact, overlap = em.evaluate(pred, gold), f1.evaluate(pred, gold)
+            score = exact.score if yes_no else (exact.score + overlap.score) / 2
+            results = {
+                em.name: exact, f1.name: overlap,
+                self.primary_metric: EvaluationResult(
+                    score=score, valid_answer=bool(text.strip()), metrics={self.primary_metric: score},
+                ),
+            }
+            turn = TurnEvaluation.from_row(row, self.primary_metric, results,
+                                           question_type=kind, normalized_yes_no=yes_no)
+            turn.submitted = isinstance(row["decision"], dict)
+            episode = EpisodeEvaluation(turns=[turn])
+            per_episode[eid] = episode
+            groups[kind][eid] = episode
+
+        report = self._summarize(per_episode)
+        by_type = {name: self._summarize(group).aggregate for name, group in groups.items()}
+        return VQARadReport(**dict(report), by_question_type=by_type)
+
+    def _summarize(self, episodes: dict[str, EpisodeEvaluation]) -> ScorerReport:
+        turns = [episode.turns[0] for episode in episodes.values()]
+        yes_no = [turn for turn in turns if turn.metadata["normalized_yes_no"]]
+        return self._report(episodes, {
+            "exact_match": RateMetric(num=sum(t.evaluators["exact_match"].score for t in turns), den=len(turns)),
+            "token_f1": RateMetric(num=sum(t.evaluators["token_f1"].score for t in turns), den=len(turns)),
+            "yes_no_accuracy": RateMetric(num=sum(t.primary_score for t in yes_no), den=len(yes_no)),
+        })

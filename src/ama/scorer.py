@@ -20,7 +20,7 @@ from .importers.medagentbench import score_medagentbench
 from .importers.mimic_cdm import score_mimic_cdm
 from .importers.rocov2 import SCORER as ROCOV2_SCORER, score_rocov2
 from .importers.symptom2disease import Symptom2DiseaseScorer
-from .importers.vqa_rad import SCORER as VQA_RAD_SCORER, score_vqa_rad
+from .importers.vqa_rad import VQARadScorer
 
 
 def _rate(num: int | float, den: int) -> dict[str, Any]:
@@ -55,7 +55,7 @@ REGISTRY = {
     CLASSIFICATION_TOP1_SCORER: score_classification,
     "unscored": score_unscored,
     ROCOV2_SCORER: score_rocov2,
-    VQA_RAD_SCORER: score_vqa_rad,
+    VQARadScorer.name: VQARadScorer(),
     "mimic_cdm": score_mimic_cdm,
     Symptom2DiseaseScorer.name: Symptom2DiseaseScorer(),
     CXR_REPORT_SCORER: score_mimic_cxr_report,
