@@ -118,7 +118,10 @@ def test_dgx_registry_sends_no_placeholder_or_ambient_credentials(monkeypatch):
     Model.from_config("dgx-qwen36").complete([])
     monkeypatch.setenv("DGX_API_KEY", "must-not-be-sent")
     Model.from_config("dgx-medval-4b").complete([])
-    assert [json.loads(req.data)["model"] for req in requests] == ["qwen3.6", "stanfordmimi/MedVAL-4B"]
+    assert [(req.full_url, json.loads(req.data)["model"]) for req in requests] == [
+        ("http://10.214.105.106:8000/v1/chat/completions", "qwen3.6"),
+        ("http://10.214.105.106:18146/v1/chat/completions", "medval-4b:latest"),
+    ]
     assert all(not req.has_header("Authorization") for req in requests)
     assert all(req.get_header("Content-type") == "application/json" for req in requests)
 

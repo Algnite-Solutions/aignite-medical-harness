@@ -12,8 +12,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-# Only the verified internal DGX endpoint permits explicitly unauthenticated chat.
-_DGX_BASE_URL = "http://10.214.105.106:8000/v1"
+# Restrict explicit keyless chat to the two verified internal services.
+_DGX_BASE_URLS = {"http://10.214.105.106:8000/v1", "http://10.214.105.106:18146/v1"}
 IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 
@@ -143,7 +143,7 @@ class Model:
         self.last_usage = None
         self.last_response_metadata = None
         if "auth" in config:
-            if (config["auth"] != "none" or config["base_url"].rstrip("/") != _DGX_BASE_URL
+            if (config["auth"] != "none" or config["base_url"].rstrip("/") not in _DGX_BASE_URLS
                     or "api_key_env" in config):
                 raise ValueError("auth=none requires the internal DGX endpoint and no api_key_env")
             self._key = None

@@ -30,10 +30,10 @@ assessment, completed answers are still saved.
 
 `--eval-config FILE` replaces the evaluation settings for one invocation.
 `--config FILE` selects the model registry, defaulting to `ama.json`.
-The default [registry](../ama.json) includes the two local entries `dgx-qwen36` and
-`dgx-medval-4b`. Use `dgx-medval-4b` only when the DGX deployment serves
-`stanfordmimi/MedVAL-4B`. Choosing `medval_risk` selects a grading scale
-independently of the deployed judge. Both example assessments use Qwen3.6.
+The default [registry](../ama.json) includes two internal services. The CDM
+`eval.json` uses `dgx-qwen36` (`qwen3.6`) for the semantic rubric.
+`eval.medval_risk.json` uses `dgx-medval-4b` (`medval-4b:latest`) on port 18146
+for the four-level risk assessment. The prompt and judge are independent settings.
 The same registry includes `qwen3.8-flash`, `deepseek-v4.1-flash` and `qwen4-max`
 through DashScope. These three aliases require `DASHSCOPE_API_KEY`.
 Choose the agent with `ama run --model` and the judge with `answer.judge_model`.
@@ -70,9 +70,10 @@ invoking a judge. Each submitted `Decision.answer` is a string.
 
 The risk mapping follows the earlier AMA implementation. Keep the raw level,
 error type and reason in `metadata` and report the distribution with the score.
-A normalized risk score is a reporting convention. The judge has no independent
-clinical verification or full case context. Run both prompts on the same saved
-OpenQA decisions to inspect agreement, keeping their reports separate.
+A normalized risk score is a reporting convention. The judges have no independent
+clinical verification or full case context. Run both assessments on the same saved
+OpenQA decisions to inspect agreement. The CDM defaults change both the judge
+and the prompt. To isolate prompt effects, keep `judge_model` fixed across runs.
 
 ## Read an assessment
 

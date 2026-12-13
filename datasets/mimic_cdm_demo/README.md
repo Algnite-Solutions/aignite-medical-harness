@@ -24,8 +24,8 @@ ama run datasets/mimic_cdm_demo/open_qa --model dgx-qwen36 --timeout 600 \
 
 The two `ama run` commands use the configured model service. Use the run paths
 they print for `CLASSIFICATION_RUN` and `OPEN_QA_RUN` below. Classification
-scoring is offline. The two OpenQA assessments use the configured Qwen3.6 judge.
-The second assessment changes its grading prompt to the four-level risk scale.
+scoring is offline. OpenQA uses the internal Qwen3.6 service for semantic grading
+and MedVAL-4B for the four-level risk assessment. Both read the same saved answers.
 
 ```bash
 ama eval "$CLASSIFICATION_RUN" --dimension answer

@@ -57,8 +57,10 @@ def test_paired_tasks_have_identical_tools_and_different_prompts(paired):
         assert all(t["evaluator"] == task.name for t in targets)
         assert all(t.get("labels") == (list(PATHOLOGIES) if task == closed else None) for t in targets)
     assert "judge_model" not in (closed / "eval.json").read_text()
-    assert "rubric" in (free / "eval.json").read_text()
-    assert "medval_risk" in (free / "eval.medval_risk.json").read_text()
+    assert json.loads((free / "eval.json").read_text())["answer"] == {
+        "enabled": True, "judge_model": "dgx-qwen36", "judge_prompt": "rubric"}
+    assert json.loads((free / "eval.medval_risk.json").read_text())["answer"] == {
+        "enabled": True, "judge_model": "dgx-medval-4b", "judge_prompt": "medval_risk"}
 
 
 def test_run_both_modes_and_evaluate_without_replaying_the_agent(tmp_path, paired, monkeypatch):
@@ -85,12 +87,19 @@ def test_run_both_modes_and_evaluate_without_replaying_the_agent(tmp_path, paire
             assert tools and "Tenderness" in history[-1]["content"]
     assert runs[0] != runs[1]
     judge = FakeModel('{"verdict":"correct"}', '{"risk_level":1}')
-    monkeypatch.setattr(Model, "from_config", lambda *a, **kw: judge)
+    loaded = []
+
+    def load_judge(alias, *args, **kwargs):
+        loaded.append(alias)
+        return judge
+
+    monkeypatch.setattr(Model, "from_config", load_judge)
     assert main(["eval", str(runs[0]), "--dimension", "answer"]) == 0
-    assert not judge.requests
+    assert not loaded and not judge.requests
     assert main(["eval", str(runs[1]), "--dimension", "answer"]) == 0
     assert main(["eval", str(runs[1]), "--eval-config", str(free / "eval.medval_risk.json")]) == 0
     assert len(judge.requests) == 2 and all(len(a.requests) == 2 for a in agents)
+    assert loaded == ["dgx-qwen36", "dgx-medval-4b"]
     for task, run in zip(paired, runs):
         for folder in (run / "evaluations").iterdir():
             result, = rows(folder, "results.jsonl")
