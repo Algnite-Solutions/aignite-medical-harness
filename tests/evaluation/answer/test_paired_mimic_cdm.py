@@ -61,6 +61,22 @@ def test_paired_tasks_have_identical_tools_and_different_prompts(paired):
         "enabled": True, "judge_model": "dgx-medval-4b", "judge_prompt": "medval_risk"}
 
 
+def test_cli_sample_runs_both_tasks_in_the_locked_order(tmp_path, monkeypatch):
+    from tests.support.dataset_contracts import mimic_cdm
+
+    source, lock, _ = mimic_cdm(tmp_path, monkeypatch)
+    ids = json.loads(lock.read_text())["sample"]["episode_ids"]
+    for mode in ("classification", "open_qa"):
+        runs = tmp_path / "runs" / mode
+        agent = FakeModel(*(decision("t1", "appendicitis") for _ in ids))
+        monkeypatch.setattr(Model, "from_config", lambda *args, **kwargs: agent)
+        assert main(["run", str(source.parent / mode), "--split", "sample", "--model", "fake",
+                     "--tools", str(TOOLS), "--runs-root", str(runs)]) == 0
+        manifest, = runs.glob("*/manifest.json")
+        assert json.loads(manifest.read_text())["episode_ids"] == ids
+        assert len(agent.requests) == 100
+
+
 def test_run_both_modes_and_evaluate_without_replaying_the_agent(tmp_path, paired, monkeypatch):
     closed, free = paired
     agents = [FakeModel(calls(call("physical_examination", "{}")), decision("t1", answer))

@@ -356,6 +356,29 @@ def test_cdm_rejects_other_balanced_or_confirmation_protocol(tmp_path,field,valu
                        source_lock=lock,trusted_source_sha256=digest(lock))
 
 
+@pytest.mark.parametrize('change', ['missing', 'reordered', 'duplicate', 'unlocked'])
+def test_cdm_regression_requires_the_locked_sample_split(tmp_path, change):
+    from tests.support.dataset_contracts import mimic_cdm
+
+    source, lock, _ = mimic_cdm(tmp_path, None)
+    dataset = read_json(source / 'dataset.json')
+    splits = dataset['splits']
+    if change == 'missing':
+        del splits['sample']
+    elif change == 'reordered':
+        splits['sample'].reverse()
+    elif change == 'duplicate':
+        splits['sample'][0] = splits['sample'][1]
+    else:
+        frozen = read_json(lock)
+        del frozen['sample']
+        write_json(lock, frozen)
+    write_json(source / 'dataset.json', dataset)
+    with pytest.raises(ValueError, match='source_scope_invalid'):
+        prepare_bundle(source=source, out=tmp_path/'bundle', benchmark='mimic-cdm', suite='sample',
+                       source_lock=lock, trusted_source_sha256=digest(lock))
+
+
 @pytest.mark.parametrize('attack', ['missing_case','wrong_hpi','other_pathology'])
 def test_cdm_tool_and_exact_pathology_alignment(tmp_path,attack):
     source,lock=cdm_source(tmp_path)

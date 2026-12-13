@@ -10,7 +10,7 @@ import hashlib
 import json
 import random
 import shutil
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 from uuid import uuid4
 
@@ -22,6 +22,8 @@ SOURCE_URL = "https://physionet.org/content/mimic-iv-ext-cdm/1.1/"
 PATHOLOGIES = ("appendicitis", "cholecystitis", "diverticulitis", "pancreatitis")
 ANSWER_MODES = ("classification", "open_qa")
 PAIRED_PROTOCOL = "mimic_cdm_paired_interactive_v1"
+SAMPLE_PER_CLASS = 25
+SAMPLE_SEED = 42
 QUESTION = "What is the single most likely diagnosis?"
 TABLES = {
     "history_of_present_illness": ("hadm_id", "hpi"),
@@ -134,6 +136,13 @@ def _write_paired(out: Path, *, cases: list[dict], labels: dict[str, str], mappi
     """Write both answer tasks from the same ordered admissions, without intermediate datasets."""
     answers = {case["hadm_id"]: labels[case["hadm_id"]] for case in cases}
     selected = list(answers)
+    splits = {"all": selected}
+    if sampling == "all":
+        counts = Counter(answers.values())
+        if all(counts[label] >= SAMPLE_PER_CLASS for label in PATHOLOGIES):
+            splits["sample"] = balanced_ids(answers, SAMPLE_PER_CLASS, SAMPLE_SEED)
+    elif sampling == "balanced_random" and per_class == SAMPLE_PER_CLASS and seed == SAMPLE_SEED:
+        splits["sample"] = selected
     episodes = [_interactive_episode(case) for case in cases]
 
     if out.exists():
@@ -145,8 +154,7 @@ def _write_paired(out: Path, *, cases: list[dict], labels: dict[str, str], mappi
         for mode in ANSWER_MODES:
             folder = staging / mode
             folder.mkdir()
-            _write_json(folder / "dataset.json", {"schema": "ama-dataset", "name": mode,
-                                                   "splits": {"all": selected}})
+            _write_json(folder / "dataset.json", {"schema": "ama-dataset", "name": mode, "splits": splits})
             _write_jsonl(folder / "episodes.jsonl", episodes)
             _write_jsonl(folder / "cases.jsonl", cases)
             _write_json(folder / "lab_mapping.json", mapping)
@@ -170,11 +178,15 @@ def _write_paired(out: Path, *, cases: list[dict], labels: dict[str, str], mappi
             problems = validate_dataset(folder)
             if problems:
                 raise ValueError(f"invalid generated dataset: {problems}")
-        _write_json(staging / "benchmark.json", {
+        benchmark = {
             "protocol": PAIRED_PROTOCOL, "seed": seed if per_class is not None else None,
             "sampling": sampling, "per_class": per_class, "episode_ids": selected,
             "excluded_admissions": 0, "variants": list(ANSWER_MODES),
-        })
+        }
+        if "sample" in splits:
+            benchmark["sample"] = {"seed": SAMPLE_SEED, "per_class": SAMPLE_PER_CLASS,
+                                   "episode_ids": splits["sample"]}
+        _write_json(staging / "benchmark.json", benchmark)
         staging.rename(out)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
@@ -182,7 +194,7 @@ def _write_paired(out: Path, *, cases: list[dict], labels: dict[str, str], mappi
 
 def import_mimic_cdm(source: Path, out: Path, *, limit: int | None = None,
                      ids: list[str] | None = None, per_class: int | None = None,
-                     seed: int = 42) -> dict:
+                     seed: int = SAMPLE_SEED) -> dict:
     """Import all admissions into out/{classification,open_qa} unless a subset is requested."""
     source, out = Path(source), Path(out)
     if limit is not None and limit < 1:
@@ -317,7 +329,7 @@ def configure_cli(parser):
     parser.add_argument("--limit", type=int, help="small deterministic subset for local verification")
     parser.add_argument("--id", action="append", dest="ids", help="select one admission ID")
     parser.add_argument("--per-class", type=int, help="sample this many cases per label (default: all cases)")
-    parser.add_argument("--seed", type=int, default=42, help="random seed for --per-class")
+    parser.add_argument("--seed", type=int, default=SAMPLE_SEED, help="random seed for --per-class")
 
 
 def import_from_cli(args):

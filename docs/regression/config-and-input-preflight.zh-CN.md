@@ -79,7 +79,7 @@ check 只枚举本地inputs元数据目录项，确保没有混入评分 / 工�
 
 | 任务 / suite | 明确来源与范围 | prepare 的验证方式 |
 |---|---|---|
-| CDM sample | `open-qa-100-seed42-v1`，四组各 25 例，seed 42 | 核验 `benchmark.json` 的可信摘要、顺序、OpenQA 提示词、逐题答案、工具数据与语义评分配置 |
+| CDM sample | `open_qa/dataset.json` 的 `splits.sample`，与 Classification 共享 100 个 ID 及顺序，seed 42 | 核验 `benchmark.json` 的可信摘要、样本顺序、四组各 25 例、OpenQA 提示词、逐题答案、工具数据与语义评分配置 |
 | CXR sample | findings100-v1，100例 / 164图 | 内置 pin 现有公开锁 digest，复核私有 transfer manifest 和全部文件；不重新解析参考报告 |
 | PathVQA sample | pr100，49 binary / 51 open | 内置 pin 现有公开锁 digest，复核原来源、输入、评分身份及冻结500池中的固定100 ID |
 | CXR full | findings-test-v1，官方 test 中所有 findings-only 合格 study：2138例 / 3506图；原 test3269例，1131缺 findings被排除 | 需要同级 source-lock.json / transfer-manifest.json，验证无ID过滤、无limit、完整合格范围及全部文件；首次制备新的独立输入 / 评分锁 |

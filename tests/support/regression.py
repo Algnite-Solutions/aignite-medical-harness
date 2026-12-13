@@ -57,7 +57,8 @@ def cdm_source(tmp_path):
     source = tmp_path / 'open_qa'
     source.mkdir()
     ids = [f'synthetic-{i:03}' for i in range(100)]
-    write_json(source/'dataset.json', {'schema': 'ama-dataset', 'name': source.name, 'splits': {'all': ids}})
+    write_json(source/'dataset.json', {'schema': 'ama-dataset', 'name': source.name,
+                                      'splits': {'all': ids, 'sample': ids}})
     (source/'instructions.txt').write_text(task_instructions('open_qa'))
     binding = digest(source/'instructions.txt')
     episodes = [{'id': eid, 'turns': [{'id': 't1', 'observation': QUESTION, 'evidence': [{'id': 'hpi', 'text': 'synthetic HPI'}]}]} for eid in ids]
@@ -70,6 +71,7 @@ def cdm_source(tmp_path):
     write_json(source/'lab_mapping.json', [])
     lock = tmp_path/'benchmark.json'
     write_json(lock, {'protocol': PAIRED_PROTOCOL, 'sampling': 'balanced_random', 'seed': 42,
+                     'sample': {'seed': 42, 'per_class': 25, 'episode_ids': ids},
                      'per_class': 25, 'excluded_admissions': 0, 'variants': list(ANSWER_MODES), 'episode_ids': ids})
     return source,lock
 

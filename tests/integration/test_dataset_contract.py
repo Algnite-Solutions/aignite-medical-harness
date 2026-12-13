@@ -83,7 +83,11 @@ def test_import_prepare_check_fake_run_standard_eval(name, tmp_path, monkeypatch
     assert result['status'] == 'ready'
     input_lock = InputLock.model_validate(read_json(out / 'inputs/input-lock.json'))
     original = load_dataset(source, with_targets=True)
-    original.episodes = [original.select(episode_id=eid)[0] for eid in input_lock.episode_ids]
+    if name == 'mimic-cdm':
+        assert original.info.splits['sample'] == input_lock.episode_ids
+        original.episodes = original.select(split='sample')
+    else:
+        original.episodes = [original.select(episode_id=eid)[0] for eid in input_lock.episode_ids]
     if REGISTRY[name].tools:
         tool_module = importlib.import_module(REGISTRY[name].tool_module)
         assert {tool.name for tool in tool_module.make_tools(source, original.episodes[0].id)} == set(REGISTRY[name].tool_names)

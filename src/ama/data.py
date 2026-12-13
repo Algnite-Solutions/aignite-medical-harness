@@ -144,7 +144,9 @@ class Dataset:
             ids = self.info.splits.get(split)
             if ids is None:
                 raise KeyError(f"unknown split: {split} (have {list(self.info.splits)})")
-            return [e for e in self.episodes if e.id in set(ids)]
+            # A split may specify a different order from episodes.jsonl.
+            by_id = {episode.id: episode for episode in self.episodes}
+            return [by_id[eid] for eid in dict.fromkeys(ids)]
         return self.episodes
 
 

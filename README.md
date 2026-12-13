@@ -146,13 +146,15 @@ The default MIMIC-CDM dataset lives at `processed/ama_benchmark/mimic_cdm/` on
 the restricted NAS. Both interactive tasks start with the presenting history and
 provide the same examination, laboratory, microbiology and imaging tools.
 `classification/` shows the four candidate labels. `open_qa/` accepts a free-text
-diagnosis and uses an LLM judge. Run the tasks independently.
+diagnosis and uses an LLM judge. Run the tasks independently. Use `--split sample`
+for the same ordered 100 cases in both tasks and OpenQA regression. Use
+`--split all` for the full 2,400 admissions.
 
 ```bash
 # For a new authorized copy only. Existing output directories are protected.
 CDM="$NAS_DATA_ROOT/processed/ama_benchmark/mimic_cdm"
 ama import mimic-cdm --source "$NAS_DATA_ROOT/raw/mimic-iv-ext-clinical-decision-making" --out "$CDM"
-ama run "$CDM/open_qa" --model dgx-qwen36 --episode HADM_ID \
+ama run "$CDM/open_qa" --model dgx-qwen36 --split sample \
   --tools src/ama/importers/mimic_cdm_tools.py --max-calls 24 --runs-root "$RUNS/open_qa"
 ama eval "$OPEN_QA_RUN" --dimension answer
 ```

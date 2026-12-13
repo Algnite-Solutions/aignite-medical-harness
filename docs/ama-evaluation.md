@@ -136,6 +136,17 @@ Both expose the same history, tools and lab mapping. Only Classification
 shows the candidate diseases. The prompt digest in each target prevents
 using one task's references to grade a run of the other task.
 
+Both `dataset.json` files declare the same ordered splits.
+
+| Run option | Admissions | Selection |
+| --- | ---: | --- |
+| `--split sample` | 100 | 25 per diagnosis, seed 42, shared with OpenQA regression |
+| `--split all` | 2,400 | Every admission in the full import |
+
+The importer draws the sample once and records the ordered IDs in
+`benchmark.json`. Runs follow the order in `dataset.json`. Omitting `--split`
+runs every episode in the directory.
+
 Set `NAS_DATA_ROOT` to the mounted data root and `RUNS` to restricted storage.
 Use the existing directories directly. To build a **new** copy from authorized
 MIMIC-IV-Ext-CDM v1.1 CSVs, run the following once.
@@ -146,36 +157,41 @@ CDM="$NAS_DATA_ROOT/processed/ama_benchmark/mimic_cdm"
 ama import mimic-cdm --source "$RAW" --out "$CDM"
 ```
 
-The importer refuses to overwrite an existing directory. For a standalone
-balanced experiment, add `--per-class 25 --seed 42` and use a fresh output
-path. Use `--id` or `--limit` for a smaller local check.
+The importer refuses to overwrite an existing directory. A standalone export
+with `--per-class 25 --seed 42` has the same 100 IDs in `all` and `sample`.
+Smaller fixtures and custom subsets expose only `all`.
 
-For an OpenQA run, set `CDM` to the full or sampled dataset above. The
-following commands process **all** admissions in that directory. Use the run
-path printed by `ama run` as `OPEN_QA_RUN`.
+Run the OpenQA sample and use the path printed by `ama run` as `OPEN_QA_RUN`.
 
 ```bash
 ama run "$CDM/open_qa" --model dgx-qwen36 \
-  --tools src/ama/importers/mimic_cdm_tools.py --split all \
+  --tools src/ama/importers/mimic_cdm_tools.py --split sample \
   --max-calls 24 --concurrency 4 --timeout 600 --runs-root "$RUNS/open_qa"
 ama eval "$OPEN_QA_RUN" --dimension answer --timeout 600
 ama eval "$OPEN_QA_RUN" --dimension answer --timeout 600 \
   --eval-config "$CDM/open_qa/eval.medval_risk.json"
 ```
 
-For Classification, run `"$CDM/classification"` with a separate runs directory
-and evaluate the resulting run with `ama eval "$CLASSIFICATION_RUN" --dimension answer`.
+Run Classification on the same sample in a separate runs directory.
+
+```bash
+ama run "$CDM/classification" --model dgx-qwen36 \
+  --tools src/ama/importers/mimic_cdm_tools.py --split sample \
+  --max-calls 24 --concurrency 4 --timeout 600 --runs-root "$RUNS/classification"
+ama eval "$CLASSIFICATION_RUN" --dimension answer
+```
+
 Report label accuracy, semantic correctness and risk separately.
 
 ### OpenQA regression
 
 The `mimic-cdm` sample uses `open_qa/` and the semantic rubric with DGX Qwen3.6
-at temperature zero and thinking disabled. The regression preparer verifies the
-reviewed `benchmark.json`, prompt binding, target type and tool coverage. It
-selects 25 cases per diagnosis with seed 42 from the full cohort. The selected
-order is frozen in the input lock. Only the selected 100 cases enter the tool
-database. The input projection contains no references. A separately prepared
-100-case balanced import is also accepted with the same sampling settings.
+at temperature zero and thinking disabled. Regression preparation reads
+`open_qa/dataset.json` → `splits.sample` directly and checks the ordered IDs
+against `benchmark.json`. A missing, duplicated or reordered sample fails
+preparation. It also checks class balance, prompt binding, target type and
+tool coverage. The input lock preserves the order. Only these 100 cases enter
+the tool database. The input projection contains no references.
 
 ```bash
 # Prepare once for a new NAS root. Supply the reviewed digest of benchmark.json.

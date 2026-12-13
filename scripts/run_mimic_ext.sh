@@ -15,6 +15,7 @@ Set AMA_DATA_PATH to the restricted NAS root containing raw/ and processed/.
   bash scripts/run_mimic_ext.sh import
   bash scripts/run_mimic_ext.sh prepare REVIEWED_BENCHMARK_SHA256
   RUNS_DIR=/private/runs bash scripts/run_mimic_ext.sh run MODEL [open_qa|classification] [ama run options]
+Use --split sample for the 100 cases shared with OpenQA regression or --split all for all 2,400.
 Use ama eval RUN --dimension answer on each saved run.
 EOF
     case ${1:-} in -h|--help) exit 0;; *) exit 2;; esac

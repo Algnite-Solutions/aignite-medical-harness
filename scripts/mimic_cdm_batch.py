@@ -107,9 +107,9 @@ def run_batch(dataset: Path, model_name: str, out: Path, *, config: Path = Path(
     model.request_delay = delay
     model.retry_log = out / "transport_retries.jsonl"
     source = load_dataset(dataset)
-    ids = [ep.id for ep in source.episodes]
+    ids = source.info.splits.get("sample", [ep.id for ep in source.episodes])
     if len(ids) != 100 or len(set(ids)) != 100:
-        raise ValueError("this experiment requires the fixed 100-case cohort")
+        raise ValueError("this experiment requires a 100-case sample split or standalone cohort")
     settings = {"dataset_dir": str(dataset), "episode_ids": ids, "model": model_name,
                 "model_config": model.config, "timeout": timeout, "max_calls": max_calls,
                 "tools": str(tools.resolve()) if tools else None, "delay": delay}

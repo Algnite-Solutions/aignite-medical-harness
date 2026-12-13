@@ -21,6 +21,7 @@ def test_two_datasets_are_valid_and_targets_hidden(tmp_path):
         assert validate_dataset(folder) == []
         ds = load_dataset(folder, with_targets=True)
         assert len(ds.episodes) == 2 and len(ds.targets) == 2
+        assert set(ds.info.splits) == {"all"}
         assert "appendectomy" not in (folder / "episodes.jsonl").read_text()
         assert "appendectomy" not in (folder / "cases.jsonl").read_text()
         assert [e.id for e in ds.episodes[0].turns[0].evidence] == ["hpi"]
@@ -91,7 +92,7 @@ def test_malformed_source_still_fails_before_output(tmp_path):
 def test_balanced_sample_is_reproducible_and_uses_the_paired_import(tmp_path):
     from tests.support.dataset_contracts import mimic_cdm
 
-    full, _, _ = mimic_cdm(tmp_path, None)
+    full, benchmark, _ = mimic_cdm(tmp_path, None)
     raw = tmp_path / "raw"
     a, b = tmp_path / "a", tmp_path / "b"
     import_mimic_cdm(raw, a, per_class=25)
@@ -99,10 +100,21 @@ def test_balanced_sample_is_reproducible_and_uses_the_paired_import(tmp_path):
     locked = json.loads((a / "benchmark.json").read_text())
     assert locked == json.loads((b / "benchmark.json").read_text())
     assert locked["per_class"] == 25 and locked["seed"] == 42
-    assert len(set(locked["episode_ids"])) == 100
-    assert len(load_dataset(full).episodes) == 104
+    ids = locked["episode_ids"]
+    assert len(ids) == len(set(ids)) == 100
+    cohort = json.loads(benchmark.read_text())
+    assert cohort["sample"] == locked["sample"] == {"seed": 42, "per_class": 25, "episode_ids": ids}
+    assert len(cohort["episode_ids"]) == 104
+    assert ids != [eid for eid in cohort["episode_ids"] if eid in ids]
     for mode in ("classification", "open_qa"):
-        assert load_dataset(a / mode).info.splits["all"] == locked["episode_ids"]
+        task = load_dataset(full.parent / mode)
+        assert [ep.id for ep in task.select(split="all")] == cohort["episode_ids"]
+        assert [ep.id for ep in task.select(split="sample")] == ids
+        assert load_dataset(a / mode).info.splits == {"all": ids, "sample": ids}
+    custom = tmp_path / "custom"
+    import_mimic_cdm(raw, custom, per_class=25, seed=43)
+    assert "sample" not in load_dataset(custom / "open_qa").info.splits
+    assert "sample" not in json.loads((custom / "benchmark.json").read_text())
     with pytest.raises(ValueError, match="per-class"):
         import_mimic_cdm(raw, tmp_path / "invalid", per_class=1, limit=1)
     assert not (tmp_path / "invalid").exists()

@@ -72,12 +72,16 @@ def test_paced_model_retries_only_rate_limits(tmp_path, monkeypatch):
     assert len(attempts) == 1
 
 
-def test_hundred_case_batch_merges_and_resumes_without_repeat_calls(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("standalone", [False, True])
+def test_hundred_case_batch_merges_and_resumes_without_repeat_calls(tmp_path, monkeypatch, standalone):
     folder = tmp_path / "classification"
     folder.mkdir()
-    ids = [str(index) for index in range(100)]
+    ids = [str(index) for index in range(100 if standalone else 104)]
+    splits = {"all": ids}
+    if not standalone:
+        splits["sample"] = ids[4:][::-1]
     (folder / "dataset.json").write_text(json.dumps({
-        "schema": "ama-dataset", "name": folder.name, "splits": {"all": ids}}))
+        "schema": "ama-dataset", "name": folder.name, "splits": splits}))
     with (folder / "episodes.jsonl").open("w") as episodes, \
             (folder / "targets.jsonl").open("w") as targets:
         for case_id in ids:
@@ -95,6 +99,8 @@ def test_hundred_case_batch_merges_and_resumes_without_repeat_calls(tmp_path, mo
     monkeypatch.setattr(PacedModel, "from_config", lambda *args, **kwargs: model)
     out = tmp_path / "batch"
     merged = run_batch(folder, "fixture", out, delay=0)
+    expected = ids if standalone else splits["sample"]
+    assert json.loads((merged / "manifest.json").read_text())["episode_ids"] == expected
     report = json.loads(next((merged / "evaluations").glob("*/metrics.json")).read_text())
     assert report["dimensions"]["answer"]["aggregate"]["classification"]["accuracy"]["num"] == 100
     assert len(model.requests) == 100

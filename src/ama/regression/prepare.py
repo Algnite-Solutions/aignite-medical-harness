@@ -13,7 +13,8 @@ from ..data import EvalConfig, load_dataset, validate_visible_files
 from ..evaluation.answer import AnswerTarget
 from ..evaluation.schemas import EvaluationConfig
 from ..importers.mimic_cdm import (
-    ANSWER_MODES, PAIRED_PROTOCOL, PATHOLOGIES, QUESTION, balanced_ids, load_cases, task_instructions,
+    ANSWER_MODES, PAIRED_PROTOCOL, PATHOLOGIES, QUESTION, SAMPLE_PER_CLASS, SAMPLE_SEED,
+    load_cases, task_instructions,
 )
 from .config import REGISTRY, SAMPLE_LOCKS, RegressionError
 from .inputs import BASE_FILES, artifact_file, canonical, digest, no_symlinks, read_json, verify_inputs
@@ -100,6 +101,14 @@ def frozen_selection(source, benchmark, suite, source_lock, manifest=None, trust
         admissions = frozen['episode_ids']
         require(ds.info.name == 'open_qa' and ds.info.splits.get('all') == admissions
                 and [ep.id for ep in ds.episodes] == admissions and set(ds.targets) == set(admissions))
+        ids = ds.info.splits.get('sample', [])
+        require(len(ids) == spec.sample_count and frozen.get('sample') == {
+            'seed': SAMPLE_SEED, 'per_class': SAMPLE_PER_CLASS, 'episode_ids': ids})
+        if frozen.get('sampling') == 'all':
+            require(frozen.get('seed') is None and frozen.get('per_class') is None)
+        else:
+            require(frozen.get('sampling') == 'balanced_random' and frozen.get('seed') == SAMPLE_SEED
+                    and frozen.get('per_class') == SAMPLE_PER_CLASS and ids == admissions)
         instructions = source / 'instructions.txt'
         require(instructions.read_text(encoding='utf-8') == task_instructions('open_qa'))
         binding = digest(instructions)
@@ -110,15 +119,7 @@ def frozen_selection(source, benchmark, suite, source_lock, manifest=None, trust
             require(target.evaluator == 'open_qa' and target.instructions_sha256 == binding
                     and target.answer in PATHOLOGIES, 'target_mismatch')
             labels[eid] = target.answer
-        if frozen.get('sampling') == 'all':
-            require(frozen.get('seed') is None and frozen.get('per_class') is None)
-            ids = balanced_ids(labels, 25, 42)
-        else:
-            require(frozen.get('sampling') == 'balanced_random' and frozen.get('seed') == 42
-                    and frozen.get('per_class') == 25)
-            ids = admissions
-        require(len(ids) == len(set(ids)) == spec.sample_count)
-        require(Counter(labels[e] for e in ids) == {label: 25 for label in PATHOLOGIES})
+        require(Counter(labels[e] for e in ids) == {label: SAMPLE_PER_CLASS for label in PATHOLOGIES})
         tool_data = load_cases(source)
         cases = tool_data['cases']
         require(set(cases) == set(admissions), 'tool_data_invalid')

@@ -34,8 +34,11 @@ Mac 可使用 `/Volumes/nas-data`，Spark 可使用 `/mnt/nas/data`。旧配置�
 | rocov2 | 未准备 | 未准备 | 关闭 |
 | symptom2disease | 未准备 | 未准备 | 关闭 |
 
-CDM 样本版本为 `open-qa-100-seed42-v1`。准备阶段只接受新版 OpenQA 提示词、自由文本
-目标以及 Qwen3.6 语义评分配置。每组抽取 25 例，随机种子为 42，最终顺序写入输入锁。
+CDM 样本版本为 `open-qa-100-seed42-v1`。全量导入时按 seed 42 从每组抽取 25 例，
+将同一批有序 ID 写入两个任务的 `dataset.json` 和 `benchmark.json`。
+`ama run --split sample` 使用这 100 例，`--split all` 使用全部 2,400 例。
+回归准备直接读取 `open_qa/dataset.json` 的 `splits.sample`，核对 ID 和顺序后写入输入锁。
+回归只接受新版 OpenQA 提示词、自由文本目标及 Qwen3.6 语义评分配置。
 MedAgentBench sample 只选择任务，不缩小患者搜索范围。评分必须消费完整的 patient/case
 资源以及真实保存的 `messages.json` 模拟操作日志；这些资源仅在评分阶段进入评分容器。
 
