@@ -1,0 +1,7 @@
+{
+  "answer": {
+    "enabled": true,
+    "judge_model": "dgx-qwen36",
+    "judge_prompt": "medval_risk"
+  }
+}

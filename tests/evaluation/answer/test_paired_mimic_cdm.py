@@ -1,27 +1,47 @@
 """Offline demonstration with the real CDM builder, tool adapter and CLI."""
 import json
-import runpy
+import shutil
 from pathlib import Path
 
 import pytest
 
 from ama.cli import main
 from ama.data import validate_dataset
-from ama.importers.mimic_cdm import PATHOLOGIES
+from ama.importers.mimic_cdm import PATHOLOGIES, import_mimic_cdm
+from ama.importers.mimic_cdm_benchmark import build_benchmark
 from ama.model import Model
 from ama.runner import execute
 from ama.trajectory import TrajectoryReader
 from tests.support.data import rows
 from tests.support.fakes import FakeModel, call, calls, decision
+from tests.support.mimic_cdm import _source
 
 TOOLS = Path("src/ama/importers/mimic_cdm_tools.py")
 
 
 @pytest.fixture
 def paired(tmp_path):
-    folder = tmp_path / "paired"
-    runpy.run_path("datasets/mimic_cdm_demo/generate.py")["generate"](folder)
+    # The cross-mode rejection test intentionally replaces one answer key.
+    folder = shutil.copytree("datasets/mimic_cdm_demo", tmp_path / "paired")
     return folder / "classification", folder / "open_qa"
+
+
+def test_static_demo_matches_the_paired_importer(tmp_path, paired):
+    processed = tmp_path / "processed"
+    import_mimic_cdm(_source(tmp_path / "synthetic"), processed)
+    output = tmp_path / "paired-import"
+    build_benchmark(processed / "mimic_cdm_full_info", processed / "mimic_cdm_interactive",
+                    output, paired_interactive=True, ids=["1", "2"])
+    for demo in paired:
+        actual = output / demo.name
+        assert not validate_dataset(actual)
+        for name in ("instructions.txt", "tool_data_files.json", "eval.json"):
+            assert (actual / name).read_bytes() == (demo / name).read_bytes()
+        if demo.name == "open_qa":
+            assert (actual / "eval.medval_risk.json").read_bytes() == (demo / "eval.medval_risk.json").read_bytes()
+        demo_targets = {r["id"]: r["turns"] for r in rows(demo, "targets.jsonl")}
+        for record in rows(actual, "targets.jsonl"):
+            assert record["turns"] == demo_targets[record["id"]]
 
 
 def test_paired_tasks_have_identical_tools_and_different_prompts(paired):

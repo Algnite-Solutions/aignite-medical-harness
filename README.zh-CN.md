@@ -22,10 +22,10 @@ GIF/视频缩短了等待时间，录制中的本地路径改为相对路径。
 ```bash
 python3 -m pip install -e ".[dev]"
 python3 -m pytest -q
-# 参照 .env.example，把密钥写入本地 .env。
-ama run datasets/rocov2_demo --model qwen36
+# 以下命令需要访问内网 DGX 服务。
+ama run datasets/rocov2_demo --model dgx-qwen36
 ama eval runs/<运行目录>
-ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36
+ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model dgx-qwen36
 ```
 
 医学影像问答可用 [SLAKE 四题小样本](datasets/slake_demo/DATASET_CARD.zh-CN.md)抽测 `ama chat`。
@@ -38,7 +38,9 @@ CI 无需模型 API 密钥。
 内网回归的数据准备、双镜像部署、远端工具、DGX Qwen CI 与共享环境提升见
 [回归评测指南](docs/regression/README.zh-CN.md)，其中包含当前实测结果及其适用边界。
 
-模型在 `ama.json` 注册；测试假模型只放在 tests，不是运行选项。
+默认的 [模型配置](ama.json) 仅包含内网 Qwen3.6 和 MedVAL-4B。使用时需确认对应模型已经部署。
+内网 DGX 使用免密请求。使用百炼时，在本地 `.env` 设置 `DASHSCOPE_API_KEY`，
+并传入 `--config examples/ama.dashscope.json`，选择 `qwen3.8-flash`、`deepseek-v4.1-flash` 或 `qwen4-max`。
 注册成功不代表服务一定支持图像或工具，二者混用还需小样本检查。
 
 本次小样本兼容性检查：GLM 返回合法 Decision，但缺少 caption（按空预测评分）；
@@ -92,7 +94,7 @@ Qwen 纯文本工具及追问通过，但本次图像输出未满足 Decision �
 
 ```bash
 ama import rocov2 --source /path/to/ROCOv2 --out datasets/rocov2 --split test --limit 100
-ama run datasets/rocov2 --model qwen36 --split test
+ama run datasets/rocov2 --model dgx-qwen36 --split test
 ```
 
 也可用可重复的 `--episode ID` 替代 `--split`，`--runs-root 目录` 指定输出父目录。

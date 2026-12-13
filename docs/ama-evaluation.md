@@ -30,6 +30,13 @@ assessment, completed answers are still saved.
 
 `--eval-config FILE` replaces the evaluation settings for one invocation.
 `--config FILE` selects the model registry, defaulting to `ama.json`.
+The default registry contains the two local entries `dgx-qwen36` and
+`dgx-medval-4b`. Use `dgx-medval-4b` only when the DGX deployment serves
+`stanfordmimi/MedVAL-4B`. Choosing `medval_risk` selects a grading scale
+independently of the deployed judge. Both example assessments use Qwen3.6.
+The separate [DashScope registry](../examples/ama.dashscope.json) uses
+`DASHSCOPE_API_KEY`. Agent and judge configurations can differ.
+
 A classification-only dataset needs just `{"answer":{"enabled":true}}`.
 Existing datasets with `{"scorer":...}` keep their original `ama eval RUN`,
 `--scorer` and `RUN/metrics.json` behavior.
@@ -112,7 +119,7 @@ The three dimensions receive the same trajectories through
 ## Matched MIMIC-CDM runs
 
 Use an authorized, processed CDM source and a restricted output directory.
-The following builds 20 matched admissions, five per source label. The historical
+The following builds 100 matched admissions, 25 per source label. The historical
 [three-view benchmark](mimic-cdm-open-benchmark.md) remains the default when
 `--paired-interactive` is omitted.
 
@@ -120,18 +127,20 @@ The following builds 20 matched admissions, five per source label. The historica
 python -m ama.importers.mimic_cdm_benchmark --paired-interactive \
   --full-info "$PROCESSED/mimic_cdm_full_info" \
   --interactive "$PROCESSED/mimic_cdm_interactive" \
-  --out "$PAIRED" --per-class 5 --seed 42
+  --out "$PAIRED" --per-class 25 --seed 42
 
-for task in classification open_qa; do
-  ama run "$PAIRED/$task" --model dgx-qwen36 --config "$AGENT_CONFIG" \
-    --tools src/ama/importers/mimic_cdm_tools.py --split all \
-    --max-calls 24 --concurrency 4 --timeout 600 --runs-root "$RUNS/$task"
-done
+# Use the run path printed by each task for the matching evaluation.
+ama run "$PAIRED/classification" --model dgx-qwen36 \
+  --tools src/ama/importers/mimic_cdm_tools.py --split all \
+  --max-calls 24 --concurrency 4 --timeout 600 --runs-root "$RUNS/classification"
+ama run "$PAIRED/open_qa" --model dgx-qwen36 \
+  --tools src/ama/importers/mimic_cdm_tools.py --split all \
+  --max-calls 24 --concurrency 4 --timeout 600 --runs-root "$RUNS/open_qa"
 
-# Use the two run paths printed above.
+# Omit the classification commands for an OpenQA-only experiment.
 ama eval "$CLASSIFICATION_RUN" --dimension answer
-ama eval "$OPEN_QA_RUN" --dimension answer --config "$JUDGE_CONFIG" --timeout 600
-ama eval "$OPEN_QA_RUN" --dimension answer --config "$JUDGE_CONFIG" --timeout 600 \
+ama eval "$OPEN_QA_RUN" --dimension answer --timeout 600
+ama eval "$OPEN_QA_RUN" --dimension answer --timeout 600 \
   --eval-config "$PAIRED/open_qa/eval.medval_risk.json"
 ```
 
@@ -139,11 +148,28 @@ The two data directories have identical cases, histories, lab mappings and
 tool access. Only the classification instructions list the four candidate
 diseases. Both require a single diagnosis in `answer`. Each generated target
 includes `instructions_sha256`, checked against the recorded inference prompt
-to prevent switching answer keys across the two modes. Always run both tasks
+to prevent switching answer keys across the two modes. When comparing modes, run each
 independently and report classification accuracy separately from OpenQA grades.
 
-For the 20-case smoke test, both registry files use the internal `dgx-qwen36`
-alias with temperature 0 and 8,192 maximum tokens. The agent enables
-`chat_template_kwargs.enable_thinking` and both judge passes disable it.
-Use only approved services for the source data. A small balanced cohort with
-the same agent and judge model primarily checks the evaluation pipeline.
+### All processed admissions
+
+Pass the existing ordered split to the same builder to keep every admission.
+The output must be a new directory on the restricted volume.
+
+```python
+import json
+from pathlib import Path
+from ama.importers.mimic_cdm_benchmark import build_benchmark
+
+source = Path("/path/to/processed/mimic-iv-ext-clinical-decision-making")
+interactive = source / "mimic_cdm_interactive"
+ids = json.loads((interactive / "dataset.json").read_text())["splits"]["all"]
+build_benchmark(source / "mimic_cdm_full_info", interactive,
+                source / "mimic_cdm_paired", paired_interactive=True, ids=ids)
+```
+
+Use only services approved for the data. Check the workspace's retention,
+training and human review settings against
+[PhysioNet's guidance for MIMIC](https://www.physionet.org/news/post/llm-responsible-use/).
+The [synthetic demo](../datasets/mimic_cdm_demo/README.md) shows how to
+exercise tool calling with a separate provider configuration.

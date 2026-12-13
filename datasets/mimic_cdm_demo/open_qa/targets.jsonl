@@ -1,0 +1,4 @@
+{"id":"4","turns":{"t1":{"answer":"pancreatitis","evaluator":"open_qa","instructions_sha256":"6fb662d00ea109000f32b76c6be4939b90931bb173c4b117af62f041c50d23e0"}}}
+{"id":"3","turns":{"t1":{"answer":"diverticulitis","evaluator":"open_qa","instructions_sha256":"6fb662d00ea109000f32b76c6be4939b90931bb173c4b117af62f041c50d23e0"}}}
+{"id":"1","turns":{"t1":{"answer":"appendicitis","evaluator":"open_qa","instructions_sha256":"6fb662d00ea109000f32b76c6be4939b90931bb173c4b117af62f041c50d23e0"}}}
+{"id":"2","turns":{"t1":{"answer":"cholecystitis","evaluator":"open_qa","instructions_sha256":"6fb662d00ea109000f32b76c6be4939b90931bb173c4b117af62f041c50d23e0"}}}

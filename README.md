@@ -21,10 +21,10 @@ Replay the terminal recording with `asciinema play assets/ama-demo.cast`.
 ```bash
 python3 -m pip install -e ".[dev,research]"
 python3 -m pytest -q
-# Put your API key in local .env (see .env.example).
-ama run datasets/rocov2_demo --model qwen36
+# These examples require access to the internal DGX service.
+ama run datasets/rocov2_demo --model dgx-qwen36
 ama eval runs/<run-directory>
-ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36
+ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model dgx-qwen36
 ```
 
 For a four-question medical VQA image chat check, use the [SLAKE demo](datasets/slake_demo/DATASET_CARD.md).
@@ -40,9 +40,12 @@ The [regression guide (Chinese)](docs/regression/README.zh-CN.md) covers NAS inp
 two-image deployment, remote tools, DGX Qwen regression CI, and shared promotion.
 Current DGX results and evaluation limits are recorded in the guide.
 
-Models are aliases in `ama.json`; fake models exist only in tests. A configured alias is not a guarantee
-that a provider supports images, tools, or their combination. Requests use standard Chat Completions;
-unsupported history is reported, never merged or rewritten.
+The default [model registry](ama.json) contains DGX Qwen3.6 and MedVAL-4B. The
+selected model must be deployed on the server. The DGX settings explicitly omit
+the Authorization header. For DashScope, set `DASHSCOPE_API_KEY` in your local
+`.env` and pass `--config examples/ama.dashscope.json`. That registry includes
+`qwen3.8-flash`, `deepseek-v4.1-flash` and `qwen4-max`. Use a separate registry
+for other providers. Check service support for images and tools before running a dataset.
 
 In the small compatibility check, GLM vision returned a valid Decision
 envelope but omitted the caption; the configured Qwen endpoint returned invalid Decisions in the sampled image runs and
@@ -62,7 +65,7 @@ has a separate bounded model-request retry policy within its existing budget.
 ## Optional tools
 
 ```bash
-ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36 --tools examples/tools.py
+ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model dgx-qwen36 --tools examples/tools.py
 ```
 
 The Python file explicitly exports `TOOLS: list[Tool]`; both run and chat accept it.
@@ -100,7 +103,7 @@ See [connection, configuration and tests](docs/image-search-tools.md).
 ama import rocov2 --source /path/to/ROCOv2 --out datasets/rocov2 --split test --limit 100
 ```
 
-For a subset, use `ama run datasets/rocov2 --model qwen36 --split test`, or repeat
+For a subset, use `ama run datasets/rocov2 --model dgx-qwen36 --split test`, or repeat
 `--episode ID` instead of `--split`. Use `--runs-root path` to choose the output parent.
 
 ROCOv2 is the built-in `ama import` demo. Each image is one episode/turn; ordered multi-turn datasets
