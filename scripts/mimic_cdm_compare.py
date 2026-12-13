@@ -1,4 +1,4 @@
-"""Compare matched four-way diagnosis runs without making model calls."""
+"""Compare matched free-text diagnosis runs without making model calls."""
 from __future__ import annotations
 
 import argparse
@@ -14,11 +14,11 @@ def _read(path: Path) -> dict:
 
 
 def _correct(episode: dict) -> bool:
-    """Read the single top-1 classification outcome for an admission."""
+    """Read the single keyword match outcome for an admission."""
     turn, = episode["turns"]
-    score = turn["metrics"]["accuracy"]
+    score = turn["metrics"]["keyword_match"]
     if score not in (0.0, 1.0):
-        raise ValueError("expected a binary classification score")
+        raise ValueError("expected a binary keyword match score")
     return score == 1.0
 
 
@@ -84,7 +84,7 @@ def compare_runs(runs: dict[str, dict[str, Path]]) -> dict:
             if bool(manifest.get("tools")) != (variant == "interactive"):
                 raise ValueError(f"wrong tool availability for {variant}: {folder}")
             if manifest["mode"] != "run" or manifest["model"] != model or \
-                    metrics["model"] != model or metrics["scorer"] != "classification_top1" or \
+                    metrics["model"] != model or metrics["scorer"] != "mimic_cdm_open" or \
                     metrics["run_id"] != manifest["run_id"]:
                 raise ValueError(f"run/model/scorer mismatch: {folder}")
             if model_config is None:
@@ -95,8 +95,8 @@ def compare_runs(runs: dict[str, dict[str, Path]]) -> dict:
                 timeout = manifest["timeout"]
             if manifest["timeout"] != timeout:
                 raise ValueError("request timeouts differ across runs")
-            if "accuracy" not in metrics["scored"]["aggregate"]:
-                raise ValueError(f"expected classification accuracy: {folder}")
+            if "keyword_match" not in metrics["scored"]["aggregate"]:
+                raise ValueError(f"expected keyword match: {folder}")
             per = metrics["scored"]["per_episode"]
             if set(per) != set(ids):
                 raise ValueError(f"evaluation coverage differs from run: {folder}")
@@ -110,7 +110,8 @@ def compare_runs(runs: dict[str, dict[str, Path]]) -> dict:
                           for history in messages.values() for message in history)
             scores[model][variant] = {
                 "run": str(folder.resolve()),
-                "accuracy": aggregate["accuracy"],
+                "keyword_match": aggregate["keyword_match"],
+                **{key: aggregate[key] for key in ("llm_judge", "llm_judge_parse_rate") if key in aggregate},
                 "valid_answer_rate": aggregate["valid_answer_rate"],
                 "completion": aggregate["completion"],
                 "output_quality": aggregate.get("output_quality"),
@@ -137,7 +138,7 @@ def compare_runs(runs: dict[str, dict[str, Path]]) -> dict:
     return {"protocol": "mimic_cdm_open_v1", "benchmark_root": str(benchmark_root),
             "episode_ids": baseline_ids, "timeout": timeout, "models": [left, right],
             "results": scores, "paired": comparisons,
-            "interpretation": ("Compare models on full-info accuracy. Compare interactive with HPI "
+            "interpretation": ("Compare models on full-info keyword matches. Compare interactive with HPI "
                                "to assess tool access and with full-info to assess the remaining "
                                "evidence-access gap.")}
 
@@ -154,7 +155,7 @@ def main(argv=None) -> int:
         raise FileExistsError(args.out)
     args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     for model in report["models"]:
-        print(model, {variant: report["results"][model][variant]["accuracy"]["value"]
+        print(model, {variant: report["results"][model][variant]["keyword_match"]["value"]
                       for variant in VARIANTS})
     print(f"report: {args.out}")
     return 0

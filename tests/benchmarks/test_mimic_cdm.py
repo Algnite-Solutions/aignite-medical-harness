@@ -24,6 +24,8 @@ def test_two_datasets_are_valid_and_targets_hidden(tmp_path):
     for name in ("mimic_cdm_interactive", "mimic_cdm_full_info"):
         folder = out / name
         assert validate_dataset(folder) == []
+        instructions = (folder / "instructions.txt").read_text()
+        assert "appendicitis" not in instructions and "free text" in instructions
         ds = load_dataset(folder, with_targets=True)
         assert len(ds.episodes) == 2 and len(ds.targets) == 2
         assert "appendectomy" not in (folder / "episodes.jsonl").read_text()
@@ -77,10 +79,10 @@ def test_episode_tools_are_bound_and_tool_data_hashed(tmp_path):
     dataset = load_dataset(folder, with_targets=True)
     dataset.episodes = dataset.select(episode_id="1")
     rows = {"1": [json.loads((run / "decisions.jsonl").read_text())]}
-    assert score_mimic_cdm(dataset, rows)["aggregate"]["diagnosis_accuracy"]["value"] == 1
+    assert score_mimic_cdm(dataset, rows)["aggregate"]["keyword_match"]["value"] == 1
     rows["1"][0]["decision"]["answer"] = "appendicitis"
     aggregate = score_mimic_cdm(dataset, rows)["aggregate"]
-    assert aggregate["diagnosis_accuracy"]["value"] == 1
+    assert aggregate["keyword_match"]["value"] == 1
     assert aggregate["answer_object_format"]["value"] == 0
 
 
@@ -96,7 +98,7 @@ def diagnosis_run(tmp_path: Path) -> Path:
     return execute(out / "mimic_cdm_interactive", model, episode_ids=["1", "2"], runs_root=tmp_path / "runs")
 
 
-def test_eval_judge_scores_only_diagnosis_and_preserves_accuracy(diagnosis_run, monkeypatch):
+def test_eval_judge_scores_only_diagnosis_and_preserves_keyword_match(diagnosis_run, monkeypatch):
     judge = FakeModel('{"verdict": "partial", "reason": "qualified answer"}')
     monkeypatch.setattr(Model, "from_config", lambda *args, **kwargs: judge)
 
@@ -105,8 +107,8 @@ def test_eval_judge_scores_only_diagnosis_and_preserves_accuracy(diagnosis_run, 
     assert scored["scorer"] == "mimic_cdm"
     assert "primary_metric" not in scored
     aggregate = scored["aggregate"]
-    assert aggregate["diagnosis_accuracy"]["value"] == 0.5
-    assert aggregate["treatment_scored"] is False
+    assert aggregate["keyword_match"]["value"] == 1.0
+    assert "diagnosis_accuracy" not in aggregate
     assert aggregate["llm_judge"] == {"num": 1.5, "den": 2, "value": 0.75}
 
     # The exact match needs no model call. Only the second diagnosis goes to the judge.
@@ -140,8 +142,8 @@ def test_explicit_mimic_scorer_reads_diagnosis_without_mimic_default(diagnosis_r
     assert main(["eval", str(diagnosis_run), "--scorer", "mimic_cdm"]) == 0
     scored = json.loads((diagnosis_run / "metrics.json").read_text())["scored"]
     assert "primary_metric" not in scored
-    assert scored["aggregate"]["diagnosis_accuracy"]["value"] == 0.5
-    assert scored["aggregate"]["exact_match"]["value"] == 0.5
+    assert scored["aggregate"]["keyword_match"]["value"] == 1.0
+    assert "exact_match" not in scored["aggregate"]
 
 
 def test_checksum_manifest_is_not_required(tmp_path):

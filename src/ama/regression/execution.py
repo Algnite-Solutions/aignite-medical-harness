@@ -25,7 +25,7 @@ from ..recorder import write_json
 from .config import Budget, ModelCapabilities, REGISTRY, RegressionError, Site, Strict
 from .inference import capability_issues, inference_identity, resolve_inference
 from .inputs import BASE_FILES, canonical, digest, no_symlinks, read_json, verify_inputs
-from .reporting import score_value
+from .reporting import SCORES, score_value
 from .cli import local_path
 from ..recovery_run import RecoveryPolicy
 
@@ -465,8 +465,7 @@ def write_reports(output, report):
         lines.append(f"| {row['benchmark']} | {row['status']} | {row.get('completed_turns', 0)} / {row.get('expected_turns', '?')} | {row.get('model_calls', 0)} | {row.get('wall_seconds', 0)} |")
     for row in report['benchmarks']:
         scores = {key: value for key, value in row.get('clinical_scores', {}).items()
-                  if key in {'case_mean_score', 'binary_accuracy', 'open_exact_match', 'open_token_f1',
-                             'diagnosis_accuracy', 'accuracy', 'exact_match', 'token_f1'}}
+                  if key in SCORES}
         if scores:
             lines += ['', row['benchmark'] + ' clinical scores: ' + json.dumps(scores, sort_keys=True)]
         if row.get('output_diagnostics'):

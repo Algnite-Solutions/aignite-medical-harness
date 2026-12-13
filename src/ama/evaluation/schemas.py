@@ -1,7 +1,7 @@
 """Shared Pydantic data contracts for AMA evaluators and scorers."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Self
 
 from pydantic import BaseModel, Field, computed_field
 
@@ -25,7 +25,7 @@ AggregateValue = RateMetric | int | bool | dict[str, RateMetric | int | None] | 
 class EvaluationResult(BaseModel):
     """Unified output returned by every BaseMetric implementation."""
 
-    score: float = Field(ge=0.0, le=1.0)
+    score: float | None = Field(ge=0.0, le=1.0)
     valid_answer: bool
     metrics: dict[str, float] = Field(default_factory=dict)
     metadata: dict[str, Any] = Field(default_factory=dict)

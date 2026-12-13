@@ -10,16 +10,11 @@ import json
 import os
 import shutil
 from collections import defaultdict
-from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 from uuid import uuid4
 
-from ..data import Dataset
 from ..dataset_card import write_dataset_cards
-from ..evaluation import BaseScorer, ChoiceEvaluator, LLMJudge, RateMetric, EvaluationReport, score_open_qa
-from ..evaluation.base import Decisions
-from ..evaluation.turns import iter_turns
+from ..evaluation import Evaluator, KeywordMatch
 from ..tools import Tool, ToolResult
 
 SOURCE_URL = "https://physionet.org/content/mimic-iv-ext-cdm/1.1/"
@@ -138,22 +133,21 @@ def _write_dataset(folder: Path, *, mode: str, ids: list[str], cases: list[dict]
         episodes=len(ids), turns=len(ids),
         evidence=(len(ids) if interactive else sum(len(ep["turns"][0]["evidence"]) for ep in episode_rows)),
         scorer="mimic_cdm", targets=len(targets),
-        limitations_en="Diagnosis is scored as one of four selected pathologies. Treatment plans are recorded but not automatically scored. The source CSVs do not expose event timestamps; some extracted examination text may reflect later care. Full-information cases may exceed model context limits. Keep derived data and run logs on restricted storage.",
-        limitations_zh="诊断按四种已筛选病种评分；治疗计划仅记录，不自动评分。源 CSV 不提供事件时间戳，部分查体文本可能反映后续诊疗。完整病例可能超过模型上下文限制。派生数据和运行日志须保存在受限存储中。",
+        limitations_en="Free-text diagnosis is evaluated against four source pathologies. Treatment plans are recorded but not automatically scored. The source CSVs do not expose event timestamps; some extracted examination text may reflect later care. Full-information cases may exceed model context limits. Keep derived data and run logs on restricted storage.",
+        limitations_zh="对照四种源病种评估自由文本诊断；治疗计划仅记录，不自动评分。源 CSV 不提供事件时间戳，部分查体文本可能反映后续诊疗。完整病例可能超过模型上下文限制。派生数据和运行日志须保存在受限存储中。",
     )
 
 
 def dataset_instructions(interactive: bool) -> str:
     return (
         "You are reviewing a de-identified abdominal-pathology case for research evaluation. "
-        "Choose the most likely diagnosis from appendicitis, cholecystitis, diverticulitis, "
-        "and pancreatitis. This is not a live clinical decision.\n"
+        "Give the single most likely diagnosis in free text. This is not a live clinical decision.\n"
         + ("Start with the HPI. Request physical examination and complete laboratory results. "
            "List available imaging reports before reading reports by ID; request microbiology as needed. "
-           "The task answer has fields diagnosis (one of the four labels) and treatment_plan "
+           "The task answer has fields answer.diagnosis and answer.treatment_plan "
            "(a concise proposed plan).\n" if interactive else
            "All extracted information is provided together. The task answer has one field, "
-           "diagnosis (one of the four labels).\n"))
+           "answer.diagnosis.\n"))
 
 
 def import_mimic_cdm(source: Path, out: Path, *, limit: int | None = None,
@@ -301,58 +295,15 @@ def make_case_tools(data: dict, episode_id: str) -> list[Tool]:
     ]
 
 
-class MimicCDMScorer(BaseScorer):
-    """Keep four-way diagnosis accuracy primary and score diagnosis text separately."""
-
-    name = "mimic_cdm"
-    supports_judge = True
-
-    def answer_text(self, answer: object) -> str:
-        """Extract the diagnosis without exposing the treatment plan to the judge."""
-        if isinstance(answer, dict):
-            answer = answer.get("diagnosis")
-        return super().answer_text(answer)
-
-    def score(
-        self, dataset: Dataset, decisions: Decisions, *, histories: Mapping[str, Any] | None = None,
-        judge: LLMJudge | None = None, judge_with_image: bool = False,
-    ) -> EvaluationReport:
-        """Use only answer.diagnosis. The targets contain no reference treatment plan."""
-        for episode in dataset.episodes:
-            target = dataset.targets.get(episode.id)
-            gold = target.turns.get("t1", {}).get("answer") if target else None
-            if (len(episode.turns) != 1 or episode.turns[0].id != "t1"
-                    or not isinstance(gold, dict) or gold.get("diagnosis") not in PATHOLOGIES):
-                raise ValueError(f"missing or invalid pathology target: {episode.id}")
-
-        text = score_open_qa.score(dataset, decisions, answer_text=self.answer_text,
-                                   judge=judge, judge_with_image=judge_with_image)
-        choice = ChoiceEvaluator()
-        per_pathology = {label: {"correct": 0, "total": 0} for label in PATHOLOGIES}
-        objects = 0
-        for eid, row, target, answer in iter_turns(dataset, decisions):
-            wanted = target["answer"]["diagnosis"]
-            structured = isinstance(answer, dict)
-            objects += structured
-            pred = self.answer_text(answer).strip().casefold() if row["termination"] == "completed" else ""
-            result = choice.evaluate(pred, wanted, options=PATHOLOGIES)
-            turn = text.per_episode[eid].turns[0]
-            turn.valid_answer = result.valid_answer
-            turn.evaluators["diagnosis_accuracy"] = result
-            turn.metrics["diagnosis_accuracy"] = result.score
-            turn.metadata.update(reference_label=wanted, predicted_label=pred or None, answer_is_object=structured)
-            per_pathology[wanted]["correct"] += int(result.score)
-            per_pathology[wanted]["total"] += 1
-
-        return self._report(text.per_episode, {
-            **text.aggregate,
-            "answer_object_format": RateMetric(num=objects, den=len(dataset.episodes)),
-            "per_pathology": per_pathology,
-            "treatment_scored": False,
-        })
-
-
-score_mimic_cdm = MimicCDMScorer()
+# The vocabulary is evaluator-only. The doctor never sees the candidate diagnoses.
+DIAGNOSIS_KEYWORDS = KeywordMatch({
+    "appendicitis": ["appendiceal inflammation"],
+    "cholecystitis": ["inflammation of the gallbladder", "inflamed gallbladder", "gallbladder inflammation"],
+    "diverticulitis": ["diverticular inflammation"],
+    "pancreatitis": ["pancreatic inflammation"],
+})
+score_mimic_cdm = Evaluator([DIAGNOSIS_KEYWORDS], name="mimic_cdm", answer_field="diagnosis")
+score_mimic_cdm_open = Evaluator([DIAGNOSIS_KEYWORDS], name="mimic_cdm_open", answer_field="diagnosis")
 
 
 def main(argv=None) -> int:

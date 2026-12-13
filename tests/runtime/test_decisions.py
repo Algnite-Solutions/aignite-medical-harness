@@ -105,7 +105,7 @@ def test_correct_diagnosis_scores_despite_invalid_citations(tmp_path):
     assert raw_reply(run, rows(run)[0]) == raw and len(model.requests) == 1
     assert _eval_run(run) == 0
     aggregate = json.loads((run / "metrics.json").read_text())["scored"]["aggregate"]
-    assert aggregate["diagnosis_accuracy"]["value"] == 1
+    assert aggregate["keyword_match"]["value"] == 1
     assert aggregate["output_quality"]["valid_citations"]["value"] == 0
     assert aggregate["output_quality"]["summary_present"]["value"] == 1
 

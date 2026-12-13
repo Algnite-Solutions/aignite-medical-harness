@@ -93,7 +93,7 @@ def frozen_selection(source, benchmark, suite, source_lock, manifest=None, trust
         ids = frozen['episode_ids']
         require(len(ids) == len(set(ids)) == 100)
         require(ds.info.name == 'mimic_cdm_open_interactive')
-        counts = Counter(ds.targets[e].turns['t1']['answer']['label'] for e in ids)
+        counts = Counter(ds.targets[e].turns['t1']['answer']['diagnosis'] for e in ids)
         require(set(counts) == set(PATHOLOGIES) and set(counts.values()) == {25})
         require((source / 'instructions.txt').read_text(encoding='utf-8') == INSTRUCTIONS['interactive'])
         tool_data = load_cases(source)

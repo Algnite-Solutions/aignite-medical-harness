@@ -8,7 +8,6 @@ import pytest
 
 from ama.cli import _eval_run, main as ama_main
 from ama.data import load_dataset, validate_dataset
-from ama.evaluation import score_classification
 from ama.importers.mimic_cdm import PATHOLOGIES, import_mimic_cdm
 from ama.importers.mimic_cdm_benchmark import _select_ids, build_benchmark
 from ama.model import Model, ModelError
@@ -45,29 +44,26 @@ def test_paired_views_have_same_task_targets_and_hpi(tmp_path):
         ep.turns[0].evidence[0] for ep in datasets[1].episodes]
     assert len(datasets[0].episodes[0].turns[0].evidence) == 1
     assert len(datasets[2].episodes[0].turns[0].evidence) > 1
-    assert all(all(label in (folder / "instructions.txt").read_text() for label in PATHOLOGIES)
+    assert all(all(label not in (folder / "instructions.txt").read_text() for label in PATHOLOGIES)
                for folder in variants)
     assert len({(folder / "instructions.txt").read_text().split("\n")[0]
                 for folder in variants}) == 1
-    assert REGISTRY["classification_top1"] is score_classification
+    assert all(ds.eval_config.scorer == "mimic_cdm_open" for ds in datasets)
+    assert all("answer.diagnosis" in (folder / "instructions.txt").read_text() for folder in variants)
 
 
-def test_classification_score_validates_labels_and_formats(benchmark_dir):
+def test_free_diagnosis_synonyms_and_ambiguous_predictions(benchmark_dir):
     dataset = load_dataset(benchmark_dir / "mimic_cdm_open_full_info", with_targets=True)
     decisions = {
-        "1": [{"turn_id": "t1", "decision": {"answer": {"label": "Appendicitis"}},
+        "1": [{"turn_id": "t1", "decision": {"answer": {"diagnosis": "Acute appendiceal inflammation"}},
                "termination": "completed"}],
         "2": [{"turn_id": "t1", "decision": {"answer": {
-            "label": "Could be cholecystitis or pancreatitis"}}, "termination": "completed"}],
+            "diagnosis": "Could be cholecystitis or pancreatitis"}}, "termination": "completed"}],
     }
-    aggregate = score_classification(dataset, decisions)["aggregate"]
-    assert aggregate["accuracy"]["num"] == 1
-    assert aggregate["valid_answer_rate"]["num"] == 1
-    assert aggregate["answer_object_format"]["num"] == 2
-    decisions["1"][0]["decision"]["answer"] = "appendicitis"
-    recovered = score_classification(dataset, decisions)["aggregate"]
-    assert recovered["accuracy"]["num"] == 1
-    assert recovered["answer_object_format"]["num"] == 1
+    report = REGISTRY["mimic_cdm_open"](dataset, decisions)
+    assert report["aggregate"]["keyword_match"]["num"] == 1
+    assert report["aggregate"]["valid_answer_rate"]["num"] == 2
+    assert report["per_episode"]["2"]["turns"][0]["evaluators"]["keyword_match"]["metadata"]["status"] == "ambiguous"
 
 
 def test_mismatched_source_variant_fails_before_writing(tmp_path):
@@ -95,8 +91,8 @@ def test_balanced_holdout_selection_excludes_pilot():
     assert _select_ids(targets, None, 1, 42, set()) == pilot
 
 
-def _label_reply(diagnosis: str) -> str:
-    return json.dumps({"turn_id": "t1", "answer": {"label": diagnosis}, "citations": ["hpi"],
+def _diagnosis_reply(diagnosis: str) -> str:
+    return json.dumps({"turn_id": "t1", "answer": {"diagnosis": diagnosis}, "citations": ["hpi"],
                        "reasoning_summary": "The available findings support this diagnosis."})
 
 
@@ -108,7 +104,7 @@ def paired_runs(tmp_path: Path, benchmark_dir: Path) -> dict[str, dict[str, Path
         for variant in ("hpi", "interactive", "full_info"):
             second = ("pancreatitis" if (model_name, variant) in {
                 ("model-a", "hpi"), ("model-b", "interactive")} else "cholecystitis")
-            messages = [_label_reply("appendicitis"), _label_reply(second)]
+            messages = [_diagnosis_reply("appendicitis"), _diagnosis_reply(second)]
             if model_name == "model-a" and variant == "interactive":
                 messages.insert(0, calls(call("physical_examination", "{}")))
             model = FakeModel(*messages)
@@ -139,17 +135,17 @@ def test_paired_comparison_separates_model_and_tool_effects(paired_runs):
         compare_runs(matrix)
 
 
-def test_open_qa_judge_reads_benchmark_labels(benchmark_dir, tmp_path, monkeypatch):
-    model = FakeModel(_label_reply("appendicitis"), _label_reply("pancreatitis"))
+def test_default_judge_reads_free_diagnosis(benchmark_dir, tmp_path, monkeypatch):
+    model = FakeModel(_diagnosis_reply("appendicitis"), _diagnosis_reply("pancreatitis"))
     run = execute(benchmark_dir / "mimic_cdm_open_hpi", model, runs_root=tmp_path / "runs",
                   output_contract_version=2)
     judge = FakeModel('{"verdict": "incorrect"}')
     monkeypatch.setattr(Model, "from_config", lambda *args, **kwargs: judge)
 
-    assert ama_main(["eval", str(run), "--scorer", "open_qa", "--judge-model", "fake-judge"]) == 0
+    assert ama_main(["eval", str(run), "--judge-model", "fake-judge"]) == 0
     scored = json.loads((run / "metrics.json").read_text())["scored"]
-    assert scored["scorer"] == "open_qa"
-    assert scored["aggregate"]["exact_match"]["value"] == 0.5
+    assert scored["scorer"] == "mimic_cdm_open"
+    assert scored["aggregate"]["keyword_match"]["value"] == 0.5
     assert scored["aggregate"]["llm_judge"]["value"] == 0.5
     assert len(judge.requests) == 1
     history, _ = judge.requests[0]
@@ -157,7 +153,7 @@ def test_open_qa_judge_reads_benchmark_labels(benchmark_dir, tmp_path, monkeypat
     assert "Reference answer: cholecystitis" in history[-1]["content"]
 
 
-def test_compare_cli_prints_and_saves_accuracy(paired_runs, tmp_path, capsys):
+def test_compare_cli_prints_and_saves_keyword_match(paired_runs, tmp_path, capsys):
     output = tmp_path / "comparison.json"
     args = ["--out", str(output)]
     for model, runs in paired_runs.items():
@@ -165,8 +161,8 @@ def test_compare_cli_prints_and_saves_accuracy(paired_runs, tmp_path, capsys):
 
     assert compare_main(args) == 0
     results = json.loads(output.read_text())["results"]
-    assert results["model-a"]["hpi"]["accuracy"] == {"num": 1, "den": 2, "value": 0.5}
-    assert results["model-b"]["full_info"]["accuracy"]["value"] == 1.0
+    assert results["model-a"]["hpi"]["keyword_match"] == {"num": 1, "den": 2, "value": 0.5}
+    assert results["model-b"]["full_info"]["keyword_match"]["value"] == 1.0
     lines = capsys.readouterr().out.splitlines()
     printed = dict(line.split(maxsplit=1) for line in lines if line.startswith("model-"))
     assert literal_eval(printed["model-a"]) == {"hpi": 0.5, "interactive": 1.0, "full_info": 1.0}
@@ -185,7 +181,7 @@ def test_batch_merge_preserves_one_case_transcripts_and_scores(tmp_path, benchma
     assert set(json.loads((merged / "messages.json").read_text())) == {"1", "2"}
     assert len((merged / "decisions.jsonl").read_text().splitlines()) == 2
     aggregate = json.loads((merged / "metrics.json").read_text())["scored"]["aggregate"]
-    assert aggregate["accuracy"]["num"] == 2
+    assert aggregate["keyword_match"]["num"] == 2
     assert aggregate["answer_object_format"]["num"] == 0
 
 
@@ -246,9 +242,9 @@ def test_hundred_case_batch_merges_and_resumes_without_repeat_calls(tmp_path, mo
             episodes.write(json.dumps({"id": case_id, "turns": [{"id": "t1", "evidence": [
                 {"id": "hpi", "text": "RLQ pain"}]}]}) + "\n")
             targets.write(json.dumps({"id": case_id, "turns": {"t1": {
-                "answer": {"label": "appendicitis"}}}}) + "\n")
+                "answer": {"diagnosis": "appendicitis"}}}}) + "\n")
     (folder / "instructions.txt").write_text("Give a diagnosis.")
-    (folder / "eval.json").write_text(json.dumps({"scorer": "classification_top1", "rules": {"labels": list(PATHOLOGIES)}}))
+    (folder / "eval.json").write_text(json.dumps({"scorer": "mimic_cdm_open"}))
     answer = json.dumps({"turn_id": "t1", "answer": "appendicitis",
                          "citations": ["hpi"], "reasoning_summary": "RLQ pain supports this."})
     model = FakeModel(*([answer] * 100))
@@ -258,7 +254,7 @@ def test_hundred_case_batch_merges_and_resumes_without_repeat_calls(tmp_path, mo
     out = tmp_path / "batch"
     merged = run_batch(folder, "fixture", out, delay=0)
     assert json.loads((merged / "metrics.json").read_text())["scored"]["aggregate"][
-        "accuracy"]["num"] == 100
+        "keyword_match"]["num"] == 100
     assert len(model.requests) == 100
     assert run_batch(folder, "fixture", out, delay=0) == merged
     assert len(model.requests) == 100

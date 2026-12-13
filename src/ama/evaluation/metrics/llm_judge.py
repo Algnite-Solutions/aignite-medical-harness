@@ -9,6 +9,7 @@ from typing import Any, Literal
 from ...model import image as image_part
 from ..base import BaseMetric
 from ..schemas import EvaluationResult
+from .keyword_match import normalize_open_answer
 
 JudgeMode = Literal["rubric", "medval_risk"]
 
@@ -104,11 +105,16 @@ class LLMJudge(BaseMetric):
 
     def evaluate(self, prediction: str, reference: str, **context: Any) -> EvaluationResult:
         """Judge raw text and retain the verdict without copying the model transcript."""
-        if not prediction.strip():
-            return EvaluationResult(score=0.0, valid_answer=False, metrics={self.name: 0.0},
-                                    metadata={"verdict": "empty"})
-        judged = self.judge(prediction, reference, question=context.get("question"),
-                            image_path=context.get("image_path"))
+        pred = normalize_open_answer(prediction)
+        if not pred or pred == normalize_open_answer(reference):
+            return EvaluationResult(score=float(bool(pred)), valid_answer=bool(pred),
+                                    metadata={"verdict": "exact_match" if pred else "empty"})
+        try:
+            judged = self.judge(prediction, reference, question=context.get("question"),
+                                image_path=context.get("image_path"))
+        except (ValueError, RuntimeError, OSError) as exc:
+            return EvaluationResult(score=None, valid_answer=True,
+                                    metadata={"error": f"{type(exc).__name__}: {exc}"})
         return EvaluationResult(
             score=judged["score"],
             valid_answer=True,

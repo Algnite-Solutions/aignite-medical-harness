@@ -63,7 +63,7 @@ class OpenQAScorer(BaseScorer):
             from ..scorer import REGISTRY
 
             source = REGISTRY.get(config.scorer) if config else None
-            answer_text = source.answer_text if isinstance(source, BaseScorer) else self.answer_text
+            answer_text = source.answer_text if isinstance(source, (BaseScorer, Evaluator)) else self.answer_text
         options = validate_labels(rules["binary_choices"]) if "binary_choices" in rules else None
         active = DEFAULT_EVALUATORS if evaluators is None else evaluators
         names = [*active, "valid_answer_rate", "completion", "output_quality"]
@@ -128,7 +128,10 @@ class OpenQAScorer(BaseScorer):
                     entry.metrics[judge.name] = None
                     entry.metadata["llm_judge_error"] = f"{type(exc).__name__}: {exc}"
                     continue
-                parsed += 1
+                if judged.score is None:
+                    entry.metadata["llm_judge_error"] = judged.metadata["error"]
+                else:
+                    parsed += 1
             entry.evaluators[judge.name] = judged
             entry.metrics[judge.name] = judged.score
 

@@ -28,7 +28,7 @@ class Benchmark:
 REGISTRY = {
     'vqa-rad': Benchmark('vqa_rad_automedbench_v1', 'vqa_rad', vision=True,
         unavailable='sample/full: standalone datasets exist; regression bundles not prepared'),
-    'mimic-cdm': Benchmark('classification_top1', 'mimic_cdm', tools=True,
+    'mimic-cdm': Benchmark('mimic_cdm_open', 'mimic_cdm', tools=True,
         sample_version='open100-interactive-v1', sample_count=100,
         tool_names=('physical_examination', 'laboratory_results', 'microbiology', 'list_imaging', 'imaging'),
         tool_files=('cases.jsonl', 'lab_mapping.json'), tool_module='ama.importers.mimic_cdm_tools',

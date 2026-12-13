@@ -6,7 +6,7 @@ import pytest
 
 from ama.data import load_dataset
 from ama.evaluation import (
-    BaseScorer, EpisodeEvaluation, ExactMatchEvaluator, LLMJudge, OpenQAScorer,
+    BaseScorer, Evaluator, EpisodeEvaluation, ExactMatchEvaluator, LLMJudge, OpenQAScorer,
     RateMetric, EvaluationReport, TurnEvaluation,
 )
 from ama.scorer import REGISTRY
@@ -21,7 +21,7 @@ from tests.support.fakes import FakeModel
         ("closed_qa_choice", "accuracy", {"answer": {"choice": "A"}, "options": ["A", "B"]}, "B", {}),
         ("classification_top1", "accuracy", {"answer": {"label": "clear"}}, "opacity",
          {"labels": ["clear", "opacity"]}),
-        ("mimic_cdm", "diagnosis_accuracy", {"answer": {"diagnosis": "appendicitis"}}, "pancreatitis", {}),
+        ("mimic_cdm", "keyword_match", {"answer": {"diagnosis": "appendicitis"}}, "pancreatitis", {}),
     ],
     ids=["open_qa", "closed_qa_choice", "classification_top1", "mimic_cdm"],
 )
@@ -44,8 +44,8 @@ def test_scorer_contract(tmp_path, name, primary, target, wrong, rules):
     }
 
     scorer = REGISTRY[name]
-    assert isinstance(scorer, BaseScorer)
-    report = scorer.score(dataset, decisions)
+    assert isinstance(scorer, (BaseScorer, Evaluator))
+    report = scorer.evaluate_dataset(dataset, decisions) if isinstance(scorer, Evaluator) else scorer.score(dataset, decisions)
 
     assert isinstance(report, EvaluationReport)
     assert report.scorer == scorer.name == name
