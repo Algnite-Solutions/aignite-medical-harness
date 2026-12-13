@@ -142,36 +142,25 @@ included in `datasets/vqa_rad_demo`; full data and run records stay outside Git.
 
 ### Credentialed MIMIC-CDM import
 
-The MIMIC-IV-Ext Clinical Decision Making v1.1 importer is run separately so the core CLI and
-its existing dataset workflow stay small. Use a credentialed local source and restricted output:
+The default MIMIC-CDM dataset lives at `processed/ama_benchmark/mimic_cdm/` on
+the restricted NAS. Both interactive tasks start with the presenting history and
+provide the same examination, laboratory, microbiology and imaging tools.
+`classification/` shows the four candidate labels. `open_qa/` accepts a free-text
+diagnosis and uses an LLM judge. Run the tasks independently.
 
 ```bash
-PYTHONPATH=src python3 -m ama.importers.mimic_cdm \
-  --source /path/to/mimic-iv-ext-clinical-decision-making \
-  --out /path/to/processed
-ama run /path/to/processed/mimic_cdm_interactive --model MODEL --episode HADM_ID \
-  --tools src/ama/importers/mimic_cdm_tools.py --max-calls 24 --runs-root /path/to/restricted-runs
-ama run /path/to/processed/mimic_cdm_full_info --model MODEL --episode HADM_ID \
-  --runs-root /path/to/restricted-runs
-ama eval /path/to/restricted-runs/RUN_ID
+# For a new authorized copy only. Existing output directories are protected.
+CDM="$NAS_DATA_ROOT/processed/ama_benchmark/mimic_cdm"
+ama import mimic-cdm --source "$NAS_DATA_ROOT/raw/mimic-iv-ext-clinical-decision-making" --out "$CDM"
+ama run "$CDM/open_qa" --model dgx-qwen36 --episode HADM_ID \
+  --tools src/ama/importers/mimic_cdm_tools.py --max-calls 24 --runs-root "$RUNS/open_qa"
+ama eval "$OPEN_QA_RUN" --dimension answer
 ```
 
-The importer creates both 2,400-admission datasets and validates source structure. Interactive
-episodes start with HPI; the trusted tool file binds examination, complete laboratory results,
-microbiology, and imaging to the current admission. Use `list_imaging` to see available reports,
-then `imaging(report_id)` to read one. Existing processed datasets work with these tools without
-reimporting. Full-information episodes present all those inputs together.
-Discharge outcomes remain evaluator-only. Both modes score four-way diagnosis; treatment plans are
-recorded for review. Tool results appear in event logs; Decision citations can use episode evidence
-IDs or evidence IDs explicitly registered by successful tools. The
-credentialed source and model transcripts should remain on restricted storage; importing itself does
-not call a model.
-
-For a controlled comparison of model diagnosis and tool use, the
-[matched open-answer protocol](docs/mimic-cdm-open-benchmark.md) builds HPI-only,
-interactive, and full-information views from the same admissions. It gives all views
-the same answer field and hides the four candidate labels from the prompt; source
-targets remain four-group, with conservative automatic mapping and a review queue.
+The former `processed/mimic-iv-ext-clinical-decision-making/` layout is deprecated.
+See [MIMIC-CDM runs and OpenQA regression](docs/ama-evaluation.md#matched-mimic-cdm-runs)
+for the 2,400-case layout, balanced 100-case sample, and judge settings.
+Keep credentials, source data, derived datasets and individual runs on restricted storage.
 
 Records include `manifest.json` (model configuration, dataset, expected turns and status),
 `messages.json` (episode IDs mapped to ordered message arrays, including the actual system prompt),

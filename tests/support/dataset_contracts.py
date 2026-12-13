@@ -43,21 +43,18 @@ def symptom2disease(root, monkeypatch):
 def mimic_cdm(root, monkeypatch):
     from tests.support.mimic_cdm import _source, _csv
     from ama.importers.mimic_cdm import import_mimic_cdm, TABLES, PATHOLOGIES
-    from ama.importers.mimic_cdm_benchmark import build_benchmark
     raw = _source(root / 'raw')
-    # Scale the established synthetic CSV source to four groups of 25.
+    # Scale the established synthetic CSV source to four groups of 26.
     for name, columns in TABLES.items():
         with (raw / f'{name}.csv').open() as stream:
             row = next(csv.DictReader(stream))
-        _csv(raw / f'{name}.csv', columns, [{**row, 'hadm_id': str(i)} for i in range(1, 101)])
-    write(raw / 'pathology_ids.json', {label: list(range(i * 25 + 1, i * 25 + 26))
+        _csv(raw / f'{name}.csv', columns, [{**row, 'hadm_id': str(i)} for i in range(1, 105)])
+    write(raw / 'pathology_ids.json', {label: list(range(i * 26 + 1, i * 26 + 27))
                                      for i, label in enumerate(PATHOLOGIES)})
-    converted = root / 'converted'
-    import_mimic_cdm(raw, converted)
-    cohort = root / 'open-cohort'
-    build_benchmark(converted / 'mimic_cdm_full_info', converted / 'mimic_cdm_interactive', cohort)
+    cohort = root / 'processed' / 'ama_benchmark' / 'mimic_cdm'
+    import_mimic_cdm(raw, cohort)
     lock = cohort / 'benchmark.json'
-    return cohort / 'mimic_cdm_open_interactive', lock, {'trusted_source_sha256': digest(lock)}
+    return cohort / 'open_qa', lock, {'trusted_source_sha256': digest(lock)}
 
 
 def mimic_cxr(root, monkeypatch):

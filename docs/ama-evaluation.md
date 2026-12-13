@@ -120,55 +120,86 @@ The three dimensions receive the same trajectories through
 
 ## Matched MIMIC-CDM runs
 
-Use an authorized, processed CDM source and a restricted output directory.
-The following builds 100 matched admissions, 25 per source label. The historical
-[three-view benchmark](mimic-cdm-open-benchmark.md) remains the default when
-`--paired-interactive` is omitted.
+The canonical NAS path is `processed/ama_benchmark/mimic_cdm/`. Both tasks
+contain the same 2,400 admissions in the same order. Pairing is the default
+protocol. It requires no extra flag or intermediate conversion.
+
+```text
+processed/ama_benchmark/mimic_cdm/
+├── benchmark.json
+├── classification/    # fixed-label accuracy
+└── open_qa/           # free-text diagnosis, LLM judge
+```
+
+Each task has its own `instructions.txt`, `targets.jsonl` and `eval.json`.
+Both expose the same history, tools and lab mapping. Only Classification
+shows the candidate diseases. The prompt digest in each target prevents
+using one task's references to grade a run of the other task.
+
+Set `NAS_DATA_ROOT` to the mounted data root and `RUNS` to restricted storage.
+Use the existing directories directly. To build a **new** copy from authorized
+MIMIC-IV-Ext-CDM v1.1 CSVs, run the following once.
 
 ```bash
-python -m ama.importers.mimic_cdm_benchmark --paired-interactive \
-  --full-info "$PROCESSED/mimic_cdm_full_info" \
-  --interactive "$PROCESSED/mimic_cdm_interactive" \
-  --out "$PAIRED" --per-class 25 --seed 42
+RAW="$NAS_DATA_ROOT/raw/mimic-iv-ext-clinical-decision-making"
+CDM="$NAS_DATA_ROOT/processed/ama_benchmark/mimic_cdm"
+ama import mimic-cdm --source "$RAW" --out "$CDM"
+```
 
-# Use the run path printed by each task for the matching evaluation.
-ama run "$PAIRED/classification" --model dgx-qwen36 \
-  --tools src/ama/importers/mimic_cdm_tools.py --split all \
-  --max-calls 24 --concurrency 4 --timeout 600 --runs-root "$RUNS/classification"
-ama run "$PAIRED/open_qa" --model dgx-qwen36 \
+The importer refuses to overwrite an existing directory. For a standalone
+balanced experiment, add `--per-class 25 --seed 42` and use a fresh output
+path. Use `--id` or `--limit` for a smaller local check.
+
+For an OpenQA run, set `CDM` to the full or sampled dataset above. The
+following commands process **all** admissions in that directory. Use the run
+path printed by `ama run` as `OPEN_QA_RUN`.
+
+```bash
+ama run "$CDM/open_qa" --model dgx-qwen36 \
   --tools src/ama/importers/mimic_cdm_tools.py --split all \
   --max-calls 24 --concurrency 4 --timeout 600 --runs-root "$RUNS/open_qa"
-
-# Omit the classification commands for an OpenQA-only experiment.
-ama eval "$CLASSIFICATION_RUN" --dimension answer
 ama eval "$OPEN_QA_RUN" --dimension answer --timeout 600
 ama eval "$OPEN_QA_RUN" --dimension answer --timeout 600 \
-  --eval-config "$PAIRED/open_qa/eval.medval_risk.json"
+  --eval-config "$CDM/open_qa/eval.medval_risk.json"
 ```
 
-The two data directories have identical cases, histories, lab mappings and
-tool access. Only the classification instructions list the four candidate
-diseases. Both require a single diagnosis in `answer`. Each generated target
-includes `instructions_sha256`, checked against the recorded inference prompt
-to prevent switching answer keys across the two modes. When comparing modes, run each
-independently and report classification accuracy separately from OpenQA grades.
+For Classification, run `"$CDM/classification"` with a separate runs directory
+and evaluate the resulting run with `ama eval "$CLASSIFICATION_RUN" --dimension answer`.
+Report label accuracy, semantic correctness and risk separately.
 
-### All processed admissions
+### OpenQA regression
 
-Pass the existing ordered split to the same builder to keep every admission.
-The output must be a new directory on the restricted volume.
+The `mimic-cdm` sample uses `open_qa/` and the semantic rubric with DGX Qwen3.6
+at temperature zero and thinking disabled. The regression preparer verifies the
+reviewed `benchmark.json`, prompt binding, target type and tool coverage. It
+selects 25 cases per diagnosis with seed 42 from the full cohort. The selected
+order is frozen in the input lock. Only the selected 100 cases enter the tool
+database. The input projection contains no references. A separately prepared
+100-case balanced import is also accepted with the same sampling settings.
 
-```python
-import json
-from pathlib import Path
-from ama.importers.mimic_cdm_benchmark import build_benchmark
-
-source = Path("/path/to/processed/mimic-iv-ext-clinical-decision-making")
-interactive = source / "mimic_cdm_interactive"
-ids = json.loads((interactive / "dataset.json").read_text())["splits"]["all"]
-build_benchmark(source / "mimic_cdm_full_info", interactive,
-                source / "mimic_cdm_paired", paired_interactive=True, ids=ids)
+```bash
+# Prepare once for a new NAS root. Supply the reviewed digest of benchmark.json.
+ama regression prepare --benchmark mimic-cdm --suite sample --nas-root "$NAS_DATA_ROOT" \
+  --source "$CDM/open_qa" --source-lock "$CDM/benchmark.json" \
+  --source-lock-sha256 "$REVIEWED_BENCHMARK_SHA256"
+ama regression check --benchmark mimic-cdm --suite sample --nas-root "$NAS_DATA_ROOT" \
+  --execution-config benchmarks/regression.execution.example.json
 ```
+
+The version `open-qa-100-seed42-v1` uses
+`processed/ama-evaluation/mimic-cdm/open_qa/sample/`. The example checks
+inputs without model calls. Execution also requires a pinned release and
+[tool registration](regression/remote-tools.zh-CN.md) built against these locks.
+The trusted operator sends only the question, reference and submitted answer
+to the internal judge after inference. The offline scoring container verifies
+the request digests and replays the matching replies. The reported
+`open_qa_score` is the rubric mean. Judge failures make the assessment incomplete.
+MedVAL risk remains a separate assessment.
+
+**Deprecated** — `processed/mimic-iv-ext-clinical-decision-making/` and its
+`mimic_cdm_paired/`, `mimic_cdm_interactive/` and `mimic_cdm_full_info/`
+directories remain for historical records. The prior three-view scorer and
+its regression inputs are retired. Old runs and sample files stay in place.
 
 Use only services approved for the data. Check the workspace's retention,
 training and human review settings against

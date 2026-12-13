@@ -1,7 +1,7 @@
 # 标准运行、并发与独立评分
 
 更新：2026-10-30。已提供 `ama regression run` 编排和原生病例并发；真实医学验收结果以运行生成的报告为准，代码和离线测试通过不表示真实回归通过。
-默认使用 DGX `dgx-qwen36` / `qwen3.6` 基座，仅启用 CDM interactive 和 CXR findings。
+默认使用 DGX `dgx-qwen36` / `qwen3.6` 基座，仅启用 CDM OpenQA 和 CXR findings。
 
 ## 运行入口与并发
 
@@ -29,7 +29,7 @@ worker调用标准 `execute()`，不实现第二套模型循环；子记录全�
 执行前验证受控release SHA、所选平台的两个发布包字节身份，以及本地harness镜像的实际image ID、平台、代码 / context / base / 依赖锁labels。
 启动前查询模型清单，明确要求配置的请求ID存在，不使用第一个模型或适配器代替。模型配置只保留环境变量名，密钥不写入报告。
 工具任务还要求私有候选manifest、客户端和真实info的release / image / code / schema / data身份一致；候选工具输入锁及源cohort锁必须与本任务相同。
-因此合成CDM候选不能作为原open100的候选。回归前置探针按登记定义逐一实际调用CDM五工具，并验证状态、内容结构与证据；imaging先在锁定cohort内寻找有报告的病例，再验证正向读取与未知report ID负向断言，全cohort无报告明确阻塞，不能删去未覆盖工具。探针会话与正式病例独立，不读取targets；当前未提供探针契约的其他工具任务明确unsupported。
+CDM 候选工具注册须匹配 OpenQA 的 100 例输入锁。回归前置探针按登记定义逐一实际调用CDM五工具，并验证状态、内容结构与证据；imaging先在锁定cohort内寻找有报告的病例，再验证正向读取与未知report ID负向断言，全cohort无报告明确阻塞，不能删去未覆盖工具。探针会话与正式病例独立，不读取targets；当前未提供探针契约的其他工具任务明确unsupported。
 
 探针总预算由`tool_probe_timeout_seconds`限定（默认60秒、上限600秒，且不超过任务run预算），每次请求按剩余时间收紧连接/请求超时，超时仅保留有界DELETE清理。实际call/session事件及失败类别在finally写入私有`tool-probe.json`；执行报告与CI脱敏产物保留固定覆盖断言、策略hash及调用/会话计数，promotion拒绝旧版无完整探针记录的验收。
 
@@ -40,7 +40,12 @@ harness 源码可通过显式只读 `src/` overlay在已核验的运行时镜像
 
 推理容器使用UID10001、只读root、禁提权、能力清空、有界内存 / PID / tmpfs。
 只挂dataset.json、episodes.jsonl、instructions.txt三个输入文件、显式NAS artifacts、选择的无密钥模型配置、源码和本次输出；不挂targets、eval、NAS根或Docker socket。
-评分在推理结束后启动另一容器，关闭网络且不传模型 / 工具密钥；仅该容器增加targets / eval单文件挂载。
+评分在推理结束后启动另一容器，关闭网络，不传模型和工具密钥。仅评分容器挂载 targets / eval。
+CDM OpenQA 由受信任的运行进程读取已校验的目标投影，调用内网 `dgx-qwen36`。
+每次只提交固定问题、候选诊断和参考诊断，使用 `rubric`、温度 0、关闭思考。
+回复及逐次请求摘要只写入私有目录。评分容器按顺序核对请求摘要、重放回复并运行标准 Answer 评测。
+摘要不符、缺少回复或未完成评分均使回归失败。`open_qa_score` 表示语义平均分。
+Judge 配置摘要参与回归比较，MedVAL 风险评分独立执行。
 源targets可包含整个来源的多个split；此时在推理结束后显式投影本scope的答案，按原cohort顺序核验 `selected_targets_sha256`，只给评分容器挂这份投影。源NAS不变，答案不复制进推理挂载。
 输出目录必须不存在；每次生成唯一run / 子run，原始文本、病例标识、错误详情与模型清单仅保留在私有记录中。
 

@@ -21,8 +21,8 @@ def validate(staging):
         if name.endswith('.json'):
             json.loads(path.read_text())
     env = json.loads((staging / 'runner-env.json').read_text())
-    if set(env) != SECRET_NAMES or any(not isinstance(v, str) or not v for v in env.values()):
-        raise ValueError('Runner environment must contain exactly the two configured credentials')
+    if set(env) not in ({'AMA_STEP5_REAL_CDM_TOKEN'}, SECRET_NAMES) or any(not isinstance(v, str) or not v for v in env.values()):
+        raise ValueError('Runner environment requires exactly the tools token and optional DGX key')
     ci = json.loads((staging / 'ci.json').read_text())
     if ci['output_root'] != str(RUNTIME / 'runs') or ci['site_config'] != str(DEST / 'site.json'):
         raise ValueError('Unexpected operator paths')

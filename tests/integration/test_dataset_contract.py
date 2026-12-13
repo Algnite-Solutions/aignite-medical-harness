@@ -6,12 +6,14 @@ import json
 from pathlib import Path
 import re
 import shutil
+import time
 
 import pytest
 
 from ama.catalog import REGISTRY, suite_directory
 from ama.cli import _eval_run
 from ama.data import load_dataset
+from ama.evaluation.answer import OpenQAEvaluator
 from ama.importers import register_importers
 from ama.regression.cli import check, default_site
 from ama.regression.config import RegressionError, Site
@@ -33,7 +35,10 @@ def test_catalog_and_importer_registration_are_complete():
         'mimic-cdm', 'mimic-cxr'}
     for name, spec in REGISTRY.items():
         assert re.fullmatch('[a-z0-9]+(?:-[a-z0-9]+)*', name)
-        assert spec.scorer in SCORERS
+        if name == 'mimic-cdm':
+            assert spec.scorer == OpenQAEvaluator.name
+        else:
+            assert spec.scorer in SCORERS
         importer = importlib.import_module('ama.importers.' + spec.importer)
         assert callable(importer.configure_cli) and callable(importer.import_from_cli)
         for suite in ('sample', 'full'):
@@ -113,6 +118,30 @@ def test_import_prepare_check_fake_run_standard_eval(name, tmp_path, monkeypatch
     shutil.copyfile(source / 'eval.json', runtime / 'eval.json')
     for filename, resource in scoring_tool_resources(scope, scoring, nas).items():
         shutil.copyfile(resource, runtime / filename)
+    if name == 'mimic-cdm':
+        from ama.regression import open_qa
+        from ama.regression.execution import scoring_report
+        assert len(original.targets) == 104 and len(original.episodes) == 100
+        judge = FakeModel('invalid', '{"verdict":"partial"}', *['{"verdict":"correct"}'] * 99)
+        config = open_qa.judge_config(read_json('ama.json')['models'])
+        assert config['temperature'] == 0 and config['chat_template_kwargs']['enable_thinking'] is False
+        monkeypatch.setattr(open_qa, 'Model', lambda *a, **kw: judge)
+        replies = runtime / 'judge-replies.json'
+        resources = {'targets.jsonl': runtime / 'targets.jsonl', 'eval.json': runtime / 'eval.json'}
+        assert open_qa.record_replies(run, input_lock, out / 'inputs', resources, config, replies,
+                                      timeout=30, deadline=time.monotonic() + 60) == 101
+        for history, _ in judge.requests:
+            data = json.loads(history[-1]['content'])
+            assert set(data) == {'question', 'candidate_answer', 'reference_answer'}
+            assert data['candidate_answer'] == data['reference_answer']
+        assert 'base_url' not in read_json(replies)['config']
+        report = open_qa.score_offline(run, runtime)
+        assert len(judge.requests) == 101
+        metrics, relative = scoring_report(run, name, 100)
+        assert run / relative == report / 'metrics.json'
+        assert metrics['scored']['aggregate']['open_qa_score'] == {'num': 99.5, 'den': 100, 'value': .995}
+        assert not (run / 'metrics.json').exists()
+        return
     assert _eval_run(run) == 0
     scored = read_json(run / 'metrics.json')['scored']
     decisions = {}

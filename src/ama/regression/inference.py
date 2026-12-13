@@ -36,7 +36,7 @@ def inference_identity(model):
     """Provider options only; endpoint/key-variable identifiers stay private."""
     return {'config_sha256': canonical(model), 'request_parameters': {
         key: deepcopy(value) for key, value in model.items()
-        if key not in {'base_url', 'model', 'api_key_env'}}}
+        if key not in {'base_url', 'model', 'auth', 'api_key_env'}}}
 
 
 def capability_issues(name, capabilities):

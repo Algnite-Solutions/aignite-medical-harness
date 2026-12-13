@@ -1,7 +1,9 @@
 {
   "schema": "ama-regression-execution-v1",
   "model": "dgx-qwen36",
-  "model_config_file": "/private/ama.json",
+  "model_config_file": "../ama.json",
+  "thinking_adapter": "qwen_chat_template",
+  "model_capabilities": {"tools": true, "vision": null},
   "release_manifest": "/nas/ama-releases/immutable-release/release.json",
   "release_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "platform": "linux/arm64",
@@ -10,9 +12,9 @@
   "budgets": {
     "sample": {
       "mimic-cdm": {
-        "max_calls_per_turn": 8,
-        "request_timeout_seconds": 120.0,
-        "max_run_seconds": 900.0,
+        "max_calls_per_turn": 24,
+        "request_timeout_seconds": 600.0,
+        "max_run_seconds": 7200.0,
         "evidence": "unmeasured"
       },
       "mimic-cxr": {

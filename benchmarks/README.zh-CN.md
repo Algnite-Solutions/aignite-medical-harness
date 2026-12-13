@@ -1,7 +1,7 @@
 # 回归配置示例
 
 [regression.example.json](regression.example.json) 是正式 `ama-regression-site-v1` 启用模板。
-`sample` / `full` 为 null 表示阻塞，不回退。默认只启用原 MIMIC-CDM open100 interactive、CXR findings100-v1 和 PathVQA pr100。
+`sample` / `full` 为 null 表示阻塞，不回退。默认启用 MIMIC-CDM OpenQA 和 CXR findings100-v1。CDM 使用 `processed/ama_benchmark/mimic_cdm/open_qa/`，详见[导入及回归配置](../docs/ama-evaluation.md#openqa-regression)。
 
 NAS 是数据唯一权威存储。mini 不复制 sample/full 大图像或原始数据，只保存小型 metadata、locks、config 和运行记录。
 显式离线 `ama regression prepare` 只生成这些小型产物和 NAS 资源引用；生成的私有 scope.json 填入对应 scope，再显式选择模型与预算。

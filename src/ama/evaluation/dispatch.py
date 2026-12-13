@@ -19,7 +19,7 @@ DIMENSIONS = {"answer": AnswerEvaluation, "grounding": GroundingEvaluation,
 
 
 def evaluate_run(run_dir: Path, config: EvaluationConfig, *, dimension: str = "all",
-                 model_config: Path = Path("ama.json"), timeout: float = 60) -> Path:
+                 model_config: Path = Path("ama.json"), timeout: float = 60, judge_model=None) -> Path:
     """An explicit dimension requests only that dimension. 'all' honors enabled flags."""
     reader = TrajectoryReader(run_dir)
     manifest = reader.manifest
@@ -37,7 +37,8 @@ def evaluate_run(run_dir: Path, config: EvaluationConfig, *, dimension: str = "a
     for name in selected:
         implementation = DIMENSIONS[name]
         if name == "answer":
-            evaluation = implementation.from_run(manifest, config.answer, model_config, timeout)
+            evaluation = implementation.from_run(manifest, config.answer, model_config, timeout,
+                                                 judge_model=judge_model)
             snapshot["judge"] = evaluation.judge_identity()
         else:
             evaluation = implementation()

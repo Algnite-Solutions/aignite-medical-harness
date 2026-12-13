@@ -14,9 +14,7 @@ DEFAULT_ENABLED = {'mimic-cdm', 'mimic-cxr'}
 
 def default_site():
     return Site.model_validate({'schema': 'ama-regression-site-v1', 'benchmarks': {
-        name: {'enabled': name in DEFAULT_ENABLED,
-               **({'view': 'interactive'} if name == 'mimic-cdm' else {})}
-        for name in REGISTRY}})
+        name: {'enabled': name in DEFAULT_ENABLED} for name in REGISTRY}})
 
 
 def selected_names(names):
@@ -65,7 +63,8 @@ def check(site, *, suite='sample', names=None, base=Path('.'), execution_file=No
         from .execution import ExecutionConfig
         execution_file = Path(execution_file).absolute()
         execution = ExecutionConfig.model_validate(read_json(execution_file))
-        model = read_json(local_path(execution.model_config_file, execution_file.parent))['models'][execution.model]
+        models = read_json(local_path(execution.model_config_file, execution_file.parent))['models']
+        model = models[execution.model]
     rows = []
     for name in selected_names(names):
         entry = site.benchmarks.get(name)
@@ -93,6 +92,9 @@ def check(site, *, suite='sample', names=None, base=Path('.'), execution_file=No
                                    suite=suite, version=scope.version, scorer=scope.scorer,
                                    artifact_root=local_path(scope.inputs.artifact_root, base) if scope.inputs.artifact_root else None)
             row.update(input_status='verified', evaluation_status='not_checked', **counts)
+            if name == 'mimic-cdm':
+                from .open_qa import judge_config
+                judge_config(models)
             issues = capability_issues(name, execution.model_capabilities)
             budget = execution.budgets.get(suite, {}).get(name)
             if budget is None:
@@ -150,9 +152,9 @@ def main(argv=None):
         for name in ('source', 'source-lock'):
             p.add_argument('--' + name, required=True, type=Path)
         p.add_argument('--out', type=Path, help='legacy arbitrary new output directory')
-        p.add_argument('--nas-root', type=Path, help='prepare processed/ama-evaluation/BENCHMARK/SUITE')
+        p.add_argument('--nas-root', type=Path, help='prepare the standard regression projection under processed/ama-evaluation/')
         p.add_argument('--manifest', type=Path)
-        p.add_argument('--source-lock-sha256', help='trusted original cohort digest; required for MIMIC-CDM')
+        p.add_argument('--source-lock-sha256', help='reviewed benchmark.json digest; required for MIMIC-CDM')
         p.add_argument('--benchmark', choices=list(REGISTRY), required=True)
         p.add_argument('--suite', choices=['sample', 'full'], required=True)
         args = parser.parse_args(argv)

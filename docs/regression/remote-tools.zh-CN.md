@@ -6,7 +6,7 @@
 
 唯一内置生产适配器为已合并的 MIMIC-CDM 五个工具：`physical_examination`、`laboratory_results`、`microbiology`、`list_imaging`、`imaging`。
 它复用现有 `make_case_tools`，最后一个工具返回影像报告文本，不是视觉专家。
-当前 CDM 使用固定重建 cohort，身份边界见[DGX Qwen 结果](model-alignment-progress.zh-CN.md)。合成病例不能冒充真实初始化就绪。
+当前 CDM 使用 [OpenQA 固定样本](../ama-evaluation.md#openqa-regression)。新工具注册使用新输入锁、源清单摘要和工具锁。
 
 CXR / PathVQA 的图像输入协议不等于远端视觉专家已接入。
 缺失的检索 / 视觉专家 / MedAgentBench等适配器明确unsupported，不按空工具集合判定通过。
@@ -42,20 +42,20 @@ NAS是唯一权威数据来源，mini不复制sample/full图像或raw。阶段2�
 ```json
 {
   "schema": "ama-tools-init-v1",
-  "input_directory": "/path/to/prepared/open100/inputs",
+  "input_directory": "/path/to/NAS/processed/ama-evaluation/mimic-cdm/open_qa/sample/inputs",
   "input_lock_sha256": "<trusted 64 hex>",
-  "source_lock_sha256": "<trusted original cohort 64 hex>",
-  "tool_source": "/path/to/NAS/original-open100-interactive",
+  "source_lock_sha256": "<reviewed benchmark.json SHA-256>",
+  "tool_source": "/path/to/NAS/processed/ama_benchmark/mimic_cdm/open_qa",
   "tool_lock_sha256": "<trusted tools/tool-data.json 64 hex>",
-  "data_version": "open100-tools-v1",
-  "output_directory": "/path/on/tools-host/derived/open100-tools-v1"
+  "data_version": "open-qa-100-seed42-v1",
+  "output_directory": "/path/on/tools-host/derived/open-qa-100-seed42-v1"
 }
 ```
 
-摘要必须来自已审核的准备产物。阶段2新生成的 `tools/tool-data.json`同时绑定input lock、原cohort source lock和cases / mapping实际SHA256。
+摘要必须来自已审核的准备产物。阶段2新生成的 `tools/tool-data.json`同时绑定input lock、源 benchmark.json和cases / mapping实际SHA256。
 旧工具描述缺少这两个绑定时明确阻塞，需显式重新prepare；不能仅对当前源重新hash就自称原版本。
 
-执行顺序为：验证原输入及工具锁 → 只读加载经锁定NAS病例 / mapping → 校验精确病例集合、初始HPI及合法工具字段 → 建SQLite表与病例ID / turn索引 → 校验实际数据库 → 登记不可变身份。
+执行顺序为：验证原输入及工具锁 → 只读加载经锁定NAS病例 / mapping → 根据输入锁提取 100 例，逐一校验初始 HPI 和工具字段 → 建SQLite表与病例ID / turn索引 → 校验实际数据库 → 登记不可变身份。
 病例及嵌套lab / microbiology / imaging字段严格白名单，禁止evaluator额外字段进入数据库；源子文件拒绝symlink。
 派生产物只有 `data.sqlite3`、`registration.json`；失败或Ctrl-C清理未完成输出，不覆盖源数据。
 登记覆盖输入锁 / 原cohort锁 / 工具锁、实际源文件hash、adapter与协议版本、实际工具schema digest、数据库完整字节及病例 / turn计数。
@@ -80,7 +80,7 @@ NAS是唯一权威数据来源，mini不复制sample/full图像或raw。阶段2�
   "environment_id": "<expected candidate identity>",
   "tool_schema_sha256": "<expected 64 hex>",
   "data": {
-    "version": "open100-tools-v1",
+    "version": "open-qa-100-seed42-v1",
     "registration_sha256": "<expected 64 hex>",
     "database_sha256": "<expected 64 hex>",
     "source_lock_sha256": "<expected 64 hex>",

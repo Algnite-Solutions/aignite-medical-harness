@@ -53,24 +53,24 @@ def bundle(tmp_path):
     return source, out, config
 
 def cdm_source(tmp_path):
-    from ama.importers.mimic_cdm import PATHOLOGIES
-    from ama.importers.mimic_cdm_benchmark import INSTRUCTIONS, VARIANTS
-    source = tmp_path / 'mimic_cdm_open_interactive'
+    from ama.importers.mimic_cdm import ANSWER_MODES, PAIRED_PROTOCOL, PATHOLOGIES, QUESTION, task_instructions
+    source = tmp_path / 'open_qa'
     source.mkdir()
     ids = [f'synthetic-{i:03}' for i in range(100)]
     write_json(source/'dataset.json', {'schema': 'ama-dataset', 'name': source.name, 'splits': {'all': ids}})
-    episodes = [{'id': eid, 'turns': [{'id': 't1', 'evidence': [{'id': 'hpi', 'text': 'synthetic HPI'}]}]} for eid in ids]
+    (source/'instructions.txt').write_text(task_instructions('open_qa'))
+    binding = digest(source/'instructions.txt')
+    episodes = [{'id': eid, 'turns': [{'id': 't1', 'observation': QUESTION, 'evidence': [{'id': 'hpi', 'text': 'synthetic HPI'}]}]} for eid in ids]
     (source/'episodes.jsonl').write_text(''.join(json.dumps(ep)+'\n' for ep in episodes))
     (source/'targets.jsonl').write_text(''.join(json.dumps({'id': eid, 'turns': {'t1': {
-        'answer': {'diagnosis': PATHOLOGIES[i // 25]}}}})+'\n' for i,eid in enumerate(ids)))
+        'answer': PATHOLOGIES[i // 25], 'evaluator': 'open_qa', 'instructions_sha256': binding}}})+'\n' for i,eid in enumerate(ids)))
     (source/'cases.jsonl').write_text(''.join(json.dumps({'hadm_id': eid, 'hpi': 'synthetic HPI', 'labs': []})+'\n' for eid in ids))
-    (source/'instructions.txt').write_text(INSTRUCTIONS['interactive'])
-    write_json(source/'eval.json', {'scorer': 'mimic_cdm_open'})
+    write_json(source/'eval.json', {'answer': {'enabled': True, 'judge_model': 'dgx-qwen36', 'judge_prompt': 'rubric'}})
     write_json(source/'tool_data_files.json', ['cases.jsonl', 'lab_mapping.json'])
     write_json(source/'lab_mapping.json', [])
     lock = tmp_path/'benchmark.json'
-    write_json(lock, {'protocol': 'mimic_cdm_open_v1', 'sampling': 'balanced_random', 'seed': 42,
-                     'per_class': 25, 'excluded_admissions': 0, 'variants': list(VARIANTS), 'episode_ids': ids})
+    write_json(lock, {'protocol': PAIRED_PROTOCOL, 'sampling': 'balanced_random', 'seed': 42,
+                     'per_class': 25, 'excluded_admissions': 0, 'variants': list(ANSWER_MODES), 'episode_ids': ids})
     return source,lock
 
 
@@ -78,7 +78,8 @@ def preflight_execution(directory, *, capabilities=None, budgets=None):
     """Synthetic shared inference connection; preflight never loads a release or key."""
     model = directory / 'preflight-model.json'
     write_json(model, {'models': {'fixture': {'base_url': 'https://no-network.invalid/v1',
-        'model': 'qwen-fixture', 'api_key_env': 'NO_KEY_READ'}}})
+        'model': 'qwen-fixture', 'api_key_env': 'NO_KEY_READ'},
+        'dgx-qwen36': {'base_url': 'http://10.214.105.106:8000/v1', 'model': 'qwen3.6', 'auth': 'none'}}})
     execution = directory / 'preflight-execution.json'
     write_json(execution, {'schema': 'ama-regression-execution-v1', 'model': 'fixture',
         'model_config_file': str(model), 'thinking_adapter': 'qwen_chat_template',

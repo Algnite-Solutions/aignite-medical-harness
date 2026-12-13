@@ -50,11 +50,12 @@ class AnswerEvaluation(BaseEvaluation):
             self.evaluators["open_qa"] = OpenQAEvaluator(judge)
 
     @classmethod
-    def from_run(cls, manifest: dict, config: AnswerConfig, model_config: Path, timeout: float):
+    def from_run(cls, manifest: dict, config: AnswerConfig, model_config: Path, timeout: float, *,
+                 judge_model=None, targets_file: Path | None = None):
         folder = Path(manifest["dataset_dir"])
         dataset = load_dataset(folder)
         validate_visible_files(dataset, check_files=False)
-        references = load_targets(folder / "targets.jsonl")
+        references = load_targets(targets_file or folder / "targets.jsonl")
         episodes = {ep.id: ep for ep in dataset.episodes}
         if references.keys() - episodes.keys():
             raise ValueError("unknown target episode")
@@ -81,7 +82,8 @@ class AnswerEvaluation(BaseEvaluation):
         if needs_judge:
             if not config.judge_model:
                 raise ValueError("open_qa requires answer.judge_model")
-            model = Model.from_config(config.judge_model, model_config, timeout=timeout)
+            model = judge_model if judge_model is not None else Model.from_config(
+                config.judge_model, model_config, timeout=timeout)
             judge = LLMJudge(model, mode=config.judge_prompt)
         return cls(targets, questions=questions, judge=judge)
 

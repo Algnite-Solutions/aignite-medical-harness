@@ -4,7 +4,12 @@
 benchmark ID 统一使用小写连字符。源数据的 train/test/validation/smoke 是来源 split；
 sample/full 是经过审阅、固定 ID 与协议的评测 suite，两者不能互相替代。
 
-准备完成的目录固定为：
+MIMIC-CDM 的源任务目录为 `processed/ama_benchmark/mimic_cdm/`。导入器直接生成
+`classification/` 和 `open_qa/`。原 `processed/mimic-iv-ext-clinical-decision-making/`
+已弃用，保留用于查阅历史记录。
+
+回归输入单独存放。CDM 使用 `processed/ama-evaluation/mimic-cdm/open_qa/sample/`，
+其余任务沿用下面的目录结构。
 
 ```text
 <NAS_DATA_ROOT>/processed/ama-evaluation/<benchmark-id>/<sample|full>/
@@ -22,23 +27,23 @@ Mac 可使用 `/Volumes/nas-data`，Spark 可使用 `/mnt/nas/data`。旧配置�
 
 | benchmark | sample | full | 默认执行 |
 |---|---|---|---|
-| mimic-cdm | 100，四组各 25；interactive | 未准备，未授权扩展到 2400 | 开启，需配置模型及预算 |
+| mimic-cdm | OpenQA 100，四组各 25 | 未启用 2,400 例全量回归 | 开启，需配置模型及预算 |
 | mimic-cxr | findings100-v1，100 / 164 张图 | findings-test-v1，2138 / 3506 张图 | 同上 |
 | pathvqa | pr100，49 binary / 51 open | 固定来源 test 6719 | 同上 |
 | medagentbench | 原始 SMOKE_IDS 30，十类各 3 的明确例外 | 原始 test 300 | **关闭** |
 | rocov2 | 未准备 | 未准备 | 关闭 |
 | symptom2disease | 未准备 | 未准备 | 关闭 |
 
-CDM 当前可用 cohort 的版本是 `reconstructed-open100-interactive-seed42-v1`，
-身份为 `reconstructed-from-current-source`，不声称验证了历史原始 open100；原有身份限制保留。
+CDM 样本版本为 `open-qa-100-seed42-v1`。准备阶段只接受新版 OpenQA 提示词、自由文本
+目标以及 Qwen3.6 语义评分配置。每组抽取 25 例，随机种子为 42，最终顺序写入输入锁。
 MedAgentBench sample 只选择任务，不缩小患者搜索范围。评分必须消费完整的 patient/case
 资源以及真实保存的 `messages.json` 模拟操作日志；这些资源仅在评分阶段进入评分容器。
 
 ## 使用
 
 统一入口增加了 `ama import mimic-cdm` 和 `ama import medagentbench`，保留原模块和脚本入口。
-导入转换来源，不隐式选择 sample/full。CDM 来源导入仍生成原有 paired views；
-open-answer cohort 必须经原有显式构建器形成 interactive 视图后再准备。
+`ama import mimic-cdm` 默认导入所有病例。回归准备读取 `open_qa/` 和已核验的
+`benchmark.json`，命令见 [OpenQA 回归](ama-evaluation.md#openqa-regression)。
 
 ```sh
 ama regression prepare --nas-root "$NAS_DATA_ROOT" \

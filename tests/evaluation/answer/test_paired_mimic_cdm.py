@@ -7,8 +7,7 @@ import pytest
 
 from ama.cli import main
 from ama.data import validate_dataset
-from ama.importers.mimic_cdm import PATHOLOGIES, import_mimic_cdm
-from ama.importers.mimic_cdm_benchmark import build_benchmark
+from ama.importers.mimic_cdm import PATHOLOGIES
 from ama.model import Model
 from ama.runner import execute
 from ama.trajectory import TrajectoryReader
@@ -27,11 +26,10 @@ def paired(tmp_path):
 
 
 def test_static_demo_matches_the_paired_importer(tmp_path, paired):
-    processed = tmp_path / "processed"
-    import_mimic_cdm(_source(tmp_path / "synthetic"), processed)
-    output = tmp_path / "paired-import"
-    build_benchmark(processed / "mimic_cdm_full_info", processed / "mimic_cdm_interactive",
-                    output, paired_interactive=True, ids=["1", "2"])
+    output = tmp_path / "processed" / "ama_benchmark" / "mimic_cdm"
+    assert main(["import", "mimic-cdm", "--source", str(_source(tmp_path / "synthetic")),
+                 "--out", str(output)]) == 0
+    assert {p.name for p in output.iterdir()} == {"classification", "open_qa", "benchmark.json"}
     for demo in paired:
         actual = output / demo.name
         assert not validate_dataset(actual)
