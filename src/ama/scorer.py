@@ -5,17 +5,9 @@ from typing import Any
 
 from .cxr_report import SCORER as CXR_REPORT_SCORER, score_mimic_cxr_report
 from .cxr_report_v2 import SCORER as CXR_V2_SCORER, score_mimic_cxr_report_v2
-from .data import Dataset, Episode
-from .evaluation import (
-    CLASSIFICATION_TOP1_SCORER,
-    CLOSED_QA_CHOICE_SCORER,
-    OPEN_QA_SCORER,
-    RateMetric,
-    score_classification,
-    score_closed_qa_choice,
-    score_open_qa,
-)
-from .evaluation.base import Decisions
+from .data import Dataset
+from .evaluation import Classification, Evaluator, RateMetric, score_open_qa
+from .evaluation.evaluator import expected_rows
 from .importers.medagentbench import score_medagentbench
 from .importers.mimic_cdm import score_mimic_cdm, score_mimic_cdm_open
 from .importers.rocov2 import SCORER as ROCOV2_SCORER, score_rocov2
@@ -25,14 +17,6 @@ from .importers.vqa_rad import SCORER as VQA_RAD_SCORER, score_vqa_rad
 
 def _rate(num: int | float, den: int) -> dict[str, Any]:
     return RateMetric(num=num, den=den).model_dump()
-
-
-def expected_rows(episode: Episode, decisions: Decisions) -> list[dict[str, Any]]:
-    """Missing/failed answers remain in the expected-turn denominator."""
-    indexed = {row["turn_id"]: row for row in decisions.get(episode.id, [])}
-    return [{"turn_id": turn.id, "decision": None, "termination": "not_executed",
-             "model_calls": 0, "usage": None, "duration_ms": 0,
-             **indexed.get(turn.id, {})} for turn in episode.turns]
 
 
 def score_unscored(dataset: Dataset, decisions: dict[str, list[dict[str, Any]]], *, histories=None) -> dict[str, Any]:
@@ -50,9 +34,9 @@ def score_unscored(dataset: Dataset, decisions: dict[str, list[dict[str, Any]]],
 
 
 REGISTRY = {
-    OPEN_QA_SCORER: score_open_qa,
-    CLOSED_QA_CHOICE_SCORER: score_closed_qa_choice,
-    CLASSIFICATION_TOP1_SCORER: score_classification,
+    score_open_qa.name: score_open_qa,
+    "closed_qa_choice": Evaluator([Classification()], name="closed_qa_choice", answer_field="choice"),
+    "classification_top1": Evaluator([Classification()], name="classification_top1", answer_field="label"),
     "unscored": score_unscored,
     ROCOV2_SCORER: score_rocov2,
     VQA_RAD_SCORER: score_vqa_rad,

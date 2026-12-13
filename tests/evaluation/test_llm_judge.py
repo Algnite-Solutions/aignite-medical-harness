@@ -1,4 +1,4 @@
-"""Offline unit tests for ama.evaluation.llm_judge."""
+"""Offline unit tests for ama.evaluation.metrics.llm_judge."""
 from __future__ import annotations
 
 import json
@@ -170,10 +170,10 @@ def test_score_open_qa_with_judge_short_circuits_and_isolates_errors(tmp_path: P
 
     turns = {eid: episode["turns"][0] for eid, episode in result["per_episode"].items()}
     assert turns["exact"]["metrics"]["llm_judge"] == 1.0
-    assert turns["exact"]["evaluators"]["llm_judge"]["metadata"]["verdict"] == "exact_match"
+    assert turns["exact"]["metadata"]["llm_judge"]["verdict"] == "exact_match"
     assert turns["synonym"]["metrics"]["llm_judge"] == 1.0
     assert turns["bad_json"]["metrics"]["llm_judge"] is None
-    assert "ValueError" in turns["bad_json"]["metadata"]["llm_judge_error"]
+    assert "ValueError" in turns["bad_json"]["metadata"]["llm_judge"]["error"]
     assert turns["empty"]["metrics"]["llm_judge"] == 0.0
     assert result["aggregate"]["llm_judge"] == {"num": 2.0, "den": 4, "value": 0.5}
     assert result["aggregate"]["llm_judge_parse_rate"] == {"num": 1, "den": 2, "value": 0.5}
@@ -207,6 +207,6 @@ def test_cli_eval_with_judge_model(tmp_path: Path, monkeypatch):
 
     assert main(["eval", str(run), "--judge-model", "dgx-medval-4b", "--judge-mode", "rubric"]) == 0
     metrics = json.loads((run / "metrics.json").read_text())["scored"]
-    assert metrics["aggregate"]["exact_match"]["value"] == 0.0
+    assert metrics["aggregate"]["keyword_match"]["value"] == 0.0
     assert metrics["aggregate"]["llm_judge"] == {"num": 1.0, "den": 1, "value": 1.0}
     assert metrics["aggregate"]["llm_judge_parse_rate"] == {"num": 1, "den": 1, "value": 1.0}

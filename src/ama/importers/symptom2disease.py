@@ -10,7 +10,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from ..data import Dataset, validate_dataset
+from ..data import validate_dataset
+from ..evaluation import Classification, Evaluator
 from ..dataset_card import write_dataset_cards
 
 SCORER = "symptom2disease_v1"
@@ -200,53 +201,4 @@ def import_symptom2disease(source: Path, out: Path, *, limit: int | None = None,
     return report
 
 
-def score_symptom2disease(dataset: Dataset,
-                          decisions: dict[str, list[dict[str, Any]]], *, histories=None) -> dict[str, Any]:
-    """Exact top-1 match among source labels; missing or invalid choices score zero."""
-    from ..scorer import _rate, expected_rows
-
-    episode_ids = {episode.id for episode in dataset.episodes}
-    unexpected = set(decisions) - episode_ids
-    if unexpected:
-        raise ValueError(f"unexpected decision episodes: {sorted(unexpected)}")
-    per_episode: dict[str, Any] = {}
-    correct = submitted = valid = answer_objects = 0
-    for episode in dataset.episodes:
-        if len(episode.turns) != 1:
-            raise ValueError(f"{episode.id}: Symptom2Disease expects one turn")
-        if len(decisions.get(episode.id, [])) > 1:
-            raise ValueError(f"{episode.id}: duplicate recorded decisions")
-        turn = episode.turns[0]
-        target = dataset.targets.get(episode.id)
-        if target is None or turn.id not in target.turns:
-            raise ValueError(f"{episode.id}/{turn.id}: missing disease target")
-        target_answer = target.turns[turn.id].get("answer")
-        wanted = target_answer.get("disease") if isinstance(target_answer, dict) else None
-        if not isinstance(wanted, str) or _label_key(wanted) not in LABEL_BY_KEY:
-            raise ValueError(f"{episode.id}/{turn.id}: invalid disease target")
-        if decisions.get(episode.id) and decisions[episode.id][0].get("turn_id") != turn.id:
-            raise ValueError(f"{episode.id}: unexpected decision turn")
-        row = expected_rows(episode, decisions)[0]
-        decision = row["decision"]
-        answer = decision.get("answer") if isinstance(decision, dict) else None
-        is_object = isinstance(answer, dict)
-        choice = answer.get("disease") if is_object and set(answer) == {"disease"} else answer if isinstance(answer, str) else None
-        predicted = LABEL_BY_KEY.get(_label_key(choice)) if isinstance(choice, str) else None
-        is_correct = predicted == LABEL_BY_KEY[_label_key(wanted)]
-        submitted += decision is not None
-        valid += predicted is not None
-        correct += is_correct
-        answer_objects += is_object
-        per_episode[episode.id] = {
-            "turn_id": turn.id, "submitted": decision is not None,
-            "predicted_disease": predicted, "correct": is_correct,
-            "valid_choice": predicted is not None, "answer_is_object": is_object,
-            "termination": row["termination"],
-        }
-    total = len(dataset.episodes)
-    return {"scorer": SCORER, "per_episode": per_episode, "aggregate": {
-        "disease_accuracy": _rate(correct, total),
-        "valid_choice": _rate(valid, total),
-        "completion": _rate(submitted, total),
-        "answer_object_format": _rate(answer_objects, total),
-    }}
+score_symptom2disease = Evaluator([Classification(LABELS)], name=SCORER, answer_field="disease")

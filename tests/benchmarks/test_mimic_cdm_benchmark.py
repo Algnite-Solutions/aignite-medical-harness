@@ -63,7 +63,7 @@ def test_free_diagnosis_synonyms_and_ambiguous_predictions(benchmark_dir):
     report = REGISTRY["mimic_cdm_open"](dataset, decisions)
     assert report["aggregate"]["keyword_match"]["num"] == 1
     assert report["aggregate"]["valid_answer_rate"]["num"] == 2
-    assert report["per_episode"]["2"]["turns"][0]["evaluators"]["keyword_match"]["metadata"]["status"] == "ambiguous"
+    assert report["per_episode"]["2"]["turns"][0]["metadata"]["keyword_match"]["status"] == "ambiguous"
 
 
 def test_mismatched_source_variant_fails_before_writing(tmp_path):

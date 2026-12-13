@@ -296,29 +296,29 @@ def test_bad_visible_data_rejected_before_inference(tmp_path):
     assert model.requests == []
 
 
-@pytest.mark.parametrize("scorer, rules, target, hit, miss, metric, partial_f1", [
-    ("open_qa", {}, {"answer": "left lung"}, "Left lung.", "lung", "exact_match", 2 / 3),
-    ("open_qa", {}, {"answer": "HER2+"}, "her2 +.", "HER2 −", "exact_match", 0),
-    ("open_qa", {}, {"answer": "right sided"}, "right-sided", "left-sided", "exact_match", 0.5),
-    ("open_qa", {}, {"answer": "well defined"}, "well-defined", "ill-defined", "exact_match", 0.5),
-    ("open_qa", {}, {"answer": "5-10"}, "5 - 10", "5 - 11", "exact_match", 0),
-    ("open_qa", {}, {"answer": "0.5-1.5"}, "0.5 – 1.5", "0.5-1.6", "exact_match", 0),
-    ("open_qa", {}, {"answer": "≤-5"}, "<= − 5", "≤ 5", "exact_match", 0),
-    ("open_qa", {}, {"answer": "<5"}, "< 5.", "> 5", "exact_match", 0),
-    ("open_qa", {}, {"answer": ">5"}, "＞5", "<5", "exact_match", 0),
-    ("open_qa", {}, {"answer": "≠5"}, "!= 5", "=5", "exact_match", 0),
+@pytest.mark.parametrize("scorer, rules, target, hit, miss, metric", [
+    ("open_qa", {}, {"answer": "left lung"}, "Left lung.", "lung", "keyword_match"),
+    ("open_qa", {}, {"answer": "HER2+"}, "her2 +.", "HER2 −", "keyword_match"),
+    ("open_qa", {}, {"answer": "right sided"}, "right-sided", "left-sided", "keyword_match"),
+    ("open_qa", {}, {"answer": "well defined"}, "well-defined", "ill-defined", "keyword_match"),
+    ("open_qa", {}, {"answer": "5-10"}, "5 - 10", "5 - 11", "keyword_match"),
+    ("open_qa", {}, {"answer": "0.5-1.5"}, "0.5 – 1.5", "0.5-1.6", "keyword_match"),
+    ("open_qa", {}, {"answer": "≤-5"}, "<= − 5", "≤ 5", "keyword_match"),
+    ("open_qa", {}, {"answer": "<5"}, "< 5.", "> 5", "keyword_match"),
+    ("open_qa", {}, {"answer": ">5"}, "＞5", "<5", "keyword_match"),
+    ("open_qa", {}, {"answer": "≠5"}, "!= 5", "=5", "keyword_match"),
     ("closed_qa_choice", {}, {"options": ["A", "B"], "answer": {"choice": "B"}},
-     {"choice": "B"}, "A", "accuracy", None),
+     {"choice": "B"}, "A", "classification"),
     ("classification_top1", {"labels": ["clear", "opacity"]}, {"answer": {"label": "opacity"}},
-     {"label": "opacity"}, "clear", "accuracy", None),
+     {"label": "opacity"}, "clear", "classification"),
     ("classification_top1", {"labels": ["clear", "opacity"]}, {"answer": {"label": "opacity"}},
-     {"label": "opacity"}, {"wrong_key": "opacity"}, "accuracy", None),
+     {"label": "opacity"}, {"wrong_key": "opacity"}, "classification"),
     ("classification_top1", {"labels": ["clear", "opacity"]}, {"answer": {"label": "opacity"}},
-     {"label": "opacity"}, {"label": "opacity", "extra": 1}, "accuracy", None),
+     {"label": "opacity"}, {"label": "opacity", "extra": 1}, "classification"),
     ("classification_top1", {"labels": ["clear", "opacity"]}, {"answer": {"label": "opacity"}},
-     {"label": "opacity"}, {"label": 123}, "accuracy", None),
+     {"label": "opacity"}, {"label": 123}, "classification"),
 ])
-def test_shared_task_metrics_from_eval_json(tmp_path, scorer, rules, target, hit, miss, metric, partial_f1):
+def test_shared_task_metrics_from_eval_json(tmp_path, scorer, rules, target, hit, miss, metric):
     ids = ["correct", "incorrect", "failed", "missing"]
     episodes = [{"id": eid, "turns": [{"id": "t1", "evidence": []}]} for eid in ids]
     write_dataset(tmp_path, episodes, [{"id": eid, "turns": {"t1": target}} for eid in ids])
@@ -339,17 +339,15 @@ def test_shared_task_metrics_from_eval_json(tmp_path, scorer, rules, target, hit
     result = json.loads((run / "metrics.json").read_text())["scored"]
     assert result["scorer"] == scorer
     assert result["aggregate"][metric] == {"num": 1, "den": 4, "value": 0.25}
-    if partial_f1 is not None:
-        assert result["aggregate"]["token_f1"]["value"] == pytest.approx((1 + partial_f1) / 4)
     if scorer == "classification_top1":
         assert result["per_episode"]["correct"]["turns"][0]["metadata"]["answer_is_object"] is True
         assert result["per_episode"]["incorrect"]["turns"][0]["metadata"]["answer_is_object"] is False
         assert result["aggregate"]["answer_object_format"]["num"] == 2
 
 
-def test_open_qa_accepts_custom_evaluator(tmp_path):
+def test_open_qa_accepts_custom_metric(tmp_path):
     from ama.data import load_dataset
-    from ama.evaluation import BaseMetric, EvaluationResult, TokenF1Evaluator, score_open_qa
+    from ama.evaluation import BaseMetric, EvaluationResult, Evaluator, KeywordMatch
 
     class SubstringJudge(BaseMetric):
         name = "substring"
@@ -363,8 +361,7 @@ def test_open_qa_accepts_custom_evaluator(tmp_path):
     (tmp_path / "eval.json").write_text(json.dumps({"scorer": "open_qa", "rules": {}}))
     ds = load_dataset(tmp_path, with_targets=True)
     decisions = {"ep1": [{"turn_id": "t1", "decision": {"answer": "acute pneumonia"}, "termination": "completed"}]}
-    evaluators = {"token_f1": TokenF1Evaluator(), judge.name: judge}
-    result = score_open_qa(ds, decisions, evaluators=evaluators)
+    result = Evaluator([KeywordMatch(), judge], name="open_qa")(ds, decisions)
     assert result["scorer"] == "open_qa"
     assert "primary_metric" not in result
     assert result["per_episode"]["ep1"]["turns"][0]["metrics"][judge.name] == 1.0

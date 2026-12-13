@@ -77,7 +77,7 @@ def run(dataset: Path, lock_path: Path, root: Path, config_path: Path, alias: st
     code_files = (
         "scripts/pathvqa.py", "src/ama/runner.py", "src/ama/importers/pathvqa.py",
         "src/ama/scorer.py", "src/ama/model.py",
-        *(str(p.relative_to(code_root)) for p in sorted((code_root / "src/ama/evaluation").glob("*.py"))),
+        *(str(p.relative_to(code_root)) for p in sorted((code_root / "src/ama/evaluation").rglob("*.py"))),
     )
     protocol = {"schema": "ama-pathvqa-protocol-v2", "alias": alias,
                 "model_config": model.config, "timeout": timeout, "max_calls": 1,

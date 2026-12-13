@@ -153,7 +153,7 @@ def run(dataset, lock_path, root, config_path, alias, *, acknowledge_interrupted
     code_files = (
         "scripts/slake.py", "src/ama/runner.py", "src/ama/model.py", "src/ama/importers/slake.py",
         "src/ama/scorer.py",
-        *(str(p.relative_to(code_root)) for p in sorted((code_root / "src/ama/evaluation").glob("*.py"))),
+        *(str(p.relative_to(code_root)) for p in sorted((code_root / "src/ama/evaluation").rglob("*.py"))),
     )
     protocol = {"schema": "slake-optimized-run-v1", "alias": alias, "model_config": model.config,
         "lock_sha256": canonical(lock), "timeout": 300, "max_calls": 1,

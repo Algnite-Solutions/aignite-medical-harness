@@ -36,8 +36,7 @@ CODE_FILES = (
     "src/ama/responses_model.py", "src/ama/runner.py", "src/ama/agent.py",
     "src/ama/model.py", "src/ama/data.py", "src/ama/recorder.py", "src/ama/cli.py",
     "src/ama/decisions.py", "src/ama/scorer.py",
-    "src/ama/evaluation/base.py", "src/ama/evaluation/schemas.py",
-    "src/ama/evaluation/exact_match.py", "src/ama/evaluation/token_f1.py",
+    *(str(p.relative_to(REPO_ROOT)) for p in sorted((REPO_ROOT / "src/ama/evaluation").rglob("*.py"))),
     "src/ama/importers/vqa_rad.py",
 )
 

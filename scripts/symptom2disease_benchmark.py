@@ -345,7 +345,7 @@ def run_model(root: Path, model_name: str, *, config: Path = Path("ama.json"),
 def _paired(left: dict[str, Any], right: dict[str, Any], ids: list[str]) -> dict[str, int]:
     counts = Counter()
     for episode_id in ids:
-        a, b = left[episode_id]["correct"], right[episode_id]["correct"]
+        a, b = (side[episode_id]["turns"][0]["metrics"]["classification"] for side in (left, right))
         counts["both_correct" if a and b else "left_only" if a else "right_only" if b
                else "neither"] += 1
     return {name: counts[name] for name in ("both_correct", "left_only", "right_only", "neither")}
@@ -395,10 +395,10 @@ def compare_models(root: Path, names: list[str], *, runs_root: Path | None = Non
         per = metrics["scored"]["per_episode"]
         if len(decisions) != COHORT_SIZE or [row["episode_id"] for row in decisions] != ids or \
                 set(per) != set(ids) or \
-                metrics["scored"]["aggregate"]["disease_accuracy"]["den"] != COHORT_SIZE:
+                metrics["scored"]["aggregate"]["classification"]["den"] != COHORT_SIZE:
             raise ValueError(f"decision or evaluation coverage differs: {name}")
         if any(row["termination"] != batch["attempts"][episode_id][-1]["termination"] or
-               per[episode_id]["termination"] != row["termination"]
+               per[episode_id]["turns"][0]["termination"] != row["termination"]
                for episode_id, row in zip(ids, decisions)):
             raise ValueError(f"attempt, decision or score disagrees: {name}")
         terminations = Counter(row["termination"] for row in decisions)
@@ -409,8 +409,8 @@ def compare_models(root: Path, names: list[str], *, runs_root: Path | None = Non
         results[name] = {
             "model": manifest["model_config"]["model"],
             "model_config": manifest["model_config"],
-            "accuracy": metrics["scored"]["aggregate"]["disease_accuracy"],
-            "valid_choice": metrics["scored"]["aggregate"]["valid_choice"],
+            "accuracy": metrics["scored"]["aggregate"]["classification"],
+            "valid_choice": metrics["scored"]["aggregate"]["valid_answer_rate"],
             "completion": metrics["scored"]["aggregate"]["completion"],
             "answer_object_format": metrics["scored"]["aggregate"]["answer_object_format"],
             "output_quality": metrics["scored"]["aggregate"]["output_quality"],

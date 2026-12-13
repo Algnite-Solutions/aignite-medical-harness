@@ -118,7 +118,6 @@ class LLMJudge(BaseMetric):
         return EvaluationResult(
             score=judged["score"],
             valid_answer=True,
-            metrics={self.name: judged["score"]},
             metadata={k: v for k, v in judged.items() if k not in {"score", "raw_output"}},
         )
 

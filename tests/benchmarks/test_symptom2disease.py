@@ -125,8 +125,8 @@ def test_six_demo_episodes_run_and_eval_offline(tmp_path):
     assert _eval_run(run) == 0
     result = json.loads((run / "metrics.json").read_text())["scored"]
     assert result["scorer"] == SCORER
-    assert result["aggregate"]["disease_accuracy"] == {"num": 6, "den": 6, "value": 1.0}
-    assert result["aggregate"]["valid_choice"]["num"] == 6
+    assert result["aggregate"]["classification"] == {"num": 6, "den": 6, "value": 1.0}
+    assert result["aggregate"]["valid_answer_rate"]["num"] == 6
     assert result["aggregate"]["completion"]["num"] == 6
 
 
@@ -147,19 +147,19 @@ def test_scorer_counts_wrong_invalid_and_missing_in_denominator():
     }
     result = score_symptom2disease(dataset, decisions)
     aggregate = result["aggregate"]
-    assert aggregate["disease_accuracy"] == {"num": 2, "den": 6, "value": 2 / 6}
-    assert aggregate["valid_choice"] == {"num": 3, "den": 6, "value": 0.5}
+    assert aggregate["classification"] == {"num": 2, "den": 6, "value": 2 / 6}
+    assert aggregate["valid_answer_rate"] == {"num": 3, "den": 6, "value": 0.5}
     assert aggregate["completion"] == {"num": 5, "den": 6, "value": 5 / 6}
-    assert result["per_episode"][episodes[-1]]["termination"] == "not_executed"
-    assert not result["per_episode"][episodes[-1]]["submitted"]
-    with pytest.raises(ValueError, match="duplicate recorded decisions"):
+    assert result["per_episode"][episodes[-1]]["turns"][0]["termination"] == "not_executed"
+    assert not result["per_episode"][episodes[-1]]["turns"][0]["submitted"]
+    with pytest.raises(ValueError, match="duplicate or unknown prediction turn"):
         score_symptom2disease(dataset, {episodes[0]: [decisions[episodes[0]][0]] * 2})
-    with pytest.raises(ValueError, match="unexpected decision episodes"):
+    with pytest.raises(ValueError, match="unknown prediction episode"):
         score_symptom2disease(dataset, {"unknown": [row("unknown", "Acne")]})
     bad_turn = row(episodes[0], "Psoriasis")
     bad_turn["turn_id"] = "t2"
-    with pytest.raises(ValueError, match="unexpected decision turn"):
+    with pytest.raises(ValueError, match="duplicate or unknown prediction turn"):
         score_symptom2disease(dataset, {episodes[0]: [bad_turn]})
     dataset.targets.pop(episodes[0])
-    with pytest.raises(ValueError, match="missing disease target"):
+    with pytest.raises(ValueError, match="missing target"):
         score_symptom2disease(dataset, {})

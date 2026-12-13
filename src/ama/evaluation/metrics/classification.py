@@ -1,10 +1,20 @@
 """Exact single-label classification within an explicit vocabulary."""
 from __future__ import annotations
 
+import re
+import unicodedata
 from typing import Any
 
 from ..base import BaseMetric
 from ..schemas import EvaluationResult
+
+
+def normalize_answer(value: object) -> str:
+    """Case-fold and strip punctuation for standard VQA answer comparison."""
+    if not isinstance(value, str):
+        return ""
+    folded = unicodedata.normalize("NFKC", value).casefold()
+    return " ".join(re.sub(r"[^\w\s]", " ", folded).split())
 
 
 class Classification(BaseMetric):
@@ -16,7 +26,7 @@ class Classification(BaseMetric):
         self.labels = labels
 
     def evaluate(self, prediction: str, reference: str, **context: Any) -> EvaluationResult:
-        labels = self.labels or context.get("options")
+        labels = self.labels if self.labels is not None else context.get("options")
         if not isinstance(labels, (list, tuple)) or len(labels) < 2:
             raise ValueError("classification requires at least two labels")
 

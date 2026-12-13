@@ -1,4 +1,4 @@
-"""Shared contract and boundary cases for single-answer evaluators."""
+"""Shared contract and boundary cases for single-answer metrics."""
 
 import pytest
 
@@ -8,19 +8,15 @@ from ama.evaluation import (
     Evaluator,
     KeywordMatch,
     EvaluationResult,
-    ExactMatchEvaluator,
     LLMJudge,
-    TokenF1Evaluator,
 )
 from tests.support.fakes import FakeModel
 
 
 @pytest.mark.parametrize(
-    "evaluator, context",
+    "metric, context",
     [
         pytest.param(KeywordMatch(), {}, id="keyword_match"),
-        pytest.param(ExactMatchEvaluator(), {}, id="exact_match"),
-        pytest.param(TokenF1Evaluator(), {}, id="token_f1"),
         pytest.param(Classification(), {"options": ["left lung", "right lung"]}, id="choice"),
         pytest.param(LLMJudge(lambda _: '{"verdict": "correct"}'), {}, id="llm_judge"),
     ],
@@ -33,33 +29,26 @@ from tests.support.fakes import FakeModel
         pytest.param("   ", 0.0, False, id="whitespace"),
     ],
 )
-def test_evaluator_contract(evaluator, context, prediction, expected_score, expected_valid):
-    assert isinstance(evaluator, BaseMetric)
-    result = evaluator.evaluate(prediction, "left lung", **context)
+def test_metric_contract(metric, context, prediction, expected_score, expected_valid):
+    assert isinstance(metric, BaseMetric)
+    result = metric.evaluate(prediction, "left lung", **context)
 
     assert isinstance(result, EvaluationResult)
     assert result.score == expected_score
     assert result.valid_answer is expected_valid
-    assert Evaluator([evaluator]).evaluate(prediction, "left lung", **context)[evaluator.name] == result
+    assert Evaluator([metric]).evaluate(prediction, "left lung", **context)[metric.name] == result
 
 
-def test_exact_match_rejects_two_empty_strings():
-    result = ExactMatchEvaluator().evaluate("", "")
-    assert result.score == 0.0
-    assert result.valid_answer is False
-
-
-def test_token_f1_counts_repeated_tokens():
-    result = TokenF1Evaluator().evaluate("red red", "red")
-    assert result.score == pytest.approx(2 / 3)
-    assert result.valid_answer is True
+def test_keyword_match_rejects_an_empty_reference():
+    with pytest.raises(ValueError, match="reference"):
+        KeywordMatch().evaluate("", "")
 
 
 def test_choice_distinguishes_wrong_from_invalid():
-    evaluator = Classification()
+    metric = Classification()
     options = ["A", "B"]
-    wrong = evaluator.evaluate("B", "A", options=options)
-    invalid = evaluator.evaluate("C", "A", options=options)
+    wrong = metric.evaluate("B", "A", options=options)
+    invalid = metric.evaluate("C", "A", options=options)
     assert wrong.score == invalid.score == 0.0
     assert wrong.valid_answer is True
     assert invalid.valid_answer is False

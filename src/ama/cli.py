@@ -115,7 +115,7 @@ def main(argv=None):
     evaluate = sub.add_parser("eval", help="separate scoring; reads references only here")
     evaluate.add_argument("run_dir", type=Path)
     evaluate.add_argument("--scorer")
-    evaluate.add_argument("--judge-model", help="optional model alias for open_qa or mimic_cdm diagnosis judging")
+    evaluate.add_argument("--judge-model", help="add llm_judge to open answers or free-text CDM diagnoses")
     evaluate.add_argument("--judge-mode", choices=("rubric", "medval_risk"), default="rubric")
     evaluate.add_argument("--judge-with-image", action="store_true", help="attach episode image when judging open_qa")
     evaluate.add_argument("--config", type=Path, default=Path("ama.json"))

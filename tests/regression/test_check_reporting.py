@@ -53,7 +53,8 @@ def test_identity_changes_are_explicit(tmp_path):
 def test_scorer_identity_hashes_evaluation_package(tmp_path):
     root = tmp_path / 'ama'
     (root / 'importers').mkdir(parents=True)
-    eval_files = ('evaluation/__init__.py', 'evaluation/base.py', 'evaluation/open_qa.py')
+    eval_files = ('evaluation/__init__.py', 'evaluation/base.py', 'evaluation/evaluator.py',
+                  'evaluation/metrics/keyword_match.py')
     files = ('scorer.py', 'cli.py', 'data.py', 'cxr_report.py', 'cxr_report_v2.py', 'decisions.py',
              'importers/pathvqa.py', *eval_files)
     for name in files:

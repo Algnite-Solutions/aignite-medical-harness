@@ -1,4 +1,4 @@
-"""Shared Pydantic data contracts for AMA evaluators and scorers."""
+"""Shared Pydantic data contracts for AMA evaluation."""
 from __future__ import annotations
 
 from typing import Any, Self
@@ -18,16 +18,11 @@ class RateMetric(BaseModel):
         return self.num / self.den if self.den else None
 
 
-# Also allow protocol diagnostics, termination counts and per-pathology counts.
-AggregateValue = RateMetric | int | bool | dict[str, RateMetric | int | None] | dict[str, dict[str, int]]
-
-
 class EvaluationResult(BaseModel):
     """Unified output returned by every BaseMetric implementation."""
 
     score: float | None = Field(ge=0.0, le=1.0)
     valid_answer: bool
-    metrics: dict[str, float] = Field(default_factory=dict)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -39,8 +34,7 @@ class TurnEvaluation(BaseModel):
     submitted: bool
     valid_answer: bool
     strict_output_compliance: bool | None = None
-    metrics: dict[str, float | bool | None] = Field(default_factory=dict)
-    evaluators: dict[str, EvaluationResult] = Field(default_factory=dict)
+    metrics: dict[str, float | None] = Field(default_factory=dict)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     @classmethod
@@ -56,8 +50,7 @@ class TurnEvaluation(BaseModel):
             valid_answer=all(r.valid_answer for r in results.values()),
             strict_output_compliance=(row.get("output_validation") or {}).get("strict_compliance"),
             metrics={name: result.score for name, result in results.items()},
-            evaluators=results,
-            metadata=metadata,
+            metadata={**metadata, **{name: r.metadata for name, r in results.items() if r.metadata}},
         )
 
 
@@ -65,7 +58,6 @@ class EpisodeEvaluation(BaseModel):
     """Use the same turn list for single-turn and multi-turn episodes."""
 
     turns: list[TurnEvaluation] = Field(default_factory=list)
-    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class EvaluationReport(BaseModel):
@@ -73,4 +65,4 @@ class EvaluationReport(BaseModel):
 
     scorer: str
     per_episode: dict[str, EpisodeEvaluation]
-    aggregate: dict[str, AggregateValue]
+    aggregate: dict[str, RateMetric]

@@ -6,7 +6,7 @@ import pytest
 
 from ama.data import load_dataset
 from ama.evaluation import (
-    BaseScorer, Evaluator, EpisodeEvaluation, ExactMatchEvaluator, LLMJudge, OpenQAScorer,
+    Evaluator, EpisodeEvaluation, KeywordMatch, LLMJudge,
     RateMetric, EvaluationReport, TurnEvaluation,
 )
 from ama.scorer import REGISTRY
@@ -15,17 +15,17 @@ from tests.support.fakes import FakeModel
 
 
 @pytest.mark.parametrize(
-    "name, primary, target, wrong, rules",
+    "name, metric_name, target, wrong, rules",
     [
-        ("open_qa", "exact_match", {"answer": "left lung"}, "heart", {}),
-        ("closed_qa_choice", "accuracy", {"answer": {"choice": "A"}, "options": ["A", "B"]}, "B", {}),
-        ("classification_top1", "accuracy", {"answer": {"label": "clear"}}, "opacity",
+        ("open_qa", "keyword_match", {"answer": "left lung"}, "heart", {}),
+        ("closed_qa_choice", "classification", {"answer": {"choice": "A"}, "options": ["A", "B"]}, "B", {}),
+        ("classification_top1", "classification", {"answer": {"label": "clear"}}, "opacity",
          {"labels": ["clear", "opacity"]}),
         ("mimic_cdm", "keyword_match", {"answer": {"diagnosis": "appendicitis"}}, "pancreatitis", {}),
     ],
     ids=["open_qa", "closed_qa_choice", "classification_top1", "mimic_cdm"],
 )
-def test_scorer_contract(tmp_path, name, primary, target, wrong, rules):
+def test_scorer_contract(tmp_path, name, metric_name, target, wrong, rules):
     """Distinguish correctness, answer validity and submission on the same four turns."""
     ids = ["correct", "wrong", "blank", "missing"]
     episodes = [{"id": eid, "turns": [{"id": "t1", "evidence": []}]} for eid in ids]
@@ -44,14 +44,14 @@ def test_scorer_contract(tmp_path, name, primary, target, wrong, rules):
     }
 
     scorer = REGISTRY[name]
-    assert isinstance(scorer, (BaseScorer, Evaluator))
-    report = scorer.evaluate_dataset(dataset, decisions) if isinstance(scorer, Evaluator) else scorer.score(dataset, decisions)
+    assert isinstance(scorer, Evaluator)
+    report = scorer.evaluate_dataset(dataset, decisions)
 
     assert isinstance(report, EvaluationReport)
     assert report.scorer == scorer.name == name
     assert "primary_metric" not in report.model_dump()
     assert set(report.per_episode) == set(ids)
-    for metric, count in ((primary, 1), ("valid_answer_rate", 2), ("completion", 3)):
+    for metric, count in ((metric_name, 1), ("valid_answer_rate", 2), ("completion", 3)):
         rate = report.aggregate[metric]
         assert isinstance(rate, RateMetric)
         assert (rate.num, rate.den, rate.value) == (count, 4, count / 4)
@@ -64,8 +64,7 @@ def test_scorer_contract(tmp_path, name, primary, target, wrong, rules):
         assert turn.turn_id == "t1"
         assert turn.submitted == (eid != "missing")
         assert turn.valid_answer == (eid in {"correct", "wrong"})
-        assert turn.metrics[primary] == (1.0 if eid == "correct" else 0.0)
-        assert turn.metrics[primary] == turn.evaluators[primary].score
+        assert turn.metrics[metric_name] == (1.0 if eid == "correct" else 0.0)
 
     correct = report.per_episode["correct"].turns[0]
     assert correct.termination == "completed"
@@ -73,28 +72,14 @@ def test_scorer_contract(tmp_path, name, primary, target, wrong, rules):
     assert report.per_episode["missing"].turns[0].termination == "not_executed"
 
 
-@pytest.mark.parametrize("name, primary", [
-    ("completion", "completion"),
-    ("valid_answer_rate", "valid_answer_rate"),
-    ("completion", "exact_match"),
-    ("output_quality", "exact_match"),
-    ("binary_accuracy", "exact_match"),
-    ("binary_valid_choice_rate", "exact_match"),
-    ("open_exact_match", "exact_match"),
-    ("llm_judge", "exact_match"),
-    ("llm_judge_parse_rate", "exact_match"),
+@pytest.mark.parametrize("name", [
+    "completion", "valid_answer_rate", "output_quality", "answer_object_format",
+    "binary_valid_choice_rate", "llm_judge", "llm_judge_parse_rate",
 ])
-def test_open_qa_rejects_metric_collisions_before_judging(tmp_path, name, primary):
-    write_dataset(tmp_path, [{"id": "ep", "turns": [{"id": "t1", "evidence": []}]}],
-                  [{"id": "ep", "turns": {"t1": {"answer": "left lung"}}}])
-    config = {"scorer": "open_qa", "rules": {"binary_choices": ["yes", "no"]}}
-    (tmp_path / "eval.json").write_text(json.dumps(config))
-    dataset = load_dataset(tmp_path, with_targets=True)
-    decisions = {"ep": [{"turn_id": "t1", "decision": {"answer": "heart"}, "termination": "completed"}]}
-    evaluators = {"exact_match": ExactMatchEvaluator(), name: ExactMatchEvaluator()}
+def test_rejects_metric_collisions_before_judging(name):
+    metric = KeywordMatch()
+    metric.name = name
     model = FakeModel('{"verdict": "incorrect"}')
-
     with pytest.raises(ValueError, match=name):
-        OpenQAScorer().score(dataset, decisions, evaluators=evaluators,
-                             judge=LLMJudge(model))
+        Evaluator([metric, LLMJudge(model)])
     assert not model.requests

@@ -125,9 +125,7 @@ def test_eval_open_qa_scores_diagnosis_text(diagnosis_run):
     scored = json.loads((diagnosis_run / "metrics.json").read_text())["scored"]
     assert scored["scorer"] == "open_qa"
     assert "primary_metric" not in scored
-    assert scored["aggregate"]["exact_match"] == {"num": 1, "den": 2, "value": 0.5}
-    # The second prediction shares one of its two tokens with the one-token reference.
-    assert scored["aggregate"]["token_f1"]["value"] == pytest.approx((1 + 2 / 3) / 2)
+    assert scored["aggregate"]["keyword_match"] == {"num": 2, "den": 2, "value": 1.0}
 
 
 @pytest.mark.parametrize("default_scorer", [None, "open_qa"])
