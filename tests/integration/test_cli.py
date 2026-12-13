@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from ama.cli import main, _eval_run
+from ama.cli import main, _eval_run, _load_dotenv
 from ama.model import Model, ModelError
 from ama.runner import execute, parse_decision
 from ama.data import load_dataset
@@ -19,6 +19,19 @@ from tests.support.data import example, write_dataset
 
 
 
+
+
+@pytest.mark.parametrize("existing", [None, "preferred-key"])
+def test_dashscope_env_compatibility(tmp_path, monkeypatch, existing):
+    monkeypatch.setattr("os.environ", {})
+    if existing:
+        monkeypatch.setenv("DASHSCOPE_API_KEY", existing)
+    env = tmp_path / ".env"
+    env.write_text("dashscope_api=synthetic-key\n")
+    _load_dotenv(env)
+    model = Model.from_config("qwen3.8-flash")
+    assert model._key == (existing or "synthetic-key")
+    assert "synthetic-key" not in json.dumps(model.config)
 
 
 def test_run_context_isolation_and_no_hidden_reads(tmp_path, monkeypatch):

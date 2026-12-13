@@ -125,10 +125,9 @@ def test_dgx_registry_sends_no_placeholder_or_ambient_credentials(monkeypatch):
 
 @pytest.mark.parametrize("alias", ["qwen3.8-flash", "qwen4-max", "deepseek-v4.1-flash"])
 def test_dashscope_registry_requires_and_sends_its_key(monkeypatch, alias):
-    registry = "examples/ama.dashscope.json"
     monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
     with pytest.raises(ValueError, match="DASHSCOPE_API_KEY"):
-        Model.from_config(alias, registry)
+        Model.from_config(alias)
 
     def respond(request, timeout):
         assert request.full_url == "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
@@ -138,7 +137,7 @@ def test_dashscope_registry_requires_and_sends_its_key(monkeypatch, alias):
 
     monkeypatch.setattr(urllib.request, "urlopen", respond)
     monkeypatch.setenv("DASHSCOPE_API_KEY", "synthetic-token")
-    Model.from_config(alias, registry).complete([])
+    Model.from_config(alias).complete([])
 
 
 def test_unauthenticated_requests_require_explicit_dgx_configuration():

@@ -38,9 +38,15 @@ CI 无需模型 API 密钥。
 内网回归的数据准备、双镜像部署、远端工具、DGX Qwen CI 与共享环境提升见
 [回归评测指南](docs/regression/README.zh-CN.md)，其中包含当前实测结果及其适用边界。
 
-默认的 [模型配置](ama.json) 仅包含内网 Qwen3.6 和 MedVAL-4B。使用时需确认对应模型已经部署。
-内网 DGX 使用免密请求。使用百炼时，在本地 `.env` 设置 `DASHSCOPE_API_KEY`，
-并传入 `--config examples/ama.dashscope.json`，选择 `qwen3.8-flash`、`deepseek-v4.1-flash` 或 `qwen4-max`。
+在 [ama.json](ama.json) 中统一注册模型，使用 `--model` 选择别名。
+
+| 服务 | 模型别名 | 鉴权 |
+| --- | --- | --- |
+| 内网 DGX | `dgx-qwen36`、`dgx-medval-4b` | 免密，使用前需确认对应模型已部署 |
+| 阿里云百炼 | `qwen3.8-flash`、`deepseek-v4.1-flash`、`qwen4-max` | 在本地 `.env` 设置 `DASHSCOPE_API_KEY` |
+
+CLI 兼容旧的 `dashscope_api` 变量名，优先使用 `DASHSCOPE_API_KEY`。
+也可以通过 `--config FILE` 选择其他模型配置文件。
 注册成功不代表服务一定支持图像或工具，二者混用还需小样本检查。
 
 本次小样本兼容性检查：GLM 返回合法 Decision，但缺少 caption（按空预测评分）；

@@ -40,12 +40,16 @@ The [regression guide (Chinese)](docs/regression/README.zh-CN.md) covers NAS inp
 two-image deployment, remote tools, DGX Qwen regression CI, and shared promotion.
 Current DGX results and evaluation limits are recorded in the guide.
 
-The default [model registry](ama.json) contains DGX Qwen3.6 and MedVAL-4B. The
-selected model must be deployed on the server. The DGX settings explicitly omit
-the Authorization header. For DashScope, set `DASHSCOPE_API_KEY` in your local
-`.env` and pass `--config examples/ama.dashscope.json`. That registry includes
-`qwen3.8-flash`, `deepseek-v4.1-flash` and `qwen4-max`. Use a separate registry
-for other providers. Check service support for images and tools before running a dataset.
+Choose a model alias from [ama.json](ama.json) with `--model`.
+
+| Service | Aliases | Authentication |
+| --- | --- | --- |
+| Internal DGX | `dgx-qwen36`, `dgx-medval-4b` | No API key. The selected model must be deployed. |
+| DashScope | `qwen3.8-flash`, `deepseek-v4.1-flash`, `qwen4-max` | Set `DASHSCOPE_API_KEY` in your local `.env`. |
+
+The CLI also accepts `dashscope_api` from existing `.env` files. `DASHSCOPE_API_KEY`
+takes precedence. Use `--config FILE` to load another registry. Check service support
+for images and tools before running a dataset.
 
 In the small compatibility check, GLM vision returned a valid Decision
 envelope but omitted the caption; the configured Qwen endpoint returned invalid Decisions in the sampled image runs and

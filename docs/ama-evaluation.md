@@ -30,12 +30,13 @@ assessment, completed answers are still saved.
 
 `--eval-config FILE` replaces the evaluation settings for one invocation.
 `--config FILE` selects the model registry, defaulting to `ama.json`.
-The default registry contains the two local entries `dgx-qwen36` and
+The default [registry](../ama.json) includes the two local entries `dgx-qwen36` and
 `dgx-medval-4b`. Use `dgx-medval-4b` only when the DGX deployment serves
 `stanfordmimi/MedVAL-4B`. Choosing `medval_risk` selects a grading scale
 independently of the deployed judge. Both example assessments use Qwen3.6.
-The separate [DashScope registry](../examples/ama.dashscope.json) uses
-`DASHSCOPE_API_KEY`. Agent and judge configurations can differ.
+The same registry includes `qwen3.8-flash`, `deepseek-v4.1-flash` and `qwen4-max`
+through DashScope. These three aliases require `DASHSCOPE_API_KEY`.
+Choose the agent with `ama run --model` and the judge with `answer.judge_model`.
 
 A classification-only dataset needs just `{"answer":{"enabled":true}}`.
 Existing datasets with `{"scorer":...}` keep their original `ama eval RUN`,
@@ -172,4 +173,4 @@ Use only services approved for the data. Check the workspace's retention,
 training and human review settings against
 [PhysioNet's guidance for MIMIC](https://www.physionet.org/news/post/llm-responsible-use/).
 The [synthetic demo](../datasets/mimic_cdm_demo/README.md) shows how to
-exercise tool calling with a separate provider configuration.
+use a DashScope agent and the internal judge with the same registry.

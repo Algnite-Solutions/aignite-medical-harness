@@ -35,10 +35,10 @@ ama eval "$OPEN_QA_RUN" --dimension answer --timeout 600 \
 ```
 
 To try DashScope with the synthetic OpenQA cases, set `DASHSCOPE_API_KEY`
-in your local `.env` and use the separate model registry for the agent.
+in your local `.env` and select the DashScope agent in `ama.json`.
 
 ```bash
-ama run datasets/mimic_cdm_demo/open_qa --config examples/ama.dashscope.json \
+ama run datasets/mimic_cdm_demo/open_qa \
   --model qwen3.8-flash --tools src/ama/importers/mimic_cdm_tools.py --runs-root runs/demo
 ```
 

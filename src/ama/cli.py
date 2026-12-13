@@ -17,6 +17,9 @@ def _load_dotenv(path=Path(".env")):
             if line and not line.startswith("#") and "=" in line:
                 key, value = line.split("=", 1)
                 os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+    # Some existing project .env files use the older lowercase name.
+    if "dashscope_api" in os.environ:
+        os.environ.setdefault("DASHSCOPE_API_KEY", os.environ["dashscope_api"])
 
 
 def _eval_run(run_dir: Path, scorer_override=None, *, dimension=None, eval_config=None,
