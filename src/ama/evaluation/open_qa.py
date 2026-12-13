@@ -11,9 +11,10 @@ from .evaluator import Evaluator
 from .base import BaseMetric, BaseScorer, Decisions
 from .closed_qa_choice import ChoiceEvaluator
 from .exact_match import ExactMatchEvaluator
-from .llm_judge import LLMJudge
+from .metrics.llm_judge import LLMJudge
 from .schemas import AggregateValue, EpisodeEvaluation, EvaluationResult, RateMetric, EvaluationReport, TurnEvaluation
-from .text import normalize_answer, normalize_open_answer
+from .text import normalize_answer
+from .metrics.keyword_match import normalize_open_answer
 from .token_f1 import TokenF1Evaluator
 from .turns import iter_turns, validate_labels
 

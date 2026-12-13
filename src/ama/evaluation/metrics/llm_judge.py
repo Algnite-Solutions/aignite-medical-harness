@@ -6,9 +6,9 @@ import re
 from pathlib import Path
 from typing import Any, Literal
 
-from ..model import image as image_part
-from .base import BaseMetric
-from .schemas import EvaluationResult
+from ...model import image as image_part
+from ..base import BaseMetric
+from ..schemas import EvaluationResult
 
 JudgeMode = Literal["rubric", "medval_risk"]
 

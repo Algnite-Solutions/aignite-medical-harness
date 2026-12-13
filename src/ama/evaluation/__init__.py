@@ -9,10 +9,13 @@ from .closed_qa_choice import (
 )
 from .evaluator import Evaluator
 from .exact_match import ExactMatchEvaluator, exact_match
-from .llm_judge import LLMJudge, MEDVAL_RISK_SCORES
+from .metrics.classification import Classification
+from .metrics.keyword_match import KeywordMatch
+from .metrics.llm_judge import LLMJudge, MEDVAL_RISK_SCORES
 from .open_qa import DEFAULT_EVALUATORS, SCORER as OPEN_QA_SCORER, OpenQAScorer, score_open_qa
 from .schemas import EpisodeEvaluation, EvaluationResult, RateMetric, EvaluationReport, TurnEvaluation
-from .text import normalize_answer, normalize_open_answer
+from .text import normalize_answer
+from .metrics.keyword_match import normalize_open_answer
 from .token_f1 import TokenF1Evaluator, token_f1
 
 __all__ = [
@@ -28,6 +31,8 @@ __all__ = [
     "EvaluationResult",
     "Evaluator",
     "ExactMatchEvaluator",
+    "Classification",
+    "KeywordMatch",
     "LLMJudge",
     "MEDVAL_RISK_SCORES",
     "OPEN_QA_SCORER",
