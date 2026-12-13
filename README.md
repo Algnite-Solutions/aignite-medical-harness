@@ -28,6 +28,9 @@ ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36
 ```
 
 For a four-question medical VQA image chat check, use the [SLAKE demo](datasets/slake_demo/DATASET_CARD.md).
+For classification and OpenQA on independent interactive runs, try the
+[synthetic MIMIC-CDM demo](datasets/mimic_cdm_demo/README.md) or see the
+[post-hoc evaluation guide](docs/ama-evaluation.md).
 
 GitHub Actions runs the deterministic tests and an installed-CLI check on Python 3.11 for PRs to `main`
 and updates to `main`. The full test suite requires the `dev` and `research` extras;
@@ -185,7 +188,9 @@ from `aggregate.output_quality`. Empty citations do not count as valid supportin
 API/call-limit failures skip the rest of that episode and continue the batch; Ctrl-C stops the batch.
 Partial runs return a nonzero CLI status and remain independently evaluable.
 
-Only `eval` opens references/rules, producing `metrics.json`.
+During scoring, only Answer needs the reference file. Dimension-based `ama eval` writes
+`config.json`, `results.jsonl` and `metrics.json` under `RUN/evaluations/<evaluation_id>/`.
+Legacy scorer configurations keep writing `RUN/metrics.json`.
 It checks that selected episodes and expected turns still match. Original replies remain in `messages.json`;
 references stay in the dataset's `targets.jsonl`. Caption-word and concept-ID overlap are not clinical accuracy.
 Compatible historical runs remain evaluable; metrics absent from their output contract are null.

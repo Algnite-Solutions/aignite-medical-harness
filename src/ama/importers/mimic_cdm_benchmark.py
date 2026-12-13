@@ -1,11 +1,8 @@
-"""Build paired, open-answer MIMIC-CDM benchmark views from processed data.
-
-The source cohort still contains only four pathologies. The model never sees
-their names in the task prompt; the evaluator retains the source labels.
-"""
+"""Build paired interactive answer tasks or reproduce the historical three-view study."""
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 import re
@@ -14,9 +11,12 @@ from pathlib import Path
 
 from ..data import load_dataset, validate_dataset
 from ..dataset_card import write_dataset_cards
-from .mimic_cdm import PATHOLOGIES, SOURCE_URL, _write_json, _write_jsonl
+from .mimic_cdm import PATHOLOGIES, SOURCE_URL, _write_json, _write_jsonl, load_cases
 
 VARIANTS = ("hpi", "interactive", "full_info")
+ANSWER_MODES = ("classification", "open_qa")
+PAIRED_PROTOCOL = "mimic_cdm_paired_interactive_v1"
+QUESTION = "What is the single most likely diagnosis?"
 TASK = ("Review this de-identified abdominal case for research evaluation. "
         "Give the single most likely diagnosis in free text in answer.diagnosis. "
         "Do not include a list of alternatives in that field. This is not a live clinical decision.\n")
@@ -35,7 +35,7 @@ def _rows(path: Path) -> list[dict]:
 def _read_benchmark_ids(path: Path) -> list[str]:
     value = json.loads(path.read_text(encoding="utf-8"))
     ids = value.get("episode_ids")
-    if value.get("protocol") != "mimic_cdm_open_v1" or not isinstance(ids, list) or \
+    if value.get("protocol") not in ("mimic_cdm_open_v1", PAIRED_PROTOCOL) or not isinstance(ids, list) or \
             not all(isinstance(case_id, str) and case_id for case_id in ids):
         raise ValueError("invalid benchmark exclusion file")
     return ids
@@ -73,10 +73,38 @@ def _select_ids(targets: list[dict], ids: list[str] | None, per_class: int,
     return selected
 
 
+def _write_answer_task(folder: Path, mode: str, targets: list[dict]) -> None:
+    """Bind the hidden answer key to the exact task shown to the model."""
+    response = ("Choose exactly one label from " + ", ".join(PATHOLOGIES) + "."
+                if mode == "classification" else "Give one diagnosis in free text.")
+    instructions = (
+        "Review this de-identified abdominal case for research evaluation. "
+        "Start with the presenting history. Request examination, laboratory results, "
+        "and imaging reports as needed before answering. "
+        f"{response} Put only that diagnosis in answer as a JSON string. "
+        "Do not include alternatives or a treatment plan.\n"
+    )
+    (folder / "instructions.txt").write_text(instructions, encoding="utf-8")
+    binding = hashlib.sha256(instructions.encode()).hexdigest()
+    rows = []
+    for target in targets:
+        question = {"answer": _target_label(target), "evaluator": mode, "instructions_sha256": binding}
+        if mode == "classification":
+            question["labels"] = list(PATHOLOGIES)
+        rows.append({"id": target["id"], "turns": {"t1": question}})
+    _write_jsonl(folder / "targets.jsonl", rows)
+    answer = {"enabled": True}
+    if mode == "open_qa":
+        answer.update(judge_model="dgx-qwen36", judge_prompt="rubric")
+        _write_json(folder / "eval.medval_risk.json", {"answer": {**answer, "judge_prompt": "medval_risk"}})
+    _write_json(folder / "eval.json", {"answer": answer})
+
+
 def build_benchmark(full_dir: Path, interactive_dir: Path, out: Path, *,
                     ids: list[str] | None = None, per_class: int = 25,
-                    seed: int = 42, exclude: set[str] | None = None) -> dict:
-    """Write matched HPI, tool, and full-evidence views with identical targets."""
+                    seed: int = 42, exclude: set[str] | None = None,
+                    paired_interactive: bool = False) -> dict:
+    """Sample once, then vary either the answer mode or the evidence view."""
     full_dir, interactive_dir, out = Path(full_dir), Path(interactive_dir), Path(out)
     if out.exists():
         raise FileExistsError(f"benchmark output already exists: {out}")
@@ -97,7 +125,7 @@ def build_benchmark(full_dir: Path, interactive_dir: Path, out: Path, *,
     excluded = exclude or set()
     selected = _select_ids(full_targets, ids, per_class, seed, excluded)
     # The HPI must match, and the tool case must belong to the same admission.
-    cases = {row["hadm_id"]: row for row in _rows(interactive_dir / "cases.jsonl")}
+    cases = load_cases(interactive_dir)["cases"]
     if set(selected) - cases.keys():
         raise ValueError("tool case data missing selected admissions")
     for case_id in selected:
@@ -108,19 +136,25 @@ def build_benchmark(full_dir: Path, interactive_dir: Path, out: Path, *,
             raise ValueError(f"HPI mismatch or unsupported turn structure: {case_id}")
     out.mkdir(parents=True)
     try:
-        target_by_id = {row["id"]: row for row in full_targets}
-        for variant in VARIANTS:
-            folder = out / f"mimic_cdm_open_{variant}"
+        variants = ANSWER_MODES if paired_interactive else VARIANTS
+        targets = [tool_targets[case_id] for case_id in selected]
+        for variant in variants:
+            folder = out / (variant if paired_interactive else f"mimic_cdm_open_{variant}")
             folder.mkdir()
             _write_json(folder / "dataset.json", {"schema": "ama-dataset", "name": folder.name,
                                                    "splits": {"all": selected}})
             source = full_episodes if variant == "full_info" else tool_episodes
             episodes = [source[case_id] for case_id in selected]
+            if paired_interactive:
+                episodes = [{"id": ep["id"], "turns": [{**ep["turns"][0], "observation": QUESTION}]}
+                            for ep in episodes]
+                _write_answer_task(folder, variant, targets)
+            else:
+                _write_jsonl(folder / "targets.jsonl", targets)
+                _write_json(folder / "eval.json", {"scorer": "mimic_cdm_open"})
+                (folder / "instructions.txt").write_text(INSTRUCTIONS[variant], encoding="utf-8")
             _write_jsonl(folder / "episodes.jsonl", episodes)
-            _write_jsonl(folder / "targets.jsonl", [target_by_id[case_id] for case_id in selected])
-            _write_json(folder / "eval.json", {"scorer": "mimic_cdm_open"})
-            (folder / "instructions.txt").write_text(INSTRUCTIONS[variant], encoding="utf-8")
-            if variant == "interactive":
+            if paired_interactive or variant == "interactive":
                 _write_jsonl(folder / "cases.jsonl", [cases[case_id] for case_id in selected])
                 shutil.copyfile(interactive_dir / "lab_mapping.json", folder / "lab_mapping.json")
                 _write_json(folder / "tool_data_files.json", ["cases.jsonl", "lab_mapping.json"])
@@ -128,33 +162,38 @@ def build_benchmark(full_dir: Path, interactive_dir: Path, out: Path, *,
             write_dataset_cards(
                 folder, name=folder.name, source=SOURCE_URL,
                 license_name="PhysioNet Credentialed Health Data License 1.5.0",
-                purpose_en="Paired open-answer abdominal diagnosis research benchmark.",
-                purpose_zh="配对的开放作答腹部疾病诊断研究基准。",
-                construction_en="One matched admission in each evidence view; evaluator targets retain source labels.",
-                construction_zh="每个证据视图包含相同住院病例，评估目标保留源数据标签。",
+                purpose_en=(f"Interactive diagnosis with {variant} answers." if paired_interactive
+                            else "Paired open-answer abdominal diagnosis research benchmark."),
+                purpose_zh=(f"交互式腹部疾病诊断，作答方式为 {variant}。" if paired_interactive
+                            else "配对的开放作答腹部疾病诊断研究基准。"),
+                construction_en=("Both tasks use the same cases and tools. Only classification lists the labels."
+                                 if paired_interactive else
+                                 "Each evidence view includes the same admissions and reference labels."),
+                construction_zh=("两种任务使用相同病例和工具，仅分类任务列出候选疾病。" if paired_interactive else
+                                 "每个证据视图包含相同住院病例，评估目标保留源数据标签。"),
                 episodes=len(selected), turns=len(selected),
                 evidence=sum(len(ep["turns"][0]["evidence"]) for ep in episodes),
-                scorer="mimic_cdm_open", targets=len(selected),
-                limitations_en=("The source cohort contains only four pathologies. Unmapped or ambiguous "
-                                "free-text diagnoses need blinded clinical review. Examination text may "
-                                "reflect later care; no treatment quality is scored."),
-                limitations_zh=("源数据仅有四种疾病。未映射或含糊的自由文本诊断需要盲态临床复核。"
-                                "查体文本可能反映后续诊疗；不评分治疗质量。"),
+                scorer=variant if paired_interactive else "mimic_cdm_open", targets=len(selected),
+                limitations_en=("The cohort covers four pathologies. Examination text can reflect later care. "
+                                "Only the diagnosis is scored. Ambiguous diagnoses need blinded review."),
+                limitations_zh=("源数据仅含四种疾病。查体文本可能反映后续诊疗。仅评测诊断，"
+                                "含糊的诊断需要盲态临床复核。"),
             )
             problems = validate_dataset(folder)
             if problems:
                 raise ValueError(f"invalid generated dataset: {problems}")
         _write_json(out / "benchmark.json", {
-            "protocol": "mimic_cdm_open_v1", "seed": seed if ids is None else None,
+            "protocol": PAIRED_PROTOCOL if paired_interactive else "mimic_cdm_open_v1",
+            "seed": seed if ids is None else None,
             "sampling": "balanced_random" if ids is None else "explicit_ids",
             "per_class": per_class if ids is None else None, "episode_ids": selected,
             "excluded_admissions": len(excluded),
-            "variants": list(VARIANTS),
+            "variants": list(variants),
         })
     except BaseException:
         shutil.rmtree(out)
         raise
-    return {"cases": len(selected), "output": str(out), "variants": list(VARIANTS)}
+    return {"cases": len(selected), "output": str(out), "variants": list(variants)}
 
 
 # These are conservative lexical equivalents, not an open-world clinical judge.
@@ -228,7 +267,9 @@ def score_mimic_cdm_open(dataset, decisions: dict[str, list[dict]], *, histories
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Create matched open-answer MIMIC-CDM views")
+    parser = argparse.ArgumentParser(description="Create matched MIMIC-CDM benchmarks")
+    parser.add_argument("--paired-interactive", action="store_true",
+                        help="build classification and open_qa on the same interactive cases")
     parser.add_argument("--full-info", type=Path, required=True)
     parser.add_argument("--interactive", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
@@ -241,7 +282,8 @@ def main(argv=None) -> int:
     excluded = set(_read_benchmark_ids(args.exclude_benchmark)) if args.exclude_benchmark else set()
     print(json.dumps(build_benchmark(args.full_info, args.interactive, args.out,
                                      ids=args.ids, per_class=args.per_class,
-                                     seed=args.seed, exclude=excluded), indent=2))
+                                     seed=args.seed, exclude=excluded,
+                                     paired_interactive=args.paired_interactive), indent=2))
     return 0
 
 

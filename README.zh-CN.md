@@ -29,6 +29,8 @@ ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36
 ```
 
 医学影像问答可用 [SLAKE 四题小样本](datasets/slake_demo/DATASET_CARD.zh-CN.md)抽测 `ama chat`。
+通过 [MIMIC-CDM 合成示例](datasets/mimic_cdm_demo/README.md) 可离线验证分类和开放问答两条流程。
+两种模式分别生成轨迹，OpenQA 的语义正确性与四级风险也分别出报告。详见[评测指南](docs/ama-evaluation.md)。
 
 GitHub Actions 在发往 `main` 的 PR 和 `main` 更新时，使用 Python 3.11 运行确定性测试与 CLI 安装检查。
 CI 无需模型 API 密钥。
@@ -122,8 +124,8 @@ AutoMedBench findings-only 任务适配、已配置的 API 模型和轻量报告
 API 错误或调用上限终止当前样本，继续下一例；Ctrl-C 保存后停止整个批次。
 失败和缺失回答不会从评分分母中消失。部分失败时 CLI 返回非零状态，仍可独立 eval。
 
-`eval` 才读取参考答案和评分配置，只生成 `metrics.json`；
-评测前检查可见数据是否已改变。历史实验记录保留，但需要重新运行才能交给新评测器。
+按维度评测时，仅 Answer 读取参考答案。每次 `ama eval` 在 `RUN/evaluations/<evaluation_id>/`
+中分别保存 `config.json`、`results.jsonl` 和 `metrics.json`。原有评分器继续写入 `RUN/metrics.json`。
 详见 [字段说明](docs/ama-dataset.zh-CN.md)。
 
 模型原文保留在 `decisions.jsonl`，参考原文在数据集的 `targets.jsonl`，按样本和轮次 ID 对照。

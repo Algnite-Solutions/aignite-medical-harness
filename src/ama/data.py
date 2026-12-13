@@ -8,9 +8,12 @@ import json
 import os
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+if TYPE_CHECKING:
+    from .evaluation.schemas import EvaluationConfig
 
 
 def resolve_dataset_dir(value: str | Path) -> Path:
@@ -121,7 +124,7 @@ class EvalConfig(_Model):
 
 class Dataset:
     def __init__(self, folder: Path, info: DatasetInfo, episodes: list[Episode],
-                 targets: dict[str, TargetRecord], eval_config: EvalConfig | None) -> None:
+                 targets: dict[str, TargetRecord], eval_config: EvalConfig | EvaluationConfig | None) -> None:
         self.folder = folder
         self.info = info
         self.episodes = episodes
@@ -153,6 +156,28 @@ def _safe_file(dataset_dir: Path, file: str) -> bool:
     return resolved == dataset_dir.resolve() or dataset_dir.resolve() in resolved.parents
 
 
+def load_eval_config(path: Path) -> EvalConfig | EvaluationConfig:
+    """Read rules independently of answers. Keep legacy scorer configs intact."""
+    from .evaluation.schemas import EvaluationConfig
+
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(raw, dict) and raw.keys() & EvaluationConfig.model_fields.keys():
+        return EvaluationConfig.model_validate(raw)
+    return EvalConfig.model_validate(raw)
+
+
+def load_targets(path: Path) -> dict[str, TargetRecord]:
+    targets = {}
+    with path.open(encoding="utf-8") as stream:
+        for line in stream:
+            if line.strip():
+                rec = TargetRecord.model_validate_json(line)
+                if rec.id in targets:
+                    raise ValueError(f"duplicate target episode id: {rec.id}")
+                targets[rec.id] = rec
+    return targets
+
+
 def load_dataset(folder: Path, with_targets: bool = False) -> Dataset:
     """The run path reads only dataset.json and episodes.jsonl."""
     folder = Path(folder)
@@ -161,19 +186,9 @@ def load_dataset(folder: Path, with_targets: bool = False) -> Dataset:
         Episode.model_validate(json.loads(line))
         for line in (folder / "episodes.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()
     ]
-    targets: dict[str, TargetRecord] = {}
-    if with_targets:
-        tpath = folder / "targets.jsonl"
-        if tpath.exists():
-            for line in tpath.read_text(encoding="utf-8").splitlines():
-                if line.strip():
-                    rec = TargetRecord.model_validate(json.loads(line))
-                    if rec.id in targets:
-                        raise ValueError(f"duplicate target episode id: {rec.id}")
-                    targets[rec.id] = rec
-    eval_config = None
-    if with_targets and (folder / "eval.json").exists():
-        eval_config = EvalConfig.model_validate(json.loads((folder / "eval.json").read_text(encoding="utf-8")))
+    targets_file, rules_file = folder / "targets.jsonl", folder / "eval.json"
+    targets = load_targets(targets_file) if with_targets and targets_file.exists() else {}
+    eval_config = load_eval_config(rules_file) if with_targets and rules_file.exists() else None
     return Dataset(folder, info, episodes, targets, eval_config)
 
 

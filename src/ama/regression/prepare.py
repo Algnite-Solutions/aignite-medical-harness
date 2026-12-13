@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import shutil
 
-from ..data import load_dataset, validate_visible_files
+from ..data import EvalConfig, load_dataset, validate_visible_files
 from ..importers.mimic_cdm import PATHOLOGIES, load_cases
 from ..importers.mimic_cdm_benchmark import INSTRUCTIONS, VARIANTS
 from .config import REGISTRY, SAMPLE_LOCKS, CDM_RECONSTRUCTED_VERSION, RegressionError
@@ -35,7 +35,7 @@ def frozen_selection(source, benchmark, suite, source_lock, manifest=None, trust
         require(source_sha == SAMPLE_LOCKS[benchmark], 'source_lock_drift')
     ds = load_dataset(source, with_targets=True)
     validate_visible_files(ds)
-    require(ds.eval_config is not None and ds.eval_config.scorer == spec.scorer, 'scorer_mismatch')
+    require(isinstance(ds.eval_config, EvalConfig) and ds.eval_config.scorer == spec.scorer, 'scorer_mismatch')
     require(all(len(v) == len(set(v)) for v in ds.info.splits.values()), 'source_scope_invalid')
     if benchmark == 'mimic-cxr':
         require(manifest is not None, 'manifest_not_configured')

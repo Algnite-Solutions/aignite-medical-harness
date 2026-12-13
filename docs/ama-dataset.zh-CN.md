@@ -7,8 +7,8 @@
 | `dataset.json` | schema、名称、split | run、chat 和 eval |
 | `episodes.jsonl` | 每行一个样本及其轮次、材料 | run、chat 和 eval |
 | `instructions.txt` | 全局任务说明 | run 和 chat |
-| `targets.jsonl` | 每轮参考答案 | 仅评测 |
-| `eval.json` | 评分器和评分规则 | 仅评测 |
+| `targets.jsonl` | 每题参考答案和评测器 | 仅 Answer 维度或原有评分器 |
+| `eval.json` | [评测维度和 Judge](ama-evaluation.md) 或原有评分器和规则 | 仅评测 |
 | `provenance.jsonl` | 原始来源定位 | 运行器不读取 |
 
 `dataset.json`：

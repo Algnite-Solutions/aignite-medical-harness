@@ -5,7 +5,7 @@ These are preparation-only helpers. Input preflight must use inputs.py instead.
 from pathlib import Path
 import hashlib
 import json
-from ..data import load_dataset, validate_dataset
+from ..data import EvalConfig, load_dataset, validate_dataset
 from ..runner import LEGACY_DECISION_PROMPT as DECISION_PROMPT
 from ..importers.mimic_cxr import safe_path
 
@@ -112,7 +112,7 @@ def verify_snapshot(dataset_dir: Path, manifest_path: Path, lock: dict) -> dict:
     images = sum(bool(e.file) for ep in episodes for e in ep.turns[0].evidence)
     if images != lock['images'] or set(dataset.targets) != {ep.id for ep in episodes}:
         raise ValueError('snapshot image count or target coverage mismatch')
-    if dataset.eval_config is None or dataset.eval_config.scorer != lock['scorer']:
+    if not isinstance(dataset.eval_config, EvalConfig) or dataset.eval_config.scorer != lock['scorer']:
         raise ValueError('snapshot scorer mismatch')
     return {'snapshot': lock['snapshot'], 'verified_files': len(files),
             'episodes': len(episodes), 'images': images, 'sha256_mismatches': 0}
