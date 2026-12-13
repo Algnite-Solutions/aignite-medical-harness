@@ -15,7 +15,7 @@ from typing import Any
 from ..data import Dataset
 from .base import BaseScorer, Decisions
 from .closed_qa_choice import ChoiceEvaluator
-from .schemas import EpisodeEvaluation, RateMetric, ScorerReport, TurnEvaluation
+from .schemas import EpisodeEvaluation, RateMetric, EvaluationReport, TurnEvaluation
 from .turns import iter_turns, validate_labels
 
 SCORER = "classification_top1"
@@ -29,7 +29,6 @@ class ClassificationScorer(BaseScorer):
     """Resolve labels to their canonical spelling before scoring a single choice."""
 
     name = SCORER
-    primary_metric = "accuracy"
 
     def answer_text(self, answer: object) -> str:
         """Accept a plain label or an object containing only the label."""
@@ -39,7 +38,7 @@ class ClassificationScorer(BaseScorer):
 
     def score(
         self, dataset: Dataset, decisions: Decisions, *, histories: Mapping[str, Any] | None = None,
-    ) -> ScorerReport:
+    ) -> EvaluationReport:
         """Score one label per episode using the vocabulary in eval.json."""
         rules = dataset.eval_config.rules if dataset.eval_config else {}
         labels = validate_labels(rules.get("labels"))
@@ -63,7 +62,7 @@ class ClassificationScorer(BaseScorer):
             pred = vocabulary.get(key) if row["termination"] == "completed" else None
             result = evaluator.evaluate(pred or "", reference, options=labels)
             turn = TurnEvaluation.from_row(
-                row, self.primary_metric, {evaluator.name: result},
+                row, {evaluator.name: result},
                 predicted_label=pred, reference_label=reference, answer_is_object=is_object,
             )
             per[eid] = EpisodeEvaluation(turns=[turn])

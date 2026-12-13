@@ -6,14 +6,14 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..data import Dataset
-from .base import BaseEvaluator, BaseScorer, Decisions
-from .schemas import EpisodeEvaluation, EvaluationResult, ScorerReport, TurnEvaluation
+from .base import BaseMetric, BaseScorer, Decisions
+from .schemas import EpisodeEvaluation, EvaluationResult, EvaluationReport, TurnEvaluation
 from .turns import iter_turns, validate_labels
 
 SCORER = "closed_qa_choice"
 
 
-class ChoiceEvaluator(BaseEvaluator):
+class ChoiceEvaluator(BaseMetric):
     """A wrong option is valid. A blank or out-of-vocabulary answer is invalid."""
 
     name = "accuracy"
@@ -29,11 +29,10 @@ class ClosedQAChoiceScorer(BaseScorer):
     """Count exact option matches over all expected turns."""
 
     name = SCORER
-    primary_metric = "accuracy"
 
     def score(
         self, dataset: Dataset, decisions: Decisions, *, histories: Mapping[str, Any] | None = None,
-    ) -> ScorerReport:
+    ) -> EvaluationReport:
         """Accept a plain option or a single-key answer.choice object."""
         evaluator = ChoiceEvaluator()
         per = {episode.id: EpisodeEvaluation() for episode in dataset.episodes}
@@ -48,7 +47,7 @@ class ClosedQAChoiceScorer(BaseScorer):
             if row["termination"] != "completed" or not isinstance(choice, str):
                 choice = ""
             result = evaluator.evaluate(choice, gold["choice"], options=options)
-            turn = TurnEvaluation.from_row(row, self.primary_metric, {evaluator.name: result})
+            turn = TurnEvaluation.from_row(row, {evaluator.name: result})
             failed = row["termination"] not in {"completed", "invalid_decision"}
             turn.metrics["execution_failed"] = failed
             failures += failed

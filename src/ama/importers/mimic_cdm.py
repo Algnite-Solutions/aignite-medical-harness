@@ -17,7 +17,7 @@ from uuid import uuid4
 
 from ..data import Dataset
 from ..dataset_card import write_dataset_cards
-from ..evaluation import BaseScorer, ChoiceEvaluator, LLMJudge, RateMetric, ScorerReport, score_open_qa
+from ..evaluation import BaseScorer, ChoiceEvaluator, LLMJudge, RateMetric, EvaluationReport, score_open_qa
 from ..evaluation.base import Decisions
 from ..evaluation.turns import iter_turns
 from ..tools import Tool, ToolResult
@@ -305,7 +305,6 @@ class MimicCDMScorer(BaseScorer):
     """Keep four-way diagnosis accuracy primary and score diagnosis text separately."""
 
     name = "mimic_cdm"
-    primary_metric = "diagnosis_accuracy"
     supports_judge = True
 
     def answer_text(self, answer: object) -> str:
@@ -317,7 +316,7 @@ class MimicCDMScorer(BaseScorer):
     def score(
         self, dataset: Dataset, decisions: Decisions, *, histories: Mapping[str, Any] | None = None,
         judge: LLMJudge | None = None, judge_with_image: bool = False,
-    ) -> ScorerReport:
+    ) -> EvaluationReport:
         """Use only answer.diagnosis. The targets contain no reference treatment plan."""
         for episode in dataset.episodes:
             target = dataset.targets.get(episode.id)
@@ -338,10 +337,9 @@ class MimicCDMScorer(BaseScorer):
             pred = self.answer_text(answer).strip().casefold() if row["termination"] == "completed" else ""
             result = choice.evaluate(pred, wanted, options=PATHOLOGIES)
             turn = text.per_episode[eid].turns[0]
-            turn.primary_score = result.score
             turn.valid_answer = result.valid_answer
-            turn.evaluators[self.primary_metric] = result
-            turn.metrics[self.primary_metric] = result.score
+            turn.evaluators["diagnosis_accuracy"] = result
+            turn.metrics["diagnosis_accuracy"] = result.score
             turn.metadata.update(reference_label=wanted, predicted_label=pred or None, answer_is_object=structured)
             per_pathology[wanted]["correct"] += int(result.score)
             per_pathology[wanted]["total"] += 1

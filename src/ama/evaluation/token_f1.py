@@ -4,11 +4,11 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
-from .base import BaseEvaluator
+from .base import BaseMetric
 from .schemas import EvaluationResult
 
 
-class TokenF1Evaluator(BaseEvaluator):
+class TokenF1Evaluator(BaseMetric):
     """Evaluate token-level F1 using multiset overlap on normalized strings.
 
     Formula: 2 * |pred & ref| / (|pred| + |ref|) over whitespace tokens.

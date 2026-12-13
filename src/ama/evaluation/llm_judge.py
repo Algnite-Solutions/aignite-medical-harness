@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ..model import image as image_part
-from .base import BaseEvaluator
+from .base import BaseMetric
 from .schemas import EvaluationResult
 
 JudgeMode = Literal["rubric", "medval_risk"]
@@ -78,7 +78,7 @@ def _extract_reason(payload: dict[str, Any]) -> str:
     return reason
 
 
-class LLMJudge(BaseEvaluator):
+class LLMJudge(BaseMetric):
     """Score an answer using optional question and image context."""
 
     name = "llm_judge"

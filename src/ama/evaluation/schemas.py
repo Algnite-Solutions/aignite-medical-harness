@@ -1,9 +1,9 @@
 """Shared Pydantic data contracts for AMA evaluators and scorers."""
 from __future__ import annotations
 
-from typing import Any, Self
+from typing import Any
 
-from pydantic import BaseModel, Field, computed_field, model_validator
+from pydantic import BaseModel, Field, computed_field
 
 
 class RateMetric(BaseModel):
@@ -23,7 +23,7 @@ AggregateValue = RateMetric | int | bool | dict[str, RateMetric | int | None] | 
 
 
 class EvaluationResult(BaseModel):
-    """Unified output returned by every BaseEvaluator implementation."""
+    """Unified output returned by every BaseMetric implementation."""
 
     score: float = Field(ge=0.0, le=1.0)
     valid_answer: bool
@@ -39,14 +39,13 @@ class TurnEvaluation(BaseModel):
     submitted: bool
     valid_answer: bool
     strict_output_compliance: bool | None = None
-    primary_score: float = Field(ge=0.0, le=1.0)
     metrics: dict[str, float | bool | None] = Field(default_factory=dict)
     evaluators: dict[str, EvaluationResult] = Field(default_factory=dict)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     @classmethod
     def from_row(
-        cls, row: dict[str, Any], primary: str, results: dict[str, EvaluationResult],
+        cls, row: dict[str, Any], results: dict[str, EvaluationResult],
         **metadata: Any,
     ) -> Self:
         """Reuse the runner's protocol validation independently of answer correctness."""
@@ -54,9 +53,8 @@ class TurnEvaluation(BaseModel):
             turn_id=row["turn_id"],
             termination=row["termination"],
             submitted=row.get("decision") is not None,
-            valid_answer=results[primary].valid_answer,
+            valid_answer=all(r.valid_answer for r in results.values()),
             strict_output_compliance=(row.get("output_validation") or {}).get("strict_compliance"),
-            primary_score=results[primary].score,
             metrics={name: result.score for name, result in results.items()},
             evaluators=results,
             metadata=metadata,
@@ -70,16 +68,9 @@ class EpisodeEvaluation(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-class ScorerReport(BaseModel):
-    """Dataset-level report with one explicit primary metric."""
+class EvaluationReport(BaseModel):
+    """Dataset-level report with separately aggregated metrics."""
 
     scorer: str
-    primary_metric: str
     per_episode: dict[str, EpisodeEvaluation]
     aggregate: dict[str, AggregateValue]
-
-    @model_validator(mode="after")
-    def check_primary_metric(self) -> Self:
-        if not isinstance(self.aggregate.get(self.primary_metric), RateMetric):
-            raise ValueError("primary_metric must identify an aggregate rate")
-        return self

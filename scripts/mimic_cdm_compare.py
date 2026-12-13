@@ -16,7 +16,7 @@ def _read(path: Path) -> dict:
 def _correct(episode: dict) -> bool:
     """Read the single top-1 classification outcome for an admission."""
     turn, = episode["turns"]
-    score = turn["primary_score"]
+    score = turn["metrics"]["accuracy"]
     if score not in (0.0, 1.0):
         raise ValueError("expected a binary classification score")
     return score == 1.0
@@ -95,7 +95,7 @@ def compare_runs(runs: dict[str, dict[str, Path]]) -> dict:
                 timeout = manifest["timeout"]
             if manifest["timeout"] != timeout:
                 raise ValueError("request timeouts differ across runs")
-            if metrics["scored"].get("primary_metric") != "accuracy":
+            if "accuracy" not in metrics["scored"]["aggregate"]:
                 raise ValueError(f"expected classification accuracy: {folder}")
             per = metrics["scored"]["per_episode"]
             if set(per) != set(ids):

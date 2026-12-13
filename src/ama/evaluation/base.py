@@ -6,12 +6,12 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..data import Dataset
-from .schemas import AggregateValue, EpisodeEvaluation, EvaluationResult, RateMetric, ScorerReport
+from .schemas import AggregateValue, EpisodeEvaluation, EvaluationResult, RateMetric, EvaluationReport
 
 Decisions = Mapping[str, list[dict[str, Any]]]
 
 
-class BaseEvaluator(ABC):
+class BaseMetric(ABC):
     """Evaluate one prediction against one reference."""
 
     name: str
@@ -25,7 +25,6 @@ class BaseScorer(ABC):
     """Score a dataset, counting missing or failed predictions in the denominator."""
 
     name: str
-    primary_metric: str
     supports_judge: bool = False
 
     def answer_text(self, answer: object) -> str:
@@ -35,7 +34,7 @@ class BaseScorer(ABC):
     @abstractmethod
     def score(
         self, dataset: Dataset, decisions: Decisions, *, histories: Mapping[str, Any] | None = None,
-    ) -> ScorerReport:
+    ) -> EvaluationReport:
         """Return a typed report for all expected turns."""
 
     def __call__(self, dataset: Dataset, decisions: Decisions, **kwargs: Any) -> dict[str, Any]:
@@ -46,21 +45,13 @@ class BaseScorer(ABC):
         self,
         per_episode: dict[str, EpisodeEvaluation],
         aggregate: dict[str, AggregateValue],
-        *,
-        primary_metric: str | None = None,
-    ) -> ScorerReport:
-        """Use the same population for primary scores, answer validity and submission."""
+    ) -> EvaluationReport:
+        """Aggregate each metric over its own eligible turns."""
         turns = [turn for episode in per_episode.values() for turn in episode.turns]
         total = len(turns)
-        primary = self.primary_metric if primary_metric is None else primary_metric
-        return ScorerReport(
-            scorer=self.name,
-            primary_metric=primary,
-            per_episode=per_episode,
-            aggregate={
-                **aggregate,
-                primary: RateMetric(num=sum(t.primary_score for t in turns), den=total),
-                "valid_answer_rate": RateMetric(num=sum(t.valid_answer for t in turns), den=total),
-                "completion": RateMetric(num=sum(t.submitted for t in turns), den=total),
-            },
-        )
+        for name in {key for turn in turns for key in turn.evaluators}:
+            group = [turn for turn in turns if name in turn.metrics]
+            aggregate[name] = RateMetric(num=sum(t.metrics[name] or 0.0 for t in group), den=len(group))
+        aggregate["valid_answer_rate"] = RateMetric(num=sum(t.valid_answer for t in turns), den=total)
+        aggregate["completion"] = RateMetric(num=sum(t.submitted for t in turns), den=total)
+        return EvaluationReport(scorer=self.name, per_episode=per_episode, aggregate=aggregate)

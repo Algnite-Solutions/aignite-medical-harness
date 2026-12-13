@@ -7,17 +7,18 @@ from pathlib import Path
 from typing import Any
 
 from ..data import Dataset, Turn
-from .base import BaseEvaluator, BaseScorer, Decisions
+from .evaluator import Evaluator
+from .base import BaseMetric, BaseScorer, Decisions
 from .closed_qa_choice import ChoiceEvaluator
 from .exact_match import ExactMatchEvaluator
 from .llm_judge import LLMJudge
-from .schemas import AggregateValue, EpisodeEvaluation, EvaluationResult, RateMetric, ScorerReport, TurnEvaluation
+from .schemas import AggregateValue, EpisodeEvaluation, EvaluationResult, RateMetric, EvaluationReport, TurnEvaluation
 from .text import normalize_answer, normalize_open_answer
 from .token_f1 import TokenF1Evaluator
 from .turns import iter_turns, validate_labels
 
 SCORER = "open_qa"
-DEFAULT_EVALUATORS: dict[str, BaseEvaluator] = {
+DEFAULT_EVALUATORS: dict[str, BaseMetric] = {
     "exact_match": ExactMatchEvaluator(),
     "token_f1": TokenF1Evaluator(),
 }
@@ -36,7 +37,6 @@ class OpenQAScorer(BaseScorer):
     """Average each evaluator over all expected turns, including missing predictions."""
 
     name = SCORER
-    primary_metric = "exact_match"
     supports_judge = True
 
     def score(
@@ -45,13 +45,12 @@ class OpenQAScorer(BaseScorer):
         decisions: Decisions,
         *,
         histories: Mapping[str, Any] | None = None,
-        evaluators: Mapping[str, BaseEvaluator] | None = None,
-        primary_metric: str | None = None,
+        evaluators: Mapping[str, BaseMetric] | None = None,
         answer_text: Callable[[object], str] | None = None,
         judge: LLMJudge | None = None,
         judge_with_image: bool = False,
-    ) -> ScorerReport:
-        """Use exact match by default. Custom sets without it must name their primary metric.
+    ) -> EvaluationReport:
+        """Evaluate the selected metrics independently.
 
         Evaluator names must be distinct from the report's built-in metrics.
         For rescoring, use the dataset scorer's text extraction unless the caller
@@ -76,9 +75,7 @@ class OpenQAScorer(BaseScorer):
             if count > 1:
                 raise ValueError(f"duplicate metric name: {name!r}")
 
-        primary = self.primary_metric if primary_metric is None else primary_metric
-        if primary not in active:
-            raise ValueError(f"primary_metric {primary!r} must name an active evaluator")
+        evaluator = Evaluator(active.values())
         choice = ChoiceEvaluator()
         turns = {(ep.id, turn.id): turn for ep in dataset.episodes for turn in ep.turns}
         per = {ep.id: EpisodeEvaluation() for ep in dataset.episodes}
@@ -100,10 +97,10 @@ class OpenQAScorer(BaseScorer):
                 selected = choice.evaluate(pred, gold, options=options)
                 if not selected.valid_answer:
                     pred = ""
-            results = {name: evaluator.evaluate(pred, gold) for name, evaluator in active.items()}
+            results = evaluator.evaluate(pred, gold)
             if is_binary:
                 results["binary_accuracy"] = selected
-            entry = TurnEvaluation.from_row(row, primary, results)
+            entry = TurnEvaluation.from_row(row, results)
             per[eid].turns.append(entry)
             if is_binary:
                 entry.metadata["question_type"] = "binary"
@@ -139,7 +136,7 @@ class OpenQAScorer(BaseScorer):
             return RateMetric(num=sum(t.metrics[name] or 0.0 for t in group), den=len(group))
 
         aggregate: dict[str, AggregateValue] = {
-            name: mean(name, binary + opened) for name in active if name != primary
+            name: mean(name, binary + opened) for name in active
         }
         if options is not None:
             aggregate["binary_accuracy"] = mean("binary_accuracy", binary)
@@ -148,7 +145,7 @@ class OpenQAScorer(BaseScorer):
         if judge is not None:
             aggregate[judge.name] = mean(judge.name, opened)
             aggregate["llm_judge_parse_rate"] = RateMetric(num=parsed, den=attempted)
-        return self._report(per, aggregate, primary_metric=primary)
+        return self._report(per, aggregate)
 
 
 score_open_qa = OpenQAScorer()

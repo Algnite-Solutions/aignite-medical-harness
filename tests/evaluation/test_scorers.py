@@ -7,7 +7,7 @@ import pytest
 from ama.data import load_dataset
 from ama.evaluation import (
     BaseScorer, EpisodeEvaluation, ExactMatchEvaluator, LLMJudge, OpenQAScorer,
-    RateMetric, ScorerReport, TurnEvaluation,
+    RateMetric, EvaluationReport, TurnEvaluation,
 )
 from ama.scorer import REGISTRY
 from tests.support.data import write_dataset
@@ -47,9 +47,9 @@ def test_scorer_contract(tmp_path, name, primary, target, wrong, rules):
     assert isinstance(scorer, BaseScorer)
     report = scorer.score(dataset, decisions)
 
-    assert isinstance(report, ScorerReport)
+    assert isinstance(report, EvaluationReport)
     assert report.scorer == scorer.name == name
-    assert report.primary_metric == scorer.primary_metric == primary
+    assert "primary_metric" not in report.model_dump()
     assert set(report.per_episode) == set(ids)
     for metric, count in ((primary, 1), ("valid_answer_rate", 2), ("completion", 3)):
         rate = report.aggregate[metric]
@@ -64,8 +64,8 @@ def test_scorer_contract(tmp_path, name, primary, target, wrong, rules):
         assert turn.turn_id == "t1"
         assert turn.submitted == (eid != "missing")
         assert turn.valid_answer == (eid in {"correct", "wrong"})
-        assert turn.primary_score == (1.0 if eid == "correct" else 0.0)
-        assert turn.primary_score == turn.metrics[primary] == turn.evaluators[primary].score
+        assert turn.metrics[primary] == (1.0 if eid == "correct" else 0.0)
+        assert turn.metrics[primary] == turn.evaluators[primary].score
 
     correct = report.per_episode["correct"].turns[0]
     assert correct.termination == "completed"
@@ -95,6 +95,6 @@ def test_open_qa_rejects_metric_collisions_before_judging(tmp_path, name, primar
     model = FakeModel('{"verdict": "incorrect"}')
 
     with pytest.raises(ValueError, match=name):
-        OpenQAScorer().score(dataset, decisions, evaluators=evaluators, primary_metric=primary,
+        OpenQAScorer().score(dataset, decisions, evaluators=evaluators,
                              judge=LLMJudge(model))
     assert not model.requests

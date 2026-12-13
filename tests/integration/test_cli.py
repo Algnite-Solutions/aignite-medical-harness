@@ -349,9 +349,9 @@ def test_shared_task_metrics_from_eval_json(tmp_path, scorer, rules, target, hit
 
 def test_open_qa_accepts_custom_evaluator(tmp_path):
     from ama.data import load_dataset
-    from ama.evaluation import BaseEvaluator, EvaluationResult, TokenF1Evaluator, score_open_qa
+    from ama.evaluation import BaseMetric, EvaluationResult, TokenF1Evaluator, score_open_qa
 
-    class SubstringJudge(BaseEvaluator):
+    class SubstringJudge(BaseMetric):
         name = "substring"
 
         def evaluate(self, prediction: str, reference: str, **context) -> EvaluationResult:
@@ -364,11 +364,8 @@ def test_open_qa_accepts_custom_evaluator(tmp_path):
     ds = load_dataset(tmp_path, with_targets=True)
     decisions = {"ep1": [{"turn_id": "t1", "decision": {"answer": "acute pneumonia"}, "termination": "completed"}]}
     evaluators = {"token_f1": TokenF1Evaluator(), judge.name: judge}
-    with pytest.raises(ValueError, match="primary_metric"):
-        score_open_qa(ds, decisions, evaluators=evaluators)
-    result = score_open_qa(ds, decisions, evaluators=evaluators, primary_metric=judge.name)
+    result = score_open_qa(ds, decisions, evaluators=evaluators)
     assert result["scorer"] == "open_qa"
-    assert result["primary_metric"] == judge.name
-    assert result["per_episode"]["ep1"]["turns"][0]["primary_score"] == 1.0
+    assert "primary_metric" not in result
     assert result["per_episode"]["ep1"]["turns"][0]["metrics"][judge.name] == 1.0
     assert result["aggregate"][judge.name] == {"num": 1.0, "den": 1, "value": 1.0}

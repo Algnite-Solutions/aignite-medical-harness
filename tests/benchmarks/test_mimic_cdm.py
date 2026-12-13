@@ -103,7 +103,7 @@ def test_eval_judge_scores_only_diagnosis_and_preserves_accuracy(diagnosis_run, 
     assert main(["eval", str(diagnosis_run), "--judge-model", "fake-judge"]) == 0
     scored = json.loads((diagnosis_run / "metrics.json").read_text())["scored"]
     assert scored["scorer"] == "mimic_cdm"
-    assert scored["primary_metric"] == "diagnosis_accuracy"
+    assert "primary_metric" not in scored
     aggregate = scored["aggregate"]
     assert aggregate["diagnosis_accuracy"]["value"] == 0.5
     assert aggregate["treatment_scored"] is False
@@ -122,7 +122,7 @@ def test_eval_open_qa_scores_diagnosis_text(diagnosis_run):
     assert main(["eval", str(diagnosis_run), "--scorer", "open_qa"]) == 0
     scored = json.loads((diagnosis_run / "metrics.json").read_text())["scored"]
     assert scored["scorer"] == "open_qa"
-    assert scored["primary_metric"] == "exact_match"
+    assert "primary_metric" not in scored
     assert scored["aggregate"]["exact_match"] == {"num": 1, "den": 2, "value": 0.5}
     # The second prediction shares one of its two tokens with the one-token reference.
     assert scored["aggregate"]["token_f1"]["value"] == pytest.approx((1 + 2 / 3) / 2)
@@ -139,7 +139,7 @@ def test_explicit_mimic_scorer_reads_diagnosis_without_mimic_default(diagnosis_r
 
     assert main(["eval", str(diagnosis_run), "--scorer", "mimic_cdm"]) == 0
     scored = json.loads((diagnosis_run / "metrics.json").read_text())["scored"]
-    assert scored["primary_metric"] == "diagnosis_accuracy"
+    assert "primary_metric" not in scored
     assert scored["aggregate"]["diagnosis_accuracy"]["value"] == 0.5
     assert scored["aggregate"]["exact_match"]["value"] == 0.5
 

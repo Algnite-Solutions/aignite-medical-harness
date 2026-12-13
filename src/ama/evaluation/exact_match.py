@@ -3,11 +3,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from .base import BaseEvaluator
+from .base import BaseMetric
 from .schemas import EvaluationResult
 
 
-class ExactMatchEvaluator(BaseEvaluator):
+class ExactMatchEvaluator(BaseMetric):
     """Evaluate exact match between normalized strings.
 
     Return 1.0 for a non-blank exact match and 0.0 otherwise.

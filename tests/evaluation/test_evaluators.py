@@ -3,7 +3,7 @@
 import pytest
 
 from ama.evaluation import (
-    BaseEvaluator,
+    BaseMetric,
     ChoiceEvaluator,
     EvaluationResult,
     ExactMatchEvaluator,
@@ -31,7 +31,7 @@ from tests.support.fakes import FakeModel
     ],
 )
 def test_evaluator_contract(evaluator, context, prediction, expected_score, expected_valid):
-    assert isinstance(evaluator, BaseEvaluator)
+    assert isinstance(evaluator, BaseMetric)
     result = evaluator.evaluate(prediction, "left lung", **context)
 
     assert isinstance(result, EvaluationResult)
