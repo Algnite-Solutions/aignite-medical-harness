@@ -123,7 +123,15 @@ API 错误或调用上限终止当前样本，继续下一例；Ctrl-C 保存后
 失败和缺失回答不会从评分分母中消失。部分失败时 CLI 返回非零状态，仍可独立 eval。
 
 `eval` 才读取参考答案和评分配置，只生成 `metrics.json`；
-评测前检查可见数据是否已改变。历史实验记录保留，但需要重新运行才能交给新评测器。
+评测前检查可见数据是否已改变。自由作答协议一致的记录可以重新评测，展示过四个候选项的 CDM 实验需重新推理。
+
+`eval.json` 或 `--scorer` 选择评测配置。各项指标在 `scored.aggregate` 中独立记录总分、分母和均值，不设主次。
+
+- `classification` 在合法标签集合中匹配单个答案，供 Symptom2Disease、单选题和 Yes/No 题使用。
+- `keyword_match` 匹配开放回答中的关键词。[MIMIC-CDM](docs/mimic-cdm-open-benchmark.md) 使用诊断同义词表，否定或同时命中多个病种时记零分。
+- `ama eval RUN --judge-model MODEL` 为开放回答增加 `llm_judge`，跳过二元题。默认使用 `rubric`，四级风险模式使用 `--judge-mode medval_risk`。[VQA-RAD](docs/vqa-rad.md) 需额外指定 `--scorer open_qa`。
+
+新增指标时实现 `BaseMetric.evaluate`，将实例交给 `Evaluator`。例如 `Evaluator([KeywordMatch(), LLMJudge(model)])` 会在调用 `evaluate(prediction, reference, question=question)` 时分别返回两项结果。
 详见 [字段说明](docs/ama-dataset.zh-CN.md)。
 
 模型原文保留在 `decisions.jsonl`，参考原文在数据集的 `targets.jsonl`，按样本和轮次 ID 对照。

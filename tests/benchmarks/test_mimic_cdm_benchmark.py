@@ -120,6 +120,19 @@ def paired_runs(tmp_path: Path, benchmark_dir: Path) -> dict[str, dict[str, Path
     return matrix
 
 
+def test_comparison_preserves_medval_and_keyword_scores(paired_runs, monkeypatch):
+    run = paired_runs["model-a"]["hpi"]
+    judge = FakeModel('{"risk_level": 3, "error_type": "diagnosis", "reason": "different disease"}')
+    monkeypatch.setattr(Model, "from_config", lambda *args, **kwargs: judge)
+    assert ama_main(["eval", str(run), "--judge-model", "fake", "--judge-mode", "medval_risk"]) == 0
+    report = compare_runs(paired_runs)
+    result = report["results"]["model-a"]["hpi"]
+    assert result["keyword_match"]["value"] == 0.5
+    assert result["llm_judge"]["value"] == (1 + 0.25) / 2
+    assert result["llm_judge_parse_rate"]["den"] == len(judge.requests) == 1
+    assert report["paired"]["model-a"]["interactive_vs_hpi"]["left_only"] == 1
+
+
 def test_paired_comparison_separates_model_and_tool_effects(paired_runs):
     matrix = paired_runs
     report = compare_runs(matrix)

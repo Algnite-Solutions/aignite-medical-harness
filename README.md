@@ -191,6 +191,25 @@ references stay in the dataset's `targets.jsonl`. Caption-word and concept-ID ov
 Compatible historical runs remain evaluable; metrics absent from their output contract are null.
 Provenance never enters model input.
 
+### Shared answer metrics
+
+`eval.json` and `--scorer` select an evaluator configuration. Each metric has its own
+`num`, `den` and `value` in `scored.aggregate` and a score in each eligible turn's
+`metrics`. No metric takes priority.
+
+- `classification` checks one normalized label against a vocabulary. Symptom2Disease,
+  `classification_top1`, `closed_qa_choice` and binary QA share it.
+- `keyword_match` checks phrases in open answers. [MIMIC-CDM](docs/mimic-cdm-open-benchmark.md)
+  supplies a diagnosis vocabulary with synonyms and rejects ambiguous matches.
+- `ama eval RUN --judge-model MODEL` adds `llm_judge` for open answers, skipping
+  binary turns. The default mode is `rubric`. Select `--judge-mode medval_risk`
+  for four-level risk scoring. Use `--scorer open_qa` to opt into this flow for
+  [VQA-RAD](docs/vqa-rad.md).
+
+For a new metric, implement `BaseMetric.evaluate` and pass the instance to
+`Evaluator`. For example, `Evaluator([KeywordMatch(), LLMJudge(model)])` returns
+both scores through `evaluate(prediction, reference, question=question)`.
+
 AntAngelMed2 endpoints without a server tool parser can opt into
 `"tool_call_parser": "antangel"` in their model configuration. This sends tool definitions with
 `tool_choice: "none"` (verified on the configured AntAngel endpoint) and parses the model's raw

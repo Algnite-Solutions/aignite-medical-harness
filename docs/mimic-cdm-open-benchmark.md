@@ -8,10 +8,10 @@ This protocol separates three questions on the **same admissions**:
 | Interactive | HPI, then examination/labs/imaging through tools | Benefit and cost of evidence acquisition |
 | Full info | All source evidence in one observation; no tools | Diagnostic ability with complete evidence |
 
-All three prompts ask for one diagnosis in `answer.label` from four named choices
-(appendicitis, cholecystitis, diverticulitis, pancreatitis). The default scorer is
-`classification_top1`. The original imported datasets `mimic_cdm_interactive` and
-`mimic_cdm_full_info` use `answer.diagnosis` and the `mimic_cdm` scorer.
+All three views request one free-text diagnosis in `answer.diagnosis`. The prompts
+omit the four candidate labels. Only evaluation uses the source pathology and
+its synonyms. The three views select `mimic_cdm_open`. The source imports select
+`mimic_cdm`. Both use the same keyword metric and optional judge.
 
 ## Create a fixed, paired cohort
 
@@ -70,7 +70,7 @@ PYTHONPATH=src python3 -m scripts.mimic_cdm_batch \
 Repeat for the other models. Each batch writes `batch.json` and a standard evaluated
 run in `merged/`; raw one-case runs stay in `shards/`. Repeat a command to retry
 failed cases after a quota reset. Do not treat transport failures as diagnostic mistakes.
-Report both accuracy over all selected cases and completion/transport failures.
+Report keyword matches over all selected cases alongside completion and transport failures.
 To compare two completed models at a time:
 
 ```bash
@@ -91,29 +91,38 @@ paired outcomes as:
 - **Harness gain:** compare interactive against HPI for each model.
 - **Evidence gap:** compare full-info against interactive for each model.
 
-The comparison reports `accuracy` over all selected cases. A completed prediction
-must match the reference label after case folding and whitespace normalization.
-A bare string is accepted too. Check `valid_answer_rate`, `completion`, and
-`output_quality` separately to distinguish invalid labels, missing decisions,
-and protocol compliance.
+The paired tables use the binary `keyword_match` outcome for each admission.
+The metric accepts a single recognized diagnosis or synonym matching the source
+group. A negated mention, multiple candidate groups, no match or a missing answer
+scores zero. Inspect `turn.metadata.keyword_match.status` for ambiguous and
+unmapped answers. These conservative rules can miss valid paraphrases.
+Each view reports its own `keyword_match`, `valid_answer_rate`, `completion`,
+`output_quality` and any requested judge results.
 
-## Optional diagnosis text scoring
+## Optional diagnosis judging
 
-For either the three benchmark views or the original imported datasets, use
-`ama eval RUN --scorer open_qa` to compute exact match and token F1 on the diagnosis.
-To add a model judge, run `ama eval RUN --scorer open_qa --judge-model MODEL` in
-an environment authorized for the data. The judge receives the predicted and
-reference diagnoses and an optional question. Treatment plans remain unscored.
+Run only with a model authorized to receive the case text. The judge receives
+the question, reference and candidate diagnoses. Treatment plans are excluded.
+Choose one mode per evaluation.
 
-Each evaluation overwrites `RUN/metrics.json`. Keep a copy of the default report
-before rescoring. Paired comparisons require the current classification report
-with `primary_metric` set to `accuracy`. Regenerate older reports with `ama eval RUN`.
+```bash
+ama eval RUN --judge-model MODEL --judge-mode rubric
+ama eval RUN --judge-model MODEL --judge-mode medval_risk
+```
+
+Each call replaces `RUN/metrics.json`. The default CDM evaluator keeps
+`keyword_match` alongside `llm_judge`. Normalized exact and empty predictions
+score 1 and 0 respectively without a model call. `llm_judge_parse_rate` counts
+only attempted judgments. Failed judgments have a null turn score and contribute
+zero to the mean. The paired comparison requires the three matched benchmark
+views from the frozen batch protocol. Re-evaluate compatible free-text runs
+before comparison. Runs that displayed four choices require fresh inference.
 
 ## Seed-42 pilot results (100 admissions, 2026-10-02)
 
-This historical pilot asked for a free-text `answer.diagnosis` without listing
-candidate labels. Its lexical matching scores predate the current four-choice
-protocol and should be reported separately.
+This historical pilot also asked for a free-text `answer.diagnosis`. The
+numbers below are the original lexical scores. They have not been recomputed
+with the current keyword rules or a judge.
 
 The fixed cohort has 25 admissions from each of four source pathology groups.
 All three models saw the same admissions in the same order across HPI,

@@ -6,7 +6,7 @@ Source: [BoKelvin/SLAKE](https://huggingface.co/datasets/BoKelvin/SLAKE), pinned
 
 The importer preserves the English train/validation/test splits: 4,919 / 1,053 / 1,061 questions. The full dataset has 7,033 single-turn episodes and 642 distinct images. Each episode contains its original question and image. Reference answers and source metadata remain evaluator-only; run-stage access is checked without targets. One train answer is missing (`slake-train-001622`) and is explicitly rejected by the scorer if evaluated.
 
-`slake_v1` reports normalized exact match for every expected question, OPEN/CLOSED exact match, and token F1 for OPEN. CLOSED is not necessarily yes/no. Missing, failed, invalid, or non-string final answers score zero in the full denominator. This lexical metric is not clinical accuracy.
+New imports use `open_qa`. CLOSED questions with a Yes/No reference use `classification`. All other questions use `keyword_match` and optionally `llm_judge` with `--judge-model MODEL`. Missing and failed answers stay in their group denominator. The historical `slake_v1` results below use different metrics.
 
 The complete read-only dataset is at `/mnt/nas/data/processed/SLAKE/slake-task`; raw data, evaluation references and detailed run records remain under `/mnt/nas/data/incoming/Automedbench/SLAKE/`. Git contains only the four licensed train examples in [`slake_demo`](../slake_demo/DATASET_CARD.md), not the full dataset, credentials or per-question run records. NAS and experiment dataset files were compared byte-for-byte by an aggregate digest of all 649 task files; the NAS copy also contains two data cards.
 

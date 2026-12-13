@@ -83,3 +83,27 @@ def test_rejects_metric_collisions_before_judging(name):
     with pytest.raises(ValueError, match=name):
         Evaluator([metric, LLMJudge(model)])
     assert not model.requests
+
+
+@pytest.mark.parametrize("binary, opened, yes, phrase", [
+    ({"question_type": "closed_yes_no", "answer": {"text": "yes"}},
+     {"question_type": "open", "answer": {"text": "left lung"}},
+     {"text": "YES!"}, {"text": "left pulmonary field"}),
+    ({"answer_type": "CLOSED", "answer": "yes"},
+     {"answer_type": "CLOSED", "answer": "left lung"}, "YES!", "left pulmonary field"),
+], ids=["vqa_rad", "slake"])
+def test_mixed_qa_judges_only_nonbinary_answers(tmp_path, binary, opened, yes, phrase):
+    turns = [{"id": tid, "evidence": []} for tid in ("a", "b")]
+    write_dataset(tmp_path, [{"id": "ep", "turns": turns}],
+                  [{"id": "ep", "turns": {"a": binary, "b": opened}}])
+    ds = load_dataset(tmp_path, with_targets=True)
+    decisions = {"ep": [{"turn_id": tid, "decision": {"answer": value}, "termination": "completed"}
+                        for tid, value in (("a", yes), ("b", phrase))]}
+    model = FakeModel('{"verdict": "correct"}')
+    report = REGISTRY["open_qa"](ds, decisions, judge=LLMJudge(model))
+    first, second = report["per_episode"]["ep"]["turns"]
+    assert first["metrics"] == {"classification": 1}
+    assert second["metrics"] == {"keyword_match": 0, "llm_judge": 1}
+    assert len(model.requests) == 1
+    for name in ("classification", "keyword_match", "llm_judge"):
+        assert report["aggregate"][name]["den"] == 1

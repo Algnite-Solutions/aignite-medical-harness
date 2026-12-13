@@ -78,8 +78,12 @@ Pinned local HF snapshot + source-manifest.json
   validates and publishes a new directory. Existing outputs are refused; failed
   staging does not publish a partial package.
   The same module defines the AutoMedBench answer normalization and final
-  heuristic. It uses the shared exact-match and token-F1 metrics in
-  `src/ama/evaluation/`.
+  heuristic, including its protocol-specific exact match and token F1.
+  For separate semantic evaluation, `ama eval RUN --scorer open_qa --judge-model MODEL`
+  reads `answer.text`. It uses `classification` for Yes/No questions and reports
+  `keyword_match` and `llm_judge` on open questions. Save the original
+  `metrics.json` first if you need both reports. The fixed comparison uses
+  the default AutoMedBench-derived report.
 - `scripts/verify_vqa_rad.py`: independently checks questions, answers, source
   row IDs/order, splits, decoded pixels and checksums; oracle/empty checks test
   scoring plumbing, not model performance.

@@ -6,7 +6,7 @@
 
 导入器保留英文 train/validation/test：4,919 / 1,053 / 1,061 题；总计 7,033 个单轮 episode、642 张不同图像。每题向模型提供原问题和图像，参考答案只在评测阶段读取。训练集 `slake-train-001622` 原答案为空，评分器会明确拒绝该题。
 
-`slake_v1` 计算全部题的标准化 exact match、OPEN/CLOSED 分项 exact match，以及 OPEN 的 token F1。CLOSED 不一定是 yes/no。请求失败、缺答、答案类型错误都计入分母并记零分；词面评分不等于临床准确率。
+新导入的数据使用 `open_qa`。参考答案为 Yes/No 的 CLOSED 题用 `classification`，其余题用 `keyword_match`，可通过 `--judge-model MODEL` 增加 `llm_judge`。缺答和失败仍计入对应题型的分母。下方历史结果沿用当时的 `slake_v1` 评分规则。
 
 完整只读数据集在 `/mnt/nas/data/processed/SLAKE/slake-task`。原始数据、参考答案身份和逐题记录留在 NAS 的 incoming 区域；Git 仅包含用于 `ama chat` 的 [4 道 train 小样本](../slake_demo/DATASET_CARD.zh-CN.md)，不包含完整数据集、密钥或逐题运行记录。NAS 的 649 个任务文件与实验读取的本地副本内容摘要一致，另外两份是数据卡。
 
