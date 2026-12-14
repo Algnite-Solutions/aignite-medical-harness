@@ -3,8 +3,8 @@ import json
 import pytest
 
 from ama.data import Decision
-from ama.evaluation import AnswerEvaluation
-from ama.evaluation.answer import AnswerTarget, LLMJudge, OpenQAEvaluator
+from ama.evaluation import AnswerEvaluation, LLMJudge
+from ama.evaluation.answer import AnswerTarget, OpenQAEvaluator
 from ama.trajectory import Trajectory
 from tests.support.fakes import FakeModel
 
