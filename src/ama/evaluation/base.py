@@ -1,8 +1,9 @@
 """A dimension evaluates a single recorded episode."""
 from abc import ABC, abstractmethod
+from pathlib import Path
 
 from ..trajectory import Trajectory
-from .schemas import EvaluationResult, RateMetric
+from .schemas import DimensionConfig, EvaluationResult, RateMetric
 
 
 def rate(num: int | float, den: int) -> dict:
@@ -10,6 +11,21 @@ def rate(num: int | float, den: int) -> dict:
 
 
 class BaseEvaluation(ABC):
+    def __init__(self, config: DimensionConfig | None = None):
+        self.config = config
+
+    @classmethod
+    def from_run(cls, manifest: dict, config: DimensionConfig, model_config: Path, timeout: float,
+                 *, judge_model=None):
+        """Dimensions opt in to resources. Reserved entries need only their own configuration."""
+        return cls(config=config)
+
+    def snapshot(self) -> dict:
+        return {}
+
+    def report_extras(self, trajectories: list[Trajectory], manifest: dict) -> dict:
+        return {}
+
     @abstractmethod
     def evaluate(self, trajectory: Trajectory) -> list[EvaluationResult]:
         """Return the results for this episode without modifying its trace."""

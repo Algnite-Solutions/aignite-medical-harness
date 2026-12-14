@@ -6,24 +6,35 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 Dimension = Literal["answer", "grounding", "confidence"]
-JudgeMode = Literal["rubric", "medval_risk"]
+JudgeMode = Literal["rubric", "medval_risk", "medval_native"]
 
 
 class DimensionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     enabled: bool = False
+    task: str = "qa"
+    judge_model: str | None = Field(default=None, min_length=1)
+    judge_prompt: JudgeMode = "rubric"
 
 
 class AnswerConfig(DimensionConfig):
-    judge_model: str | None = Field(default=None, min_length=1)
-    judge_prompt: JudgeMode = "rubric"
+    task: Literal["qa", "diagnosis", "diagnosis_only"] = "qa"
+
+
+class GroundingConfig(DimensionConfig):
+    task: Literal["reasoning_grounding"] = "reasoning_grounding"
+
+
+class ConfidenceConfig(DimensionConfig):
+    task: Literal["belief_dynamics"] = "belief_dynamics"
+    method: Literal["online", "post_hoc"] = "post_hoc"
 
 
 class EvaluationConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     answer: AnswerConfig = Field(default_factory=AnswerConfig)
-    grounding: DimensionConfig = Field(default_factory=DimensionConfig)
-    confidence: DimensionConfig = Field(default_factory=DimensionConfig)
+    grounding: GroundingConfig = Field(default_factory=GroundingConfig)
+    confidence: ConfidenceConfig = Field(default_factory=ConfidenceConfig)
 
 
 class EvaluationResult(BaseModel):

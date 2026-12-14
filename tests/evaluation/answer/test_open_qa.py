@@ -34,3 +34,22 @@ def test_public_interface_accepts_a_trajectory_without_recorder_metadata():
     assert a.score == 1 and a.turn_index is None and a.metadata["reason"] == "equivalent"
     assert b.score == 0 and b.metadata["termination"] == "not_executed"
     assert "private history" not in json.dumps(judge.requests)
+
+
+@pytest.mark.parametrize("answer,matches", [
+    ("Acute appendicitis with perforation", True), ("APPENDICITIS", True), ("Pancreatitis", False),
+    ("No evidence of appendicitis", False), ("Appendicitis or pancreatitis", False), ("", False),
+])
+def test_coarse_label_is_independent_of_the_primary_grade(answer, matches):
+    target = AnswerTarget(evaluator="open_qa", answer="Acute appendicitis with perforation",
+                          coarse={"answer": "appendicitis", "labels": ["appendicitis", "pancreatitis"]},
+                          review_flags=["unclear_line_boundary"])
+    judge = FakeModel('{"verdict":"partial"}')
+    evaluation = AnswerEvaluation({"e": {"t1": target}}, judge=LLMJudge(judge))
+    trace = Trajectory(run_id="r", episode_id="e", messages=[], turns=[], events=[],
+                       decisions=[Decision(turn_id="t1", answer=answer, citations=[])])
+    row, = evaluation.evaluate(trace)
+    assert row.metrics["coarse_label_match"] is matches
+    assert row.metadata["reference_review_flags"] == ["unclear_line_boundary"]
+    assert evaluation.summarize([row])["references_for_review"] == 1
+    assert row.score == (0.5 if answer else 0)

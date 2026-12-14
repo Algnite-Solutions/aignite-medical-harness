@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from ama.data import load_dataset, validate_dataset
-from ama.importers.mimic_cdm import TABLES, import_mimic_cdm
+from ama.importers.mimic_cdm import TABLES, import_mimic_cdm, primary_diagnosis
 from ama.runner import execute
 from ama.tools import load_tools
 from tests.support.fakes import FakeModel, call, calls, decision
@@ -118,3 +118,25 @@ def test_balanced_sample_is_reproducible_and_uses_the_paired_import(tmp_path):
     with pytest.raises(ValueError, match="per-class"):
         import_mimic_cdm(raw, tmp_path / "invalid", per_class=1, limit=1)
     assert not (tmp_path / "invalid").exists()
+
+
+@pytest.mark.parametrize("document,expected,flag", [
+    ("Primary Diagnosis:\n====\n1. Acute appendicitis with perforation\nSecondary: anemia",
+     "Acute appendicitis with perforation", None),
+    ("Primary: acute appendicitis Secondary diagnoses: anemia", "acute appendicitis", None),
+    ("Acute appendicitis\nAnemia", "Acute appendicitis", "unclear_line_boundary"),
+    ("Appendicitis with\nperforation", "Appendicitis with perforation", "unclear_line_boundary"),
+    ("Primary diagnoses: Appendicitis and pancreatitis", "Appendicitis", "plural_heading"),
+    ("Primary: pancreatitis\nSecondary: appendicitis", "pancreatitis", "pathology_mismatch"),
+    ("Possible appendicitis", "Possible appendicitis", "ambiguous_primary"),
+])
+def test_primary_diagnosis_excludes_secondary_entries_and_flags_ambiguity(document, expected, flag):
+    primary, flags = primary_diagnosis(document, "appendicitis")
+    assert primary == expected
+    assert (flag in flags) if flag else not flags
+
+
+@pytest.mark.parametrize("document", ["", "Primary:\nSecondary: appendicitis"])
+def test_missing_primary_is_never_replaced_with_the_label(document):
+    with pytest.raises(ValueError, match="missing primary"):
+        primary_diagnosis(document, "appendicitis")

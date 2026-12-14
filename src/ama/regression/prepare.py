@@ -14,7 +14,7 @@ from ..evaluation.answer import AnswerTarget
 from ..evaluation.schemas import EvaluationConfig
 from ..importers.mimic_cdm import (
     ANSWER_MODES, PAIRED_PROTOCOL, PATHOLOGIES, QUESTION, SAMPLE_PER_CLASS, SAMPLE_SEED,
-    load_cases, task_instructions,
+    load_cases, primary_diagnosis, task_instructions,
 )
 from .config import REGISTRY, SAMPLE_LOCKS, RegressionError
 from .inputs import BASE_FILES, artifact_file, canonical, digest, no_symlinks, read_json, verify_inputs
@@ -41,6 +41,7 @@ def frozen_selection(source, benchmark, suite, source_lock, manifest=None, trust
     validate_visible_files(ds)
     if benchmark == 'mimic-cdm':
         require(isinstance(ds.eval_config, EvaluationConfig) and ds.eval_config.answer.enabled
+                and ds.eval_config.answer.task == 'qa'
                 and ds.eval_config.answer.judge_model == 'dgx-qwen36'
                 and ds.eval_config.answer.judge_prompt == 'rubric', 'scorer_mismatch')
     else:
@@ -117,8 +118,12 @@ def frozen_selection(source, benchmark, suite, source_lock, manifest=None, trust
             require(set(ds.targets[eid].turns) == {'t1'}, 'targets_incomplete')
             target = AnswerTarget.model_validate(ds.targets[eid].turns['t1'])
             require(target.evaluator == 'open_qa' and target.instructions_sha256 == binding
-                    and target.answer in PATHOLOGIES, 'target_mismatch')
-            labels[eid] = target.answer
+                    and target.coarse is not None and target.coarse.labels == list(PATHOLOGIES)
+                    and target.coarse.answer in PATHOLOGIES and target.source_reference, 'target_mismatch')
+            label = target.coarse.answer
+            require(primary_diagnosis(target.source_reference, label) == (target.answer, target.review_flags),
+                    'target_mismatch')
+            labels[eid] = label
         require(Counter(labels[e] for e in ids) == {label: SAMPLE_PER_CLASS for label in PATHOLOGIES})
         tool_data = load_cases(source)
         cases = tool_data['cases']

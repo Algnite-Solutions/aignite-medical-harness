@@ -47,8 +47,8 @@ NAS是唯一权威数据来源，mini不复制sample/full图像或raw。阶段2�
   "source_lock_sha256": "<reviewed benchmark.json SHA-256>",
   "tool_source": "/path/to/NAS/processed/ama_benchmark/mimic_cdm/open_qa",
   "tool_lock_sha256": "<trusted tools/tool-data.json 64 hex>",
-  "data_version": "open-qa-100-seed42-v1",
-  "output_directory": "/path/on/tools-host/derived/open-qa-100-seed42-v1"
+  "data_version": "open-qa-primary-100-seed42-v2",
+  "output_directory": "/path/on/tools-host/derived/open-qa-primary-100-seed42-v2"
 }
 ```
 
@@ -80,7 +80,7 @@ NAS是唯一权威数据来源，mini不复制sample/full图像或raw。阶段2�
   "environment_id": "<expected candidate identity>",
   "tool_schema_sha256": "<expected 64 hex>",
   "data": {
-    "version": "open-qa-100-seed42-v1",
+    "version": "open-qa-primary-100-seed42-v2",
     "registration_sha256": "<expected 64 hex>",
     "database_sha256": "<expected 64 hex>",
     "source_lock_sha256": "<expected 64 hex>",

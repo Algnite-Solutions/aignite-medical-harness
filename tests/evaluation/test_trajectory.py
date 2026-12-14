@@ -83,3 +83,27 @@ def test_reader_rejects_corrupt_alignment(tmp_path, corruption):
     (run / "decisions.jsonl").write_text("".join(json.dumps(row) + "\n" for row in records))
     with pytest.raises(ValueError):
         TrajectoryReader(run).read()
+
+
+def test_citations_require_release_before_that_exact_call(tmp_path):
+    folder = dataset(tmp_path)
+    tools = tmp_path / "tools.py"
+    tools.write_text(
+        'from ama.tools import Tool, ToolResult\n'
+        'def exam():\n    return ToolResult("synthetic exam", evidence_ids=["exam"])\n'
+        'TOOLS = [Tool("exam", "Exam", {"type": "object", "properties": {}}, exam)]\n')
+    model = FakeModel(calls(call("exam", "{}", id="a")), decision("t1", "yes", ["hpi", "exam"]),
+                      decision("t2", "no", ["exam", "lab"]))
+    run = execute(folder, model, tools_path=tools, runs_root=tmp_path / "runs")
+    trace, = TrajectoryReader(run).read()
+    assert trace.evidence_before(0) == {"hpi": [1]}
+    assert trace.evidence_before(1) == {"hpi": [1], "exam": [3]}
+    assert trace.resolve_citations("t1") == {"hpi": [1], "exam": [3]}
+    assert trace.resolve_citations("t2") == {"exam": [3], "lab": [5]}
+    assert "synthetic exam" in trace.messages[3]["content"]
+    assert trace.messages_before(1)[-1]["role"] == "tool"
+    assert "WBC 14" not in str(trace.messages_before(1))
+    trace.decisions[0].citations.append("lab")
+    assert trace.resolve_citations("t1")["lab"] == []
+    trace.events = []
+    assert trace.resolve_citations("t1") == {"lab": [], "hpi": [], "exam": []}

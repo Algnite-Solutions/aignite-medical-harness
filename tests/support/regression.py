@@ -64,7 +64,9 @@ def cdm_source(tmp_path):
     episodes = [{'id': eid, 'turns': [{'id': 't1', 'observation': QUESTION, 'evidence': [{'id': 'hpi', 'text': 'synthetic HPI'}]}]} for eid in ids]
     (source/'episodes.jsonl').write_text(''.join(json.dumps(ep)+'\n' for ep in episodes))
     (source/'targets.jsonl').write_text(''.join(json.dumps({'id': eid, 'turns': {'t1': {
-        'answer': PATHOLOGIES[i // 25], 'evaluator': 'open_qa', 'instructions_sha256': binding}}})+'\n' for i,eid in enumerate(ids)))
+        'answer': 'Acute ' + PATHOLOGIES[i // 25], 'evaluator': 'open_qa', 'instructions_sha256': binding,
+        'source_reference': 'Acute ' + PATHOLOGIES[i // 25],
+        'coarse': {'answer': PATHOLOGIES[i // 25], 'labels': list(PATHOLOGIES)}}}})+'\n' for i,eid in enumerate(ids)))
     (source/'cases.jsonl').write_text(''.join(json.dumps({'hadm_id': eid, 'hpi': 'synthetic HPI', 'labs': []})+'\n' for eid in ids))
     write_json(source/'eval.json', {'answer': {'enabled': True, 'judge_model': 'dgx-qwen36', 'judge_prompt': 'rubric'}})
     write_json(source/'tool_data_files.json', ['cases.jsonl', 'lab_mapping.json'])

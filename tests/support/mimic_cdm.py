@@ -32,7 +32,7 @@ def _source(root):
             {"hadm_id": "2", "note_id": "n2", "modality": "CT", "region": "Abdomen",
              "exam_name": "CT abdomen", "text": "finding B"}],
         "discharge_diagnosis": [
-            {"hadm_id": "1", "discharge_diagnosis": "appendicitis"},
+            {"hadm_id": "1", "discharge_diagnosis": "Primary diagnosis:\nAcute appendicitis with perforation\nSecondary: anemia"},
             {"hadm_id": "2", "discharge_diagnosis": "cholecystitis"}],
         "discharge_procedures": [{"hadm_id": "1", "discharge_procedure": "appendectomy"}],
         "icd_diagnosis": [{"hadm_id": "1", "icd_diagnosis": "appendicitis"},

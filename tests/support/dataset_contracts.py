@@ -48,7 +48,11 @@ def mimic_cdm(root, monkeypatch):
     for name, columns in TABLES.items():
         with (raw / f'{name}.csv').open() as stream:
             row = next(csv.DictReader(stream))
-        _csv(raw / f'{name}.csv', columns, [{**row, 'hadm_id': str(i)} for i in range(1, 105)])
+        records = [{**row, 'hadm_id': str(i)} for i in range(1, 105)]
+        if name == 'discharge_diagnosis':
+            for i, record in enumerate(records):
+                record['discharge_diagnosis'] = 'Acute ' + PATHOLOGIES[i // 26] + ' with a documented complication'
+        _csv(raw / f'{name}.csv', columns, records)
     write(raw / 'pathology_ids.json', {label: list(range(i * 26 + 1, i * 26 + 27))
                                      for i, label in enumerate(PATHOLOGIES)})
     cohort = root / 'processed' / 'ama_benchmark' / 'mimic_cdm'

@@ -33,6 +33,58 @@ class Trajectory(BaseModel):
     events: list[Event]
     metadata: dict[str, Any] = Field(default_factory=dict)
 
+    def messages_before(self, turn_index: int) -> list[Message]:
+        """The prefix available to this call, excluding its reply and subsequent tool results."""
+        turn = self.turns[turn_index]
+        if turn.turn_index != turn_index:
+            raise ValueError("unknown turn index")
+        return self.messages[:turn.message_index]
+
+    def evidence_before(self, turn_index: int) -> dict[str, list[int]]:
+        """Map released IDs to source message positions, without opening the dataset.
+
+        Diagnostics group events by kind, so event order cannot establish visibility.
+        Missing or ambiguous message bindings remain unresolved.
+        """
+        prefix = self.messages_before(turn_index)
+        observations = self.metadata.get("observations", {})
+        positions = defaultdict(list)
+        for event in self.events:
+            if event.get("kind") != "evidence_release":
+                continue
+            span = observations.get(event.get("turn_id"), {}).get("message_range")
+            if not span:
+                continue
+            start, end = span
+            if start >= len(prefix):
+                continue
+            if event.get("source") == "tool":
+                call_id = event.get("tool_call_id")
+                matches = [i for i in range(start, min(end, len(prefix)))
+                           if prefix[i].get("role") == "tool" and call_id
+                           and prefix[i].get("tool_call_id") == call_id]
+                if len(matches) != 1:
+                    continue
+                index = matches[0]
+            elif (event.get("source") == "observation" or event.get("origin") == "prefetch") and (
+                    start < end and prefix[start].get("role") == "user"):
+                index = start
+            else:
+                continue
+            for evidence_id in event.get("evidence_ids", []):
+                if index not in positions[evidence_id]:
+                    positions[evidence_id].append(index)
+        return dict(positions)
+
+    def resolve_citations(self, observation_id: str) -> dict[str, list[int]]:
+        """Resolve a submitted decision's citations. Empty lists denote unavailable evidence."""
+        decision = next((d for d in self.decisions if d.turn_id == observation_id), None)
+        if decision is None:
+            raise KeyError("no decision for this observation")
+        turn = next((t for t in reversed(self.turns) if t.observation_id == observation_id), None)
+        visible = self.evidence_before(turn.turn_index) if turn else {}
+        return {key: visible.get(key, []) for key in decision.citations}
+
 
 class _Manifest(BaseModel):
     """Only the routing information is required. Older runs need no version bump."""

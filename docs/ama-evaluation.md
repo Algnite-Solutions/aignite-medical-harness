@@ -66,7 +66,8 @@ invoking a judge. Each submitted `Decision.answer` is a string.
 | Judge prompt | What it measures | Score mapping |
 | --- | --- | --- |
 | `rubric` | Semantic agreement with the reference | correct 1, partial 0.5, incorrect 0 |
-| `medval_risk` | Estimated severity of a discrepancy with the reference | level 1 → 1, 2 → 0.75, 3 → 0.25, 4 → 0 |
+| `medval_risk` | Estimated severity of a discrepancy, AMA JSON prompt | level 1 → 1, 2 → 0.75, 3 → 0.25, 4 → 0 |
+| `medval_native` | MedVAL field format with AMA task instructions and risk criteria | same four-level mapping |
 
 The risk mapping follows the earlier AMA implementation. Keep the raw level,
 error type and reason in `metadata` and report the distribution with the score.
@@ -75,13 +76,55 @@ clinical verification or full case context. Run both assessments on the same sav
 OpenQA decisions to inspect agreement. The CDM defaults change both the judge
 and the prompt. To isolate prompt effects, keep `judge_model` fixed across runs.
 
+## Compare models under one protocol
+
+Each dimension owns its configuration, input construction and `from_run` factory.
+The shared `ama.evaluation.LLMJudge` accepts a task instruction, reference and
+candidate. `judge_prompt` selects the grading protocol and response parser.
+`judge_model` selects a registry entry. The optional native protocol uses the
+[MedVAL field layout](https://huggingface.co/stanfordmimi/MedVAL-4B#usage)
+and follows the [task instruction design](https://github.com/StanfordMIMI/MedVAL/blob/main/utils/task_prompts.json).
+AMA supplies its own diagnosis and grounding instructions.
+
+```json
+{
+  "answer": {
+    "enabled": true, "task": "diagnosis",
+    "judge_prompt": "medval_native", "judge_model": "dgx-medval-4b"
+  },
+  "grounding": {
+    "enabled": false, "task": "reasoning_grounding",
+    "judge_prompt": "medval_native", "judge_model": "dgx-medval-4b"
+  },
+  "confidence": {"enabled": false, "task": "belief_dynamics", "method": "post_hoc"}
+}
+```
+
+For a paired comparison, run `ama eval` twice on the same saved run with
+`--dimension answer --eval-config FILE`. Change only `judge_model` to
+`dgx-qwen36` in the second file. Check generation settings in both snapshots.
+The default registry entries have different temperatures and thinking settings.
+Use a dedicated registry via `--config` to control sampling.
+
+| Answer task | Input to the OpenQA judge |
+| --- | --- |
+| `qa` (default) | Original question, reference and submitted answer. Preserves the previous rubric and risk prompts. |
+| `diagnosis_only` | Same fields plus instructions to assess the primary diagnosis and distinguish undocumented details from contradictions. |
+| `diagnosis` | Primary-diagnosis instructions, with `diagnosis` and `reasoning_summary` together in the candidate. |
+
+Fixed-label questions still use Classification. For a diagnosis-only rubric
+assessment, `diagnosis_only_accuracy` counts full-credit verdicts over scored
+questions, including invalid submissions as misses. Partial credit contributes
+only to the rubric mean. The auxiliary label metric described below is available
+even when the judge evaluates the combined candidate.
+
 ## Read an assessment
 
 Each invocation gets a new `RUN/evaluations/<evaluation_id>/` directory.
 
 | File | Contents |
 | --- | --- |
-| `config.json` | Selected dimension, resolved settings and judge identity including the prompt hash when used |
+| `config.json` | Resolved dimension settings and `judges.<dimension>` with task instruction, grading prompt, optional native template, model settings and score mapping |
 | `results.jsonl` | `EvaluationResult` rows with episode, observation, optional call index, dimension, evaluator, score, metrics and metadata |
 | `metrics.json` | Run and evaluation IDs, dimension status, separate aggregates per evaluator and the existing output protocol checks for Answer |
 
@@ -92,6 +135,10 @@ the assessment `incomplete` with a nonzero exit code. Inspect `judge_errors` and
 `judge_parse_rate` alongside the mean. Rates include `num`, `den` and `value`,
 with null values for empty denominators. The CLI reports aggregates only.
 Keep all assessment files, especially judge explanations, with the restricted run.
+For judged rows, `metadata.native_verdict` contains the original category or
+integer risk level. `metadata.request_sha256` identifies the exact messages.
+Use `ama.evaluation.score_verdict(native_verdict, policy)` to apply another
+mapping offline. Policies use string keys, including `"1"` through `"4"`.
 
 ## How a trajectory is reconstructed
 
@@ -118,6 +165,16 @@ The three dimensions receive the same trajectories through
 `BaseEvaluation.evaluate(trajectory)`. New implementations live in
 `ama.evaluation.answer`, `ama.evaluation.grounding` and `ama.evaluation.confidence`.
 
+`messages_before(turn_index)` returns the prefix available to a model call.
+`evidence_before(turn_index)` maps released IDs to message indices, using
+observation ranges and tool call IDs. `resolve_citations(observation_id)`
+restricts that map to the submitted citations at the decision. A repeated ID
+can have multiple source messages. Missing bindings return an empty list.
+These methods locate source messages without opening targets or invoking tools.
+Confidence can select `online` or `post_hoc` in configuration. Online belief
+measurements will require instrumentation in a future runner. The reader
+preserves events and makes no inference about unrecorded beliefs.
+
 ## Matched MIMIC-CDM runs
 
 The canonical NAS path is `processed/ama_benchmark/mimic_cdm/`. Both tasks
@@ -135,6 +192,23 @@ Each task has its own `instructions.txt`, `targets.jsonl` and `eval.json`.
 Both expose the same history, tools and lab mapping. Only Classification
 shows the candidate diseases. The prompt digest in each target prevents
 using one task's references to grade a run of the other task.
+
+Classification uses the four labels in `pathology_ids.json`. OpenQA derives
+`answer` from the first primary entry in `discharge_diagnosis.csv` in
+[MIMIC-CDM v1.1](https://physionet.org/content/mimic-iv-ext-cdm/1.1/).
+The importer removes headings and list markers, stops at secondary sections
+and joins likely line wraps. The hidden target also stores `source_reference`
+(the original discharge entry), `coarse` (the label and vocabulary) and
+`review_flags`. Only the extracted primary text goes to the judge. No discharge
+fields are added to histories, tool data or regression inputs.
+
+Extraction is heuristic. Multiple clauses, unclear boundaries, uncertain wording
+and pathology mismatches require review. Flagged entries stay in the denominator.
+Check `references_for_review` and per-row `reference_review_flags` before
+attributing discrepancies to the judge. `coarse_label_accuracy` measures a
+single matching label mention in the diagnosis, allowing modifiers and rejecting
+multiple labels and common preceding negations. This lexical check cannot
+resolve synonyms or all negations.
 
 Both `dataset.json` files declare the same ordered splits.
 
@@ -202,10 +276,12 @@ ama regression check --benchmark mimic-cdm --suite sample --nas-root "$NAS_DATA_
   --execution-config benchmarks/regression.execution.example.json
 ```
 
-The version `open-qa-100-seed42-v1` uses
+The primary-reference version `open-qa-primary-100-seed42-v2` uses
 `processed/ama-evaluation/mimic-cdm/open_qa/sample/`. The example checks
 inputs without model calls. Execution also requires a pinned release and
 [tool registration](regression/remote-tools.zh-CN.md) built against these locks.
+The previous `open-qa-100-seed42-v1` used coarse references. Compare the
+versions on identical saved decisions and keep their scores separate.
 The trusted operator sends only the question, reference and submitted answer
 to the internal judge after inference. The offline scoring container verifies
 the request digests and replays the matching replies. The reported

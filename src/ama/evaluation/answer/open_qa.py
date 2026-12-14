@@ -3,7 +3,7 @@ from typing import Any
 
 from ..schemas import EvaluationResult
 from .base import BaseEvaluator
-from .llm_judge import LLMJudge
+from ..llm_judge import LLMJudge
 
 
 class OpenQAEvaluator(BaseEvaluator):

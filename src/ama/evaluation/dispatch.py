@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from ..decisions import output_metrics
 from ..recorder import write_json
 from ..trajectory import TrajectoryReader
 from .answer import AnswerEvaluation
@@ -19,7 +18,8 @@ DIMENSIONS = {"answer": AnswerEvaluation, "grounding": GroundingEvaluation,
 
 
 def evaluate_run(run_dir: Path, config: EvaluationConfig, *, dimension: str = "all",
-                 model_config: Path = Path("ama.json"), timeout: float = 60, judge_model=None) -> Path:
+                 model_config: Path = Path("ama.json"), timeout: float = 60,
+                 judge_models: dict | None = None) -> Path:
     """An explicit dimension requests only that dimension. 'all' honors enabled flags."""
     reader = TrajectoryReader(run_dir)
     manifest = reader.manifest
@@ -30,24 +30,22 @@ def evaluate_run(run_dir: Path, config: EvaluationConfig, *, dimension: str = "a
     trajectories = reader.read()
     evaluation_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid4().hex[:8]
     out = Path(run_dir) / "evaluations" / evaluation_id
-    snapshot = {"dimension": dimension, "config": config.model_dump(mode="json")}
+    snapshot = {"dimension": dimension, "config": config.model_dump(mode="json"), "judges": {}}
     report = {"run_id": manifest["run_id"], "evaluation_id": evaluation_id,
               "model": manifest["model"], "dimensions": {}}
     results = []
     for name in selected:
-        implementation = DIMENSIONS[name]
-        if name == "answer":
-            evaluation = implementation.from_run(manifest, config.answer, model_config, timeout,
-                                                 judge_model=judge_model)
-            snapshot["judge"] = evaluation.judge_identity()
-        else:
-            evaluation = implementation()
+        evaluation = DIMENSIONS[name].from_run(
+            manifest, getattr(config, name), model_config, timeout, judge_model=(judge_models or {}).get(name))
+        if identity := evaluation.snapshot():
+            snapshot["judges"][name] = identity
         try:
             rows = [r for trajectory in trajectories for r in evaluation.evaluate(trajectory)]
         except NotImplementedError:
             report["dimensions"][name] = {"status": "not_implemented"}
             continue
         results.extend(rows)
+        report.update(evaluation.report_extras(trajectories, manifest))
         status = "incomplete" if any(r.score is None for r in rows) else "completed"
         groups = defaultdict(list)
         for row in rows:
@@ -57,13 +55,8 @@ def evaluate_run(run_dir: Path, config: EvaluationConfig, *, dimension: str = "a
             "aggregate": {key: evaluation.summarize(group) for key, group in groups.items()},
         }
 
-    if "answer" in selected:
-        protocol_rows = []
-        for trajectory in trajectories:
-            decisions = {d.turn_id: d for d in trajectory.decisions}
-            for obs, row in trajectory.metadata["observations"].items():
-                protocol_rows.append({**row, "decision": decisions.get(obs)})
-        report["output_quality"] = output_metrics(protocol_rows, manifest.get("output_contract_version"))
+    if len(snapshot["judges"]) == 1:
+        snapshot["judge"] = next(iter(snapshot["judges"].values()))
     complete = all(row["status"] == "completed" for row in report["dimensions"].values())
     report["status"] = "completed" if complete else "incomplete"
     out.mkdir(mode=0o700, parents=True)

@@ -9,6 +9,7 @@ import csv
 import hashlib
 import json
 import random
+import re
 import shutil
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -110,7 +111,65 @@ def task_instructions(mode: str) -> str:
     )
 
 
-def _write_answer_task(folder: Path, mode: str, answers: dict[str, str]) -> None:
+_PRIMARY = re.compile(r"^(?:(?:primary|principal|final|discharge)(?:\s+(?:diagnos[ie]s|dx))?"
+                      r"|diagnos[ie]s)\b\s*(?:[:;\-]\s*|$)", re.I)
+_SECONDARY = re.compile(r"\b(?:secondary|other)(?:\s+(?:diagnos[ie]s|dx|conditions))?\s*(?::|$)", re.I)
+_BULLET = re.compile(r"^\s*(?:[-*#]+|\d+[.)])\s*")
+
+
+def primary_diagnosis(document: str, label: str) -> tuple[str, list[str]]:
+    """Take the first documented primary entry, never substitute the cohort label.
+
+    Keep the original in the hidden target for review. A second unmarked line
+    could be a continuation or a comorbidity, so flag the boundary explicitly.
+    """
+    entries = []
+    flags = []
+    for raw in document.splitlines():
+        line = _BULLET.sub("", raw).strip()
+        if not line.strip("_.=:- "):
+            continue
+        if heading := _PRIMARY.match(line):
+            if "diagnoses" in heading[0].lower():
+                flags.append("plural_heading")
+            line = line[heading.end():]
+        secondary = _SECONDARY.search(line)
+        if secondary:
+            line = line[:secondary.start()].rstrip(" ,;.-")
+        if (not entries and (line.endswith(":") or line.casefold().endswith(" diagnoses"))
+                and not any(p in line.casefold() for p in PATHOLOGIES)):
+            flags.append("unrecognized_heading")
+        elif line:
+            entries.append(_BULLET.sub("", line))
+        if secondary:
+            break
+    if not entries or not entries[0].strip():
+        raise ValueError("missing primary discharge diagnosis")
+    primary = entries[0].rstrip(":")
+    if len(entries) > 1:
+        flags.append("unclear_line_boundary")
+        # Join obvious line wraps only. Never concatenate a list of diagnoses.
+        if ((len(primary.split()) == 1 and not any(p in primary.casefold() for p in PATHOLOGIES)
+             and any(p in entries[1].casefold() for p in PATHOLOGIES))
+                or re.search(r"\b(with|due to|and|of|by|without)$", primary, re.I)
+                or re.match(r"^(with|without|complicated by|due to)\b", entries[1], re.I)):
+            primary += " " + entries[1]
+    # Keep descriptive modifiers, excluding a second explicitly listed diagnosis.
+    clauses = re.split(r"\s+and\s+|[,;]\s*", primary, maxsplit=1, flags=re.I)
+    if len(clauses) == 2 and any(p in clauses[0].casefold() for p in PATHOLOGIES):
+        first, rest = clauses
+        flags.append("multiple_clauses")
+        if primary[len(first)] == ";" or any(
+                p in rest.casefold() and p not in first.casefold() for p in PATHOLOGIES):
+            primary = first
+    if {p for p in PATHOLOGIES if p in primary.casefold()} != {label}:
+        flags.append("pathology_mismatch")
+    if re.search(r"\?|;|\b(?:possible|suspected|versus|vs|rule out)\b", primary, re.I):
+        flags.append("ambiguous_primary")
+    return primary, list(dict.fromkeys(flags))
+
+
+def _write_answer_task(folder: Path, mode: str, answers: dict[str, str], discharge: dict[str, str]) -> None:
     """Bind the hidden answer key to the exact task shown to the model."""
     instructions = task_instructions(mode)
     (folder / "instructions.txt").write_text(instructions, encoding="utf-8")
@@ -120,6 +179,11 @@ def _write_answer_task(folder: Path, mode: str, answers: dict[str, str]) -> None
         question = {"answer": label, "evaluator": mode, "instructions_sha256": binding}
         if mode == "classification":
             question["labels"] = list(PATHOLOGIES)
+        else:
+            document = discharge[admission]
+            primary, flags = primary_diagnosis(document, label)
+            question.update(answer=primary, source_reference=document, review_flags=flags,
+                            coarse={"answer": label, "labels": list(PATHOLOGIES)})
         rows.append({"id": admission, "turns": {"t1": question}})
     _write_jsonl(folder / "targets.jsonl", rows)
     answer = {"enabled": True}
@@ -131,7 +195,8 @@ def _write_answer_task(folder: Path, mode: str, answers: dict[str, str]) -> None
     _write_json(folder / "eval.json", {"answer": answer})
 
 
-def _write_paired(out: Path, *, cases: list[dict], labels: dict[str, str], mapping: list[dict],
+def _write_paired(out: Path, *, cases: list[dict], labels: dict[str, str], discharge: dict[str, str],
+                  mapping: list[dict],
                   license_file: Path, sampling: str, per_class: int | None, seed: int) -> None:
     """Write both answer tasks from the same ordered admissions, without intermediate datasets."""
     answers = {case["hadm_id"]: labels[case["hadm_id"]] for case in cases}
@@ -159,7 +224,7 @@ def _write_paired(out: Path, *, cases: list[dict], labels: dict[str, str], mappi
             _write_jsonl(folder / "cases.jsonl", cases)
             _write_json(folder / "lab_mapping.json", mapping)
             _write_json(folder / "tool_data_files.json", ["cases.jsonl", "lab_mapping.json"])
-            _write_answer_task(folder, mode, answers)
+            _write_answer_task(folder, mode, answers, discharge)
             shutil.copyfile(license_file, folder / "LICENSE.txt")
             write_dataset_cards(
                 folder, name=mode, source=SOURCE_URL,
@@ -242,7 +307,7 @@ def import_mimic_cdm(source: Path, out: Path, *, limit: int | None = None,
     counts = {name: len(rows) for name, rows in tables.items()}
     counts["lab_test_mapping"] = len(mapping)
     sampling = "explicit_ids" if ids is not None or limit is not None else "all"
-    _write_paired(out, cases=cases, labels=labels_by_id, mapping=mapping,
+    _write_paired(out, cases=cases, labels=labels_by_id, discharge=discharge, mapping=mapping,
                   license_file=source / "LICENSE.txt", per_class=per_class, seed=seed,
                   sampling="balanced_random" if per_class is not None else sampling)
     return {"admissions": len(selected), "outputs": [str(out / mode) for mode in ANSWER_MODES],

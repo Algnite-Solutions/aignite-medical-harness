@@ -35,7 +35,8 @@ def judge_config(models):
 def load_rules(path):
     config = load_eval_config(path)
     if (not isinstance(config, EvaluationConfig) or not config.answer.enabled
-            or config.answer.judge_model != JUDGE or config.answer.judge_prompt != 'rubric'):
+            or config.answer.judge_model != JUDGE or config.answer.judge_prompt != 'rubric'
+            or config.answer.task != 'qa'):
         raise RegressionError('scorer_mismatch')
     return config
 
@@ -94,7 +95,7 @@ class _Replay:
 
 def score_offline(run, dataset):
     replay = _Replay(dataset / 'judge-replies.json')
-    report = evaluate_run(run, load_rules(dataset / 'eval.json'), dimension='answer', judge_model=replay)
+    report = evaluate_run(run, load_rules(dataset / 'eval.json'), dimension='answer', judge_models={'answer': replay})
     if replay.replies or read_json(report / 'metrics.json')['status'] != 'completed':
         raise RegressionError('scoring_failed')
     return report

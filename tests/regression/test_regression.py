@@ -446,17 +446,25 @@ def test_prepare_never_copies_or_links_source_data(tmp_path,monkeypatch):
     assert result['storage_mode']=='nas_readonly_reference'
 
 
-@pytest.mark.parametrize('change', ['instructions', 'target', 'evaluator', 'judge'])
+@pytest.mark.parametrize('change', ['instructions', 'target', 'evaluator', 'judge', 'primary', 'flags', 'task'])
 def test_cdm_rejects_other_answer_protocols(tmp_path, change):
     source, lock = cdm_source(tmp_path)
     if change == 'instructions':
         (source / 'instructions.txt').write_text('Choose from four labels')
     elif change == 'judge':
         write_json(source / 'eval.json', {'scorer': 'mimic_cdm_open'})
+    elif change == 'task':
+        rules = read_json(source / 'eval.json')
+        rules['answer']['task'] = 'diagnosis'
+        write_json(source / 'eval.json', rules)
     else:
         path = source / 'targets.jsonl'
         key, value = ('evaluator', 'classification') if change == 'evaluator' else ('instructions_sha256', '0'*64)
         targets = [json.loads(row) for row in path.read_text().splitlines()]
+        if change == 'primary':
+            key, value = 'answer', 'invented detail'
+        elif change == 'flags':
+            key, value = 'review_flags', ['unexpected']
         targets[0]['turns']['t1'][key] = value
         path.write_text(''.join(json.dumps(row)+'\n' for row in targets))
     with pytest.raises(ValueError):

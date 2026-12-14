@@ -4,6 +4,11 @@ These four invented examples exercise the interactive CDM tools, paired
 answer tasks and post-hoc scoring. They contain no patient data and are
 unsuitable for measuring clinical performance.
 
+Case 1 has a hidden primary reference with a complication and a separate
+secondary condition. Classification keeps its four-label vocabulary. OpenQA
+grades only the primary reference and reports coarse label agreement separately.
+The offline tests check that the discharge entry stays out of agent requests.
+
 From the repository root with the development dependencies installed, run the
 complete offline check with scripted agent and judge responses.
 
