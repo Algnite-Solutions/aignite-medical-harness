@@ -26,7 +26,8 @@ def scorer_identity(source):
     """Conservatively hash scoring, schema and importer dependencies, excluding runner code."""
     root = Path(source)/'ama'
     files = [root/'scorer.py', root/'cli.py', root/'data.py', root/'cxr_report.py', root/'cxr_report_v2.py', root/'pathvqa_score.py', root/'decisions.py',
-             root/'trajectory.py', root/'model.py', root/'regression'/'open_qa.py', *sorted((root/'evaluation').rglob('*.py')),
+             root/'trajectory.py', root/'model.py', root/'regression'/'open_qa.py',
+             root/'evaluation'/'grading_prompts.yaml', *sorted((root/'evaluation').rglob('*.py')),
              *sorted((root/'importers').glob('*.py')), *sorted((root/'_vendor').rglob('*.py'))]
     return canonical({str(p.relative_to(root)): digest(p) for p in files})
 

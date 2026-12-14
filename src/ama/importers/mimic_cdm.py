@@ -188,10 +188,7 @@ def _write_answer_task(folder: Path, mode: str, answers: dict[str, str], dischar
     _write_jsonl(folder / "targets.jsonl", rows)
     answer = {"enabled": True}
     if mode == "open_qa":
-        answer.update(judge_model="dgx-qwen36", judge_prompt="rubric")
-        _write_json(folder / "eval.medval_risk.json", {"answer": {
-            "enabled": True, "judge_model": "dgx-medval-4b", "judge_prompt": "medval_risk",
-        }})
+        answer["judge_model"] = "dgx-qwen36"
     _write_json(folder / "eval.json", {"answer": answer})
 
 

@@ -1,9 +1,10 @@
-"""Free-text comparison using one selected Judge rubric."""
+"""Grade a submitted diagnosis with its reasoning summary as context."""
+import json
 from typing import Any
 
+from ..llm_judge import LLMJudge
 from ..schemas import EvaluationResult
 from .base import BaseEvaluator
-from ..llm_judge import LLMJudge
 
 
 class OpenQAEvaluator(BaseEvaluator):
@@ -15,8 +16,10 @@ class OpenQAEvaluator(BaseEvaluator):
     def evaluate(self, prediction: object, reference: str, **context: Any) -> EvaluationResult:
         if not isinstance(prediction, str) or not prediction.strip():
             return self.result(context, 0.0, False)
+        candidate = json.dumps({"diagnosis": prediction, "reasoning_summary": context.get("reasoning_summary", "")},
+                               ensure_ascii=False)
         try:
-            grade = self.judge.judge(prediction, reference, question=context.get("question"))
+            grade = self.judge.judge(candidate, reference, question=context.get("question"))
         except (ValueError, RuntimeError, OSError) as exc:
             # Transport/parser failures are missing measurements, never clinical errors.
             return self.result(context, None, True, judge_error=type(exc).__name__)

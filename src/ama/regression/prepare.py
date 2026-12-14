@@ -11,7 +11,6 @@ import shutil
 
 from ..data import EvalConfig, load_dataset, validate_visible_files
 from ..evaluation.answer import AnswerTarget
-from ..evaluation.schemas import EvaluationConfig
 from ..importers.mimic_cdm import (
     ANSWER_MODES, PAIRED_PROTOCOL, PATHOLOGIES, QUESTION, SAMPLE_PER_CLASS, SAMPLE_SEED,
     load_cases, primary_diagnosis, task_instructions,
@@ -40,10 +39,8 @@ def frozen_selection(source, benchmark, suite, source_lock, manifest=None, trust
     ds = load_dataset(source, with_targets=True)
     validate_visible_files(ds)
     if benchmark == 'mimic-cdm':
-        require(isinstance(ds.eval_config, EvaluationConfig) and ds.eval_config.answer.enabled
-                and ds.eval_config.answer.task == 'qa'
-                and ds.eval_config.answer.judge_model == 'dgx-qwen36'
-                and ds.eval_config.answer.judge_prompt == 'rubric', 'scorer_mismatch')
+        from .open_qa import validate_rules
+        validate_rules(ds.eval_config)
     else:
         require(isinstance(ds.eval_config, EvalConfig) and ds.eval_config.scorer == spec.scorer, 'scorer_mismatch')
     require(all(len(v) == len(set(v)) for v in ds.info.splits.values()), 'source_scope_invalid')

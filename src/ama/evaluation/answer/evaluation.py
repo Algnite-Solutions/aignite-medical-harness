@@ -1,7 +1,6 @@
 """Join one reference to each expected observation, independently of tool turns."""
 from __future__ import annotations
 
-import json
 import re
 from collections import Counter
 from pathlib import Path
@@ -148,14 +147,10 @@ class AnswerEvaluation(BaseEvaluation):
             if evaluator is None:
                 raise ValueError(f"missing evaluator for {target.evaluator}")
             prediction = decision.answer if submitted else None
-            candidate = prediction
-            if (target.evaluator == "open_qa" and self.config.task == "diagnosis"
-                    and isinstance(prediction, str) and prediction.strip()):
-                candidate = json.dumps({"diagnosis": prediction, "reasoning_summary": decision.reasoning_summary},
-                                       ensure_ascii=False)
             result = evaluator.evaluate(
-                candidate, target.answer,
+                prediction, target.answer,
                 episode_id=eid, observation_id=obs, turn_index=last_call.get(obs) if submitted else None,
+                reasoning_summary=decision.reasoning_summary if submitted else "",
                 labels=target.labels, question=self.questions.get((eid, obs)),
             )
             if target.coarse:
@@ -177,20 +172,14 @@ class AnswerEvaluation(BaseEvaluation):
         elif self.judge is not None:
             attempts = [r for r in group if r.metrics["valid_answer"]]
             judged = [r for r in attempts if r.score is not None]
-            metrics.update(judge_prompt=self.judge.mode,
+            verdicts = Counter(r.metadata["verdict"] for r in judged)
+            metrics.update(judge_prompt=self.config.judge_prompt,
+                           strict_accuracy=rate(verdicts["correct"], metrics["score"]["den"]),
                            judge_errors=len(attempts) - len(judged),
                            judge_parse_rate=rate(len(judged), len(attempts)),
-                           verdict_counts=dict(Counter(r.metadata["verdict"] for r in judged)))
+                           verdict_counts=dict(verdicts))
             coarse = [r.metrics["coarse_label_match"] for r in group if "coarse_label_match" in r.metrics]
             if coarse:
                 metrics["coarse_label_accuracy"] = rate(sum(coarse), len(coarse))
             metrics["references_for_review"] = sum(bool(r.metadata.get("reference_review_flags")) for r in group)
-            diagnosis_only = self.config.task == "diagnosis_only" or (self.config.task == "qa" and coarse)
-            if diagnosis_only and self.judge.mode == "rubric":
-                metrics["diagnosis_only_accuracy"] = rate(
-                    sum(r.metadata.get("verdict") == "correct" for r in group),
-                    sum(r.score is not None for r in group))
-            levels = Counter(r.metadata["risk_level"] for r in judged if "risk_level" in r.metadata)
-            if levels:
-                metrics["risk_level_counts"] = dict(levels)
         return metrics

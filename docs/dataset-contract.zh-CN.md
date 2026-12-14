@@ -38,7 +38,8 @@ CDM 样本版本为 `open-qa-primary-100-seed42-v2`。全量导入时按 seed 42
 将同一批有序 ID 写入两个任务的 `dataset.json` 和 `benchmark.json`。
 `ama run --split sample` 使用这 100 例，`--split all` 使用全部 2,400 例。
 回归准备直接读取 `open_qa/dataset.json` 的 `splits.sample`，核对 ID 和顺序后写入输入锁。
-回归只接受新版 OpenQA 提示词、自由文本目标及 Qwen3.6 语义评分配置。
+回归固定使用 Qwen3.6 和 `diagnosis` rubric 评估主诊断，推理摘要仅用于澄清回答。
+单次 `ama eval` 可通过 `answer.judge_model` 切换到 MedVAL-4B，两台模型共用同一份评分指令。
 Classification 使用四分类标签。OpenQA 从出院诊断中提取主诊断，并在评分侧保留
 原文、粗分类和复核标记。回归准备核验主诊断和复核标记，按粗分类检查样本分布。
 旧版 `open-qa-100-seed42-v1` 只使用粗分类参考，两个版本的结果应分开报告。

@@ -29,14 +29,13 @@ ama run datasets/mimic_cdm_demo/open_qa --model dgx-qwen36 --timeout 600 \
 
 The two `ama run` commands use the configured model service. Use the run paths
 they print for `CLASSIFICATION_RUN` and `OPEN_QA_RUN` below. Classification
-scoring is offline. OpenQA uses the internal Qwen3.6 service for semantic grading
-and MedVAL-4B for the four-level risk assessment. Both read the same saved answers.
+scoring is offline. OpenQA uses Qwen3.6 to grade the primary diagnosis with
+the submitted reasoning summary as context. The [same rubric](../../src/ama/evaluation/grading_prompts.yaml)
+applies when you [switch to MedVAL-4B](../../docs/ama-evaluation.md#one-rubric-for-both-judges).
 
 ```bash
 ama eval "$CLASSIFICATION_RUN" --dimension answer
 ama eval "$OPEN_QA_RUN" --dimension answer --timeout 600
-ama eval "$OPEN_QA_RUN" --dimension answer --timeout 600 \
-  --eval-config datasets/mimic_cdm_demo/open_qa/eval.medval_risk.json
 ```
 
 To try DashScope with the synthetic OpenQA cases, set `DASHSCOPE_API_KEY`
@@ -48,4 +47,4 @@ ama run datasets/mimic_cdm_demo/open_qa \
 ```
 
 See [post-hoc evaluation](../../docs/ama-evaluation.md) for the target format,
-prompt choices, output files and credentialed benchmark commands.
+grading instructions, output files and credentialed benchmark commands.

@@ -137,7 +137,8 @@ def test_import_prepare_check_fake_run_standard_eval(name, tmp_path, monkeypatch
         for history, _ in judge.requests:
             data = json.loads(history[-1]['content'])
             assert set(data) == {'question', 'candidate_answer', 'reference_answer'}
-            assert data['candidate_answer'] == data['reference_answer']
+            assert json.loads(data['candidate_answer']) == {
+                'diagnosis': data['reference_answer'], 'reasoning_summary': ''}
         assert 'base_url' not in read_json(replies)['config']
         report = open_qa.score_offline(run, runtime)
         assert len(judge.requests) == 101

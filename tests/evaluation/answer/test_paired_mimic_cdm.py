@@ -35,8 +35,7 @@ def test_static_demo_matches_the_paired_importer(tmp_path, paired):
         assert not validate_dataset(actual)
         for name in ("instructions.txt", "tool_data_files.json", "eval.json"):
             assert (actual / name).read_bytes() == (demo / name).read_bytes()
-        if demo.name == "open_qa":
-            assert (actual / "eval.medval_risk.json").read_bytes() == (demo / "eval.medval_risk.json").read_bytes()
+        assert {p.name for p in actual.glob("eval*.json")} == {"eval.json"}
         demo_targets = {r["id"]: r["turns"] for r in rows(demo, "targets.jsonl")}
         for record in rows(actual, "targets.jsonl"):
             assert record["turns"] == demo_targets[record["id"]]
@@ -56,9 +55,7 @@ def test_paired_tasks_have_identical_tools_and_different_prompts(paired):
         assert all(t.get("labels") == (list(PATHOLOGIES) if task == closed else None) for t in targets)
     assert "judge_model" not in (closed / "eval.json").read_text()
     assert json.loads((free / "eval.json").read_text())["answer"] == {
-        "enabled": True, "judge_model": "dgx-qwen36", "judge_prompt": "rubric"}
-    assert json.loads((free / "eval.medval_risk.json").read_text())["answer"] == {
-        "enabled": True, "judge_model": "dgx-medval-4b", "judge_prompt": "medval_risk"}
+        "enabled": True, "judge_model": "dgx-qwen36"}
 
 
 def test_cli_sample_runs_both_tasks_in_the_locked_order(tmp_path, monkeypatch):
@@ -86,7 +83,7 @@ def test_run_both_modes_and_evaluate_without_replaying_the_agent(tmp_path, paire
         original = Path.open
 
         def visible_only(path, *args, **kwargs):
-            assert path.name not in {"targets.jsonl", "eval.json", "eval.medval_risk.json"}
+            assert path.name not in {"targets.jsonl", "eval.json", "grading_prompts.yaml"}
             return original(path, *args, **kwargs)
 
         guard.setattr(Path, "open", visible_only)
@@ -100,7 +97,7 @@ def test_run_both_modes_and_evaluate_without_replaying_the_agent(tmp_path, paire
             assert all((label in json.dumps(history)) == (task == closed) for label in PATHOLOGIES)
             assert tools and "Tenderness" in history[-1]["content"]
     assert runs[0] != runs[1]
-    judge = FakeModel('{"verdict":"correct"}', '{"risk_level":1}')
+    judge = FakeModel('{"verdict":"correct"}', '{"verdict":"correct"}')
     loaded = []
 
     def load_judge(alias, *args, **kwargs):
@@ -108,10 +105,15 @@ def test_run_both_modes_and_evaluate_without_replaying_the_agent(tmp_path, paire
         return judge
 
     monkeypatch.setattr(Model, "from_config", load_judge)
-    assert main(["eval", str(runs[0]), "--dimension", "answer"]) == 0
+    with monkeypatch.context() as guard:
+        guard.setattr("ama.evaluation.llm_judge.grading_prompt", lambda _: pytest.fail("unexpected prompt"))
+        assert main(["eval", str(runs[0]), "--dimension", "answer"]) == 0
     assert not loaded and not judge.requests
     assert main(["eval", str(runs[1]), "--dimension", "answer"]) == 0
-    assert main(["eval", str(runs[1]), "--eval-config", str(free / "eval.medval_risk.json")]) == 0
+    override = tmp_path / "medval.json"
+    override.write_text('{"answer":{"enabled":true,"judge_model":"dgx-medval-4b"}}')
+    assert main(["eval", str(runs[1]), "--eval-config", str(override)]) == 0
+    assert judge.requests[0] == judge.requests[1]
     assert len(judge.requests) == 2 and all(len(a.requests) == 2 for a in agents)
     assert loaded == ["dgx-qwen36", "dgx-medval-4b"]
     for task, run in zip(paired, runs):
@@ -147,11 +149,11 @@ def test_primary_diagnosis_reaches_only_the_judge(tmp_path):
                           judge_models={"answer": judge})
     payload = json.loads(judge.requests[0][0][1]["content"])
     assert payload["reference_answer"] == "Acute appendicitis with perforation"
-    assert payload["candidate_answer"] == "Appendicitis"
+    assert json.loads(payload["candidate_answer"]) == {"diagnosis": "Appendicitis", "reasoning_summary": ""}
     assert "anemia" not in json.dumps(judge.requests)
     result, = rows(output, "results.jsonl")
     assert result["score"] == 0.5 and result["metrics"]["coarse_label_match"]
     assert result["metadata"]["native_verdict"] == "partial"
     metrics = json.loads((output / "metrics.json").read_text())["dimensions"]["answer"]["aggregate"]["open_qa"]
-    assert metrics["diagnosis_only_accuracy"]["value"] == 0
+    assert metrics["strict_accuracy"]["value"] == 0
     assert metrics["coarse_label_accuracy"]["value"] == 1

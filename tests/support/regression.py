@@ -68,7 +68,7 @@ def cdm_source(tmp_path):
         'source_reference': 'Acute ' + PATHOLOGIES[i // 25],
         'coarse': {'answer': PATHOLOGIES[i // 25], 'labels': list(PATHOLOGIES)}}}})+'\n' for i,eid in enumerate(ids)))
     (source/'cases.jsonl').write_text(''.join(json.dumps({'hadm_id': eid, 'hpi': 'synthetic HPI', 'labs': []})+'\n' for eid in ids))
-    write_json(source/'eval.json', {'answer': {'enabled': True, 'judge_model': 'dgx-qwen36', 'judge_prompt': 'rubric'}})
+    write_json(source/'eval.json', {'answer': {'enabled': True, 'judge_model': 'dgx-qwen36'}})
     write_json(source/'tool_data_files.json', ['cases.jsonl', 'lab_mapping.json'])
     write_json(source/'lab_mapping.json', [])
     lock = tmp_path/'benchmark.json'

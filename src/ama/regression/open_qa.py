@@ -32,13 +32,16 @@ def judge_config(models):
     return {**config, 'temperature': 0, 'chat_template_kwargs': {'enable_thinking': False}}
 
 
-def load_rules(path):
-    config = load_eval_config(path)
+def validate_rules(config):
+    """Pin the regression judge at preparation, recording and replay."""
     if (not isinstance(config, EvaluationConfig) or not config.answer.enabled
-            or config.answer.judge_model != JUDGE or config.answer.judge_prompt != 'rubric'
-            or config.answer.task != 'qa'):
+            or config.answer.judge_model != JUDGE):
         raise RegressionError('scorer_mismatch')
     return config
+
+
+def load_rules(path):
+    return validate_rules(load_eval_config(path))
 
 
 class _Recorder:

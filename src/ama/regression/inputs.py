@@ -12,7 +12,7 @@ from ..data import load_dataset, validate_visible_files
 from .config import REGISTRY, SAMPLE_LOCKS, RegressionError, Strict
 
 BASE_FILES = {'dataset.json', 'episodes.jsonl', 'instructions.txt'}
-FORBIDDEN = {'targets.jsonl', 'eval.json', 'eval.medval_risk.json', 'judge-replies.json', 'provenance.jsonl', 'cases.jsonl',
+FORBIDDEN = {'targets.jsonl', 'eval.json', 'grading_prompts.yaml', 'judge-replies.json', 'provenance.jsonl', 'cases.jsonl',
              'lab_mapping.json', 'patients.jsonl', 'snapshot', 'evaluator', 'tool_data_files.json', 'scoring-lock.json'}
 
 
@@ -55,7 +55,7 @@ def relative_path(relative: str):
     raw = PurePosixPath(relative)
     if '\\' in relative or raw.is_absolute() or '..' in raw.parts or str(raw) != relative:
         raise RegressionError('unsafe_input_path')
-    if set(raw.parts) & FORBIDDEN:
+    if set(raw.parts) & FORBIDDEN or any(part.startswith('eval.') and part.endswith('.json') for part in raw.parts):
         raise RegressionError('forbidden_input_resource')
     return raw
 

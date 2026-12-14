@@ -1,32 +1,32 @@
 """Shared configuration and public per-result contract."""
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 Dimension = Literal["answer", "grounding", "confidence"]
-JudgeMode = Literal["rubric", "medval_risk", "medval_native"]
+PromptKey = Literal["diagnosis", "grounding", "confidence"]
 
 
 class DimensionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     enabled: bool = False
-    task: str = "qa"
+    prompt_key: ClassVar[PromptKey]
     judge_model: str | None = Field(default=None, min_length=1)
-    judge_prompt: JudgeMode = "rubric"
+    judge_prompt: Literal["rubric"] = "rubric"
 
 
 class AnswerConfig(DimensionConfig):
-    task: Literal["qa", "diagnosis", "diagnosis_only"] = "qa"
+    prompt_key = "diagnosis"
 
 
 class GroundingConfig(DimensionConfig):
-    task: Literal["reasoning_grounding"] = "reasoning_grounding"
+    prompt_key = "grounding"
 
 
 class ConfidenceConfig(DimensionConfig):
-    task: Literal["belief_dynamics"] = "belief_dynamics"
+    prompt_key = "confidence"
     method: Literal["online", "post_hoc"] = "post_hoc"
 
 

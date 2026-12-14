@@ -35,7 +35,7 @@ def read(path):
 def test_two_assessments_one_run_and_mixed_questions(tmp_path, monkeypatch):
     run = run_mixed(tmp_path, decision("t1", "yes"), decision("t2", "diagnosis"))
     original = {p: p.read_bytes() for p in run.iterdir() if p.is_file()}
-    judge = FakeModel('{"verdict":"partial","reason":"test"}', '{"risk_level":2,"error_type":"test"}')
+    judge = FakeModel('{"verdict":"partial","reason":"test"}', '{"verdict":"correct"}')
     judge.config = {"model": "test-only", "api_key_env": "PRIVATE", "base_url": "PRIVATE"}
     calls = []
 
@@ -56,6 +56,8 @@ def test_two_assessments_one_run_and_mixed_questions(tmp_path, monkeypatch):
     metrics = report["dimensions"]["answer"]["aggregate"]
     assert metrics["classification"]["accuracy"] == {"num": 1, "den": 1, "value": 1}
     assert metrics["open_qa"]["verdict_counts"] == {"partial": 1}
+    assert metrics["open_qa"]["score"]["value"] == .5
+    assert metrics["open_qa"]["strict_accuracy"]["value"] == 0
     assert metrics["open_qa"]["judge_prompt"] == "rubric"
     assert report["output_quality"]["recoverable_answer"]["den"] == 2
     config = read(first / "config.json")
@@ -63,26 +65,27 @@ def test_two_assessments_one_run_and_mixed_questions(tmp_path, monkeypatch):
     assert "PRIVATE" not in json.dumps(config)
     original_first = {p: p.read_bytes() for p in first.iterdir()}
 
-    risk = tmp_path / "risk.json"
-    risk.write_text('{"answer":{"enabled":true,"judge_model":"demo","judge_prompt":"medval_risk"}}')
-    assert main(argv + ["--dimension", "answer", "--eval-config", str(risk)]) == 0
+    override = tmp_path / "override.json"
+    override.write_text('{"answer":{"enabled":true,"judge_model":"alternate"}}')
+    assert main(argv + ["--dimension", "answer", "--eval-config", str(override)]) == 0
     second, = set((run / "evaluations").iterdir()) - {first}
     other = read(second / "metrics.json")
     assert other["evaluation_id"] == second.name != first.name
     assert other["run_id"] == report["run_id"]
     metrics = other["dimensions"]["answer"]["aggregate"]["open_qa"]
-    assert metrics["score"]["value"] == 0.75 and metrics["risk_level_counts"] == {"2": 1}
-    assert metrics["judge_prompt"] == "medval_risk"
-    assert rows(second, "results.jsonl")[1]["metadata"]["risk_level"] == 2
-    assert read(second / "config.json")["judge"]["prompt_sha256"] != config["judge"]["prompt_sha256"]
+    assert metrics["score"]["value"] == metrics["strict_accuracy"]["value"] == 1
+    assert metrics["judge_prompt"] == "rubric"
+    assert rows(second, "results.jsonl")[1]["metadata"]["verdict"] == "correct"
+    assert read(second / "config.json")["judge"]["prompt_sha256"] == config["judge"]["prompt_sha256"]
     assert all(p.read_bytes() == content for p, content in (original | original_first).items())
-    assert calls == [("demo", Path("registry.json"), 7)] * 2
+    assert calls == [(model, Path("registry.json"), 7) for model in ("demo", "alternate")]
     # Even an exact free-text answer is independently judged, using only this question.
     assert len(judge.requests) == 2
     for history, tools in judge.requests:
         assert len(history) == 2 and tools is None
-        assert json.loads(history[1]["content"]) == {
-            "question": "Labs", "candidate_answer": "diagnosis", "reference_answer": "diagnosis"}
+        payload = json.loads(history[1]["content"])
+        assert json.loads(payload.pop("candidate_answer")) == {"diagnosis": "diagnosis", "reasoning_summary": ""}
+        assert payload == {"question": "Labs", "reference_answer": "diagnosis"}
 
 
 @pytest.mark.parametrize("dimension", ["grounding", "confidence"])
@@ -117,6 +120,8 @@ def test_all_shares_the_same_trace_and_reports_reserved_dimensions(tmp_path, mon
     for name in ("grounding", "confidence"):
         assert report["dimensions"][name] == {"status": "not_implemented"}
     assert [r["score"] for r in rows(output, "results.jsonl")] == [1, 0]
+    assert report["dimensions"]["answer"]["aggregate"]["open_qa"]["strict_accuracy"] == {
+        "num": 0, "den": 1, "value": 0}
     assert not judge.requests
 
 
@@ -132,6 +137,7 @@ def test_judge_failure_is_unscored_and_incomplete(tmp_path, monkeypatch, outputs
     metrics = report["aggregate"]["open_qa"]
     assert metrics["judge_errors"] == 1 and metrics["judge_parse_rate"]["value"] == 0
     assert metrics["coverage"]["value"] == 0 and metrics["score"]["value"] is None
+    assert metrics["strict_accuracy"]["value"] is None
     answer = rows(out, "results.jsonl")[1]
     assert answer["score"] is None and "judge_error" in answer["metadata"]
     assert "PRIVATE" not in json.dumps(answer)

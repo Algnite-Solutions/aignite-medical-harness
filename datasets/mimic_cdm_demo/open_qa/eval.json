@@ -1,7 +1,6 @@
 {
   "answer": {
     "enabled": true,
-    "judge_model": "dgx-qwen36",
-    "judge_prompt": "rubric"
+    "judge_model": "dgx-qwen36"
   }
 }

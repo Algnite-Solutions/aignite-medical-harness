@@ -22,7 +22,7 @@ assessment, completed answers are still saved.
 
 ```json
 {
-  "answer": {"enabled": true, "judge_model": "dgx-qwen36", "judge_prompt": "rubric"},
+  "answer": {"enabled": true, "judge_model": "dgx-qwen36"},
   "grounding": {"enabled": false},
   "confidence": {"enabled": false}
 }
@@ -32,8 +32,7 @@ assessment, completed answers are still saved.
 `--config FILE` selects the model registry, defaulting to `ama.json`.
 The default [registry](../ama.json) includes two internal services. The CDM
 `eval.json` uses `dgx-qwen36` (`qwen3.6`) for the semantic rubric.
-`eval.medval_risk.json` uses `dgx-medval-4b` (`medval-4b:latest`) on port 18146
-for the four-level risk assessment. The prompt and judge are independent settings.
+Set `answer.judge_model` to `dgx-medval-4b` to run the same rubric with MedVAL-4B.
 The same registry includes `qwen3.8-flash`, `deepseek-v4.1-flash` and `qwen4-max`
 through DashScope. These three aliases require `DASHSCOPE_API_KEY`.
 Choose the agent with `ama run --model` and the judge with `answer.judge_model`.
@@ -58,65 +57,46 @@ invoking a judge. Each submitted `Decision.answer` is a string.
   case folding and whitespace normalization apply to labels, references and
   predictions. An unknown label scores zero and lowers `valid_answer_rate`.
   A wrong label within the vocabulary scores zero and counts as valid.
-- **OpenQA** sends the question text, candidate and reference to the configured
-  judge, including when the two answer strings match exactly. Histories, tool
-  outputs and image files stay out of this request. The judge never scores
-  grounding or confidence. Choose one prompt per assessment.
+- **OpenQA** grades the submitted primary diagnosis against the reference, even
+  when the two strings match. The judge receives the question, reference and a
+  candidate containing `diagnosis` (the submitted `answer`) and `reasoning_summary`.
+  The summary helps clarify the diagnosis. It can be empty. The judge leaves
+  evidence verification to Grounding. History, tool outputs, citations and images
+  stay out of the grading request.
 
-| Judge prompt | What it measures | Score mapping |
-| --- | --- | --- |
-| `rubric` | Semantic agreement with the reference | correct 1, partial 0.5, incorrect 0 |
-| `medval_risk` | Estimated severity of a discrepancy, AMA JSON prompt | level 1 → 1, 2 → 0.75, 3 → 0.25, 4 → 0 |
-| `medval_native` | MedVAL field format with AMA task instructions and risk criteria | same four-level mapping |
+## One rubric for both judges
 
-The risk mapping follows the earlier AMA implementation. Keep the raw level,
-error type and reason in `metadata` and report the distribution with the score.
-A normalized risk score is a reporting convention. The judges have no independent
-clinical verification or full case context. Run both assessments on the same saved
-OpenQA decisions to inspect agreement. The CDM defaults change both the judge
-and the prompt. To isolate prompt effects, keep `judge_model` fixed across runs.
+[grading_prompts.yaml](../src/ama/evaluation/grading_prompts.yaml) contains the
+complete instructions. Answer uses `diagnosis` for OpenQA. The other entries,
+`grounding` and `confidence`, are reserved for their respective dimensions.
+Classification needs no prompt or judge. The dimension chooses its prompt key.
+Omit `task`. The optional `judge_prompt` field accepts only `rubric`.
 
-## Compare models under one protocol
+| Verdict | Meaning | Score |
+| --- | --- | ---: |
+| `correct` | Correct and sufficiently complete primary diagnosis | 1 |
+| `partial` | Correct core diagnosis with missing or imprecise important details | 0.5 |
+| `incorrect` | Wrong primary diagnosis or direct contradiction | 0 |
 
-Each dimension owns its configuration, input construction and `from_run` factory.
-The shared `ama.evaluation.LLMJudge` accepts a task instruction, reference and
-candidate. `judge_prompt` selects the grading protocol and response parser.
-`judge_model` selects a registry entry. The optional native protocol uses the
-[MedVAL field layout](https://huggingface.co/stanfordmimi/MedVAL-4B#usage)
-and follows the [task instruction design](https://github.com/StanfordMIMI/MedVAL/blob/main/utils/task_prompts.json).
-AMA supplies its own diagnosis and grounding instructions.
+The judge returns a JSON verdict and reason. The evaluator computes `score`
+using the weights above. `strict_accuracy` counts only `correct` and uses the
+same denominator. For example, 77 correct, 8 partial and 15 incorrect give
+a mean of 0.81 and a strict accuracy of 0.77.
+
+To compare judges, save the following as `medval.json` outside the dataset.
 
 ```json
-{
-  "answer": {
-    "enabled": true, "task": "diagnosis",
-    "judge_prompt": "medval_native", "judge_model": "dgx-medval-4b"
-  },
-  "grounding": {
-    "enabled": false, "task": "reasoning_grounding",
-    "judge_prompt": "medval_native", "judge_model": "dgx-medval-4b"
-  },
-  "confidence": {"enabled": false, "task": "belief_dynamics", "method": "post_hoc"}
-}
+{"answer": {"enabled": true, "judge_model": "dgx-medval-4b"}}
 ```
 
-For a paired comparison, run `ama eval` twice on the same saved run with
-`--dimension answer --eval-config FILE`. Change only `judge_model` to
-`dgx-qwen36` in the second file. Check generation settings in both snapshots.
-The default registry entries have different temperatures and thinking settings.
-Use a dedicated registry via `--config` to control sampling.
+```bash
+ama eval "$OPEN_QA_RUN" --dimension answer --timeout 600
+ama eval "$OPEN_QA_RUN" --dimension answer --timeout 600 --eval-config medval.json
+```
 
-| Answer task | Input to the OpenQA judge |
-| --- | --- |
-| `qa` (default) | Original question, reference and submitted answer. Preserves the previous rubric and risk prompts. |
-| `diagnosis_only` | Same fields plus instructions to assess the primary diagnosis and distinguish undocumented details from contradictions. |
-| `diagnosis` | Primary-diagnosis instructions, with `diagnosis` and `reasoning_summary` together in the candidate. |
-
-Fixed-label questions still use Classification. For a diagnosis-only rubric
-assessment, `diagnosis_only_accuracy` counts full-credit verdicts over scored
-questions, including invalid submissions as misses. Partial credit contributes
-only to the rubric mean. The auxiliary label metric described below is available
-even when the judge evaluates the combined candidate.
+Check the generation settings in both snapshots. The registry entries have
+different defaults. Use `--config` to control sampling for a paired comparison.
+Compare `metadata.request_sha256` per observation to verify identical messages.
 
 ## Read an assessment
 
@@ -124,7 +104,7 @@ Each invocation gets a new `RUN/evaluations/<evaluation_id>/` directory.
 
 | File | Contents |
 | --- | --- |
-| `config.json` | Resolved dimension settings and `judges.<dimension>` with task instruction, grading prompt, optional native template, model settings and score mapping |
+| `config.json` | Resolved dimension settings and `judges.<dimension>` with prompt key, full grading prompt, SHA-256, model settings and score mapping |
 | `results.jsonl` | `EvaluationResult` rows with episode, observation, optional call index, dimension, evaluator, score, metrics and metadata |
 | `metrics.json` | Run and evaluation IDs, dimension status, separate aggregates per evaluator and the existing output protocol checks for Answer |
 
@@ -135,10 +115,9 @@ the assessment `incomplete` with a nonzero exit code. Inspect `judge_errors` and
 `judge_parse_rate` alongside the mean. Rates include `num`, `den` and `value`,
 with null values for empty denominators. The CLI reports aggregates only.
 Keep all assessment files, especially judge explanations, with the restricted run.
-For judged rows, `metadata.native_verdict` contains the original category or
-integer risk level. `metadata.request_sha256` identifies the exact messages.
-Use `ama.evaluation.score_verdict(native_verdict, policy)` to apply another
-mapping offline. Policies use string keys, including `"1"` through `"4"`.
+For judged rows, `metadata.native_verdict` stores the returned category.
+Use `ama.evaluation.score_verdict(native_verdict, policy)` to apply an alternate
+mapping to saved verdicts offline. The policy maps the three verdicts to scores.
 
 ## How a trajectory is reconstructed
 
@@ -242,8 +221,6 @@ ama run "$CDM/open_qa" --model dgx-qwen36 \
   --tools src/ama/importers/mimic_cdm_tools.py --split sample \
   --max-calls 24 --concurrency 4 --timeout 600 --runs-root "$RUNS/open_qa"
 ama eval "$OPEN_QA_RUN" --dimension answer --timeout 600
-ama eval "$OPEN_QA_RUN" --dimension answer --timeout 600 \
-  --eval-config "$CDM/open_qa/eval.medval_risk.json"
 ```
 
 Run Classification on the same sample in a separate runs directory.
@@ -255,7 +232,7 @@ ama run "$CDM/classification" --model dgx-qwen36 \
 ama eval "$CLASSIFICATION_RUN" --dimension answer
 ```
 
-Report label accuracy, semantic correctness and risk separately.
+Report Classification accuracy and the OpenQA rubric mean separately.
 
 ### OpenQA regression
 
@@ -282,11 +259,13 @@ inputs without model calls. Execution also requires a pinned release and
 [tool registration](regression/remote-tools.zh-CN.md) built against these locks.
 The previous `open-qa-100-seed42-v1` used coarse references. Compare the
 versions on identical saved decisions and keep their scores separate.
-The trusted operator sends only the question, reference and submitted answer
-to the internal judge after inference. The offline scoring container verifies
-the request digests and replays the matching replies. The reported
+After inference the trusted operator sends the question, primary reference,
+submitted diagnosis and reasoning summary to the internal judge. The offline
+scoring container verifies the request digests and replays the matching replies.
+The reported
 `open_qa_score` is the rubric mean. Judge failures make the assessment incomplete.
-MedVAL risk remains a separate assessment.
+Regression pins `dgx-qwen36`. The grading YAML contributes to the scorer identity,
+so changing the prompt starts a new comparison baseline without changing the cohort.
 
 **Deprecated** — `processed/mimic-iv-ext-clinical-decision-making/` and its
 `mimic_cdm_paired/`, `mimic_cdm_interactive/` and `mimic_cdm_full_info/`
