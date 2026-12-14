@@ -10,7 +10,7 @@ regression 配置使用 `ama-regression-site-v1`。普通 `ama run` 的模型配
   "nas_root": "/Volumes/nas-data",
   "inference": {"thinking": true, "temperature": 0, "max_tokens": 8192},
   "benchmarks": {
-    "mimic-cdm": {"enabled": true, "view": "interactive"},
+    "mimic-cdm": {"enabled": true},
     "mimic-cxr": {"enabled": true},
     "pathvqa": {"enabled": false},
     "rocov2": {"enabled": false},

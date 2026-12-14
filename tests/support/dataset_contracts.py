@@ -43,21 +43,22 @@ def symptom2disease(root, monkeypatch):
 def mimic_cdm(root, monkeypatch):
     from tests.support.mimic_cdm import _source, _csv
     from ama.importers.mimic_cdm import import_mimic_cdm, TABLES, PATHOLOGIES
-    from ama.importers.mimic_cdm_benchmark import build_benchmark
     raw = _source(root / 'raw')
-    # Scale the established synthetic CSV source to four groups of 25.
+    # Scale the established synthetic CSV source to four groups of 26.
     for name, columns in TABLES.items():
         with (raw / f'{name}.csv').open() as stream:
             row = next(csv.DictReader(stream))
-        _csv(raw / f'{name}.csv', columns, [{**row, 'hadm_id': str(i)} for i in range(1, 101)])
-    write(raw / 'pathology_ids.json', {label: list(range(i * 25 + 1, i * 25 + 26))
+        records = [{**row, 'hadm_id': str(i)} for i in range(1, 105)]
+        if name == 'discharge_diagnosis':
+            for i, record in enumerate(records):
+                record['discharge_diagnosis'] = 'Acute ' + PATHOLOGIES[i // 26] + ' with a documented complication'
+        _csv(raw / f'{name}.csv', columns, records)
+    write(raw / 'pathology_ids.json', {label: list(range(i * 26 + 1, i * 26 + 27))
                                      for i, label in enumerate(PATHOLOGIES)})
-    converted = root / 'converted'
-    import_mimic_cdm(raw, converted)
-    cohort = root / 'open-cohort'
-    build_benchmark(converted / 'mimic_cdm_full_info', converted / 'mimic_cdm_interactive', cohort)
+    cohort = root / 'processed' / 'ama_benchmark' / 'mimic_cdm'
+    import_mimic_cdm(raw, cohort)
     lock = cohort / 'benchmark.json'
-    return cohort / 'mimic_cdm_open_interactive', lock, {'trusted_source_sha256': digest(lock)}
+    return cohort / 'open_qa', lock, {'trusted_source_sha256': digest(lock)}
 
 
 def mimic_cxr(root, monkeypatch):
@@ -179,66 +180,5 @@ def vqa_rad(root, monkeypatch):
     return source, generic_lock(root, 'vqa-rad', source, ids), {}
 
 
-def pmc_vqa(root, monkeypatch):
-    from ama.importers.pmc_vqa import import_pmc_vqa
-    from tests.support.pmc_vqa import source_fixture
-    raw, source_lock = source_fixture(root)
-    source = root / 'imported'
-    import_pmc_vqa(raw, source, source_lock=source_lock)
-    return source, generic_lock(root, 'pmc-vqa', source), {}
-
-
-BUILDERS = {'pmc-vqa': pmc_vqa, 'vqa-rad': vqa_rad, 'mimic-cdm': mimic_cdm, 'mimic-cxr': mimic_cxr, 'pathvqa': pathvqa, 'slake': slake,
+BUILDERS = {'vqa-rad': vqa_rad, 'mimic-cdm': mimic_cdm, 'mimic-cxr': mimic_cxr, 'pathvqa': pathvqa, 'slake': slake,
             'rocov2': rocov2, 'symptom2disease': symptom2disease, 'medagentbench': medagentbench}
-
-
-def medframeqa(root, monkeypatch):
-    """Synthetic colored frames, never real medical cases."""
-    from PIL import Image
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-    from ama.importers.medframeqa import import_medframeqa, REPOSITORY
-    raw = root / 'raw'; raw.mkdir()
-    frames = []
-    for color in ('red', 'blue'):
-        buffer = io.BytesIO(); Image.new('RGB', (4, 4), color).save(buffer, format='PNG')
-        frames.append({'bytes': buffer.getvalue(), 'path': 'SECRET-answer-A.png'})
-    rows = [{'question_id': f'synthetic-{i}', 'question': 'Compare frame 1 and frame 2.',
-             'options': ['Red then blue', 'Blue then red'], 'correct_answer': 'A',
-             'reasoning_chain': 'PRIVATE-EXPLANATION', 'image_1': frames[0], 'image_2': frames[1]}
-            for i in range(100)]
-    path = raw / 'test.parquet'; pq.write_table(pa.Table.from_pylist(rows), path)
-    write(raw / 'snapshot_manifest.json', {'repository': REPOSITORY, 'resolved_revision': 'a' * 40,
-        'files': [{'path': path.name, 'sha256': digest(path)}]})
-    source = root / 'imported'; import_medframeqa(raw, source)
-    from ama.importers.medframeqa import freeze_cohort
-    lock = root / 'cohort.json'
-    freeze_cohort(source, lock, suite='sample')
-    return source, lock, {}
-
-
-BUILDERS['medframeqa'] = medframeqa
-
-
-def medxpertqa_mm(root, monkeypatch, *, test_count=100):
-    from PIL import Image
-    from ama.importers.medxpertqa_mm import import_medxpertqa_mm, REPOSITORY, REVISION, cohort_identity
-    raw = root / 'raw'; (raw / 'MM').mkdir(parents=True)
-    buffer = io.BytesIO(); Image.new('RGB', (4, 4), 'red').save(buffer, format='JPEG')
-    with zipfile.ZipFile(raw / 'images.zip', 'w') as archive:
-        for name in ('one.jpeg', 'two.jpeg'):
-            archive.writestr('images/' + name, buffer.getvalue())
-    for split, eid in [('dev', 'MM-dev'), ('test', 'MM-test')]:
-        (raw / 'MM' / (split + '.jsonl')).write_text(''.join(json.dumps({'id': eid + str(i), 'question': 'Synthetic question?',
-            'options': {'A': 'one', 'B': 'two'}, 'label': 'B', 'images': ['two.jpeg', 'one.jpeg']}) + '\n'
-            for i in range(test_count if split == 'test' else 1)))
-    lock = raw / 'source.lock.json'
-    write(lock, {'repository': REPOSITORY, 'revision': REVISION, 'files': [
-        {'path': n, 'sha256': digest(raw / n)} for n in ('MM/dev.jsonl', 'MM/test.jsonl', 'images.zip')]})
-    source = root / 'imported'
-    import_medxpertqa_mm(raw, source, source_lock=lock)
-    cohort = generic_lock(root, 'medxpertqa-mm', source, load_dataset(source).info.splits['test'])
-    data = json.loads(cohort.read_text()); data['source_identity'] = cohort_identity(source); write(cohort, data)
-    return source, cohort, {}
-
-BUILDERS['medxpertqa-mm'] = medxpertqa_mm

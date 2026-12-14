@@ -8,7 +8,6 @@ outputs/
 tmp/
 runs/
 **/provenance.jsonl
-!datasets/pmc_vqa_demo/provenance.jsonl
 dist/
 build/
 .DS_Store

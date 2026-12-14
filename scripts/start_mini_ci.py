@@ -21,7 +21,7 @@ def check_config_permissions():
 def main():
     check_config_permissions()
     # Probe NFS in a child: a stuck kernel read must not start the listener.
-    manifest = '/Volumes/nas-data/processed/ama-evaluation/mimic-cdm/sample/manifest.json'
+    manifest = '/Volumes/nas-data/processed/ama-evaluation/mimic-cdm/open_qa/sample/manifest.json'
     try:
         result = subprocess.run([sys.executable, '-c', 'import os,sys; os.stat(sys.argv[1])', manifest], timeout=10, capture_output=True)
     except subprocess.TimeoutExpired:
@@ -32,7 +32,8 @@ def main():
     if secret.is_symlink() or secret.stat().st_uid != os.getuid() or secret.stat().st_mode & 0o077:
         raise SystemExit('Runner credential file permissions invalid.')
     environment = json.loads(secret.read_text())
-    if set(environment) != {'DGX_API_KEY', 'AMA_STEP5_REAL_CDM_TOKEN'} or any(not isinstance(v, str) or not v for v in environment.values()):
+    allowed = ({'AMA_STEP5_REAL_CDM_TOKEN'}, {'DGX_API_KEY', 'AMA_STEP5_REAL_CDM_TOKEN'})
+    if set(environment) not in allowed or any(not isinstance(v, str) or not v for v in environment.values()):
         raise SystemExit('Runner credential names invalid.')
     os.umask(0o077)
     os.environ.update(environment)

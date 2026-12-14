@@ -1,7 +1,0 @@
-{
-  "schema": "ama-regression-site-v1",
-  "nas_root": "/mnt/nas/data",
-  "benchmarks": {
-    "medxpertqa-mm": {"enabled": true}
-  }
-}

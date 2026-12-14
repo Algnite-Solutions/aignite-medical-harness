@@ -5,6 +5,7 @@
 !src/ama/
 !src/ama/**/
 !src/ama/**/*.py
+!src/ama/evaluation/grading_prompts.yaml
 !src/ama/importers/pathvqa-source.lock.json
 !src/ama/_vendor/automedbench_report/LICENSE
 !src/ama/_vendor/automedbench_report/SOURCE.json

@@ -58,6 +58,20 @@ def test_tools_and_images_preserve_roles_and_ids(monkeypatch, tmp_path):
     assert "base64" not in json.dumps(history)
 
 
+def test_wire_declares_actual_image_bytes_without_reencoding(tmp_path):
+    import base64
+    from PIL import Image
+    from ama.model import wire_messages
+    first, second = tmp_path / 'mislabeled.jpeg', tmp_path / 'normal.jpeg'
+    Image.new('RGB', (4, 4), 'red').save(first, format='PNG')
+    Image.new('RGB', (4, 4), 'blue').save(second, format='JPEG')
+    history = [{'role': 'user', 'content': [{'type': 'image', 'path': str(p)} for p in (first, second)]}]
+    parts = wire_messages(history)[0]['content']
+    for part, path, mime in zip(parts, (first, second), ('image/png', 'image/jpeg')):
+        header, data = part['image_url']['url'].split(',', 1)
+        assert header == 'data:' + mime + ';base64'
+        assert base64.b64decode(data) == path.read_bytes()
+
 @pytest.mark.parametrize("body", [b"invalid", b"{}", b"null", b'{"choices":[]}'])
 def test_bad_api_responses_raise(monkeypatch, body):
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: Response(body))
@@ -104,6 +118,56 @@ def test_registration_rejects_old_wire_and_missing_key(monkeypatch, tmp_path):
         Model.from_config("fixture", config)
     with pytest.raises(ValueError, match="unknown model"):
         Model.from_config("not-registered", config)
+
+
+def test_dgx_registry_sends_no_placeholder_or_ambient_credentials(monkeypatch):
+    requests = []
+
+    def respond(request, timeout):
+        requests.append(request)
+        return Response(b'{"choices":[{"message":{"content":"ok"}}]}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", respond)
+    monkeypatch.delenv("DGX_API_KEY", raising=False)
+    Model.from_config("dgx-qwen36").complete([])
+    monkeypatch.setenv("DGX_API_KEY", "must-not-be-sent")
+    Model.from_config("dgx-medval-4b").complete([])
+    assert [(req.full_url, json.loads(req.data)["model"]) for req in requests] == [
+        ("http://10.214.105.106:8000/v1/chat/completions", "qwen3.6"),
+        ("http://10.214.105.106:18146/v1/chat/completions", "medval-4b:latest"),
+    ]
+    assert all(not req.has_header("Authorization") for req in requests)
+    assert all(req.get_header("Content-type") == "application/json" for req in requests)
+
+
+@pytest.mark.parametrize("alias", ["qwen3.8-flash", "qwen4-max", "deepseek-v4.1-flash"])
+def test_dashscope_registry_requires_and_sends_its_key(monkeypatch, alias):
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    with pytest.raises(ValueError, match="DASHSCOPE_API_KEY"):
+        Model.from_config(alias)
+
+    def respond(request, timeout):
+        assert request.full_url == "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
+        assert request.get_header("Authorization") == "Bearer synthetic-token"
+        assert json.loads(request.data)["model"] == alias
+        return Response(b'{"choices":[{"message":{"content":"ok"}}]}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", respond)
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "synthetic-token")
+    Model.from_config(alias).complete([])
+
+
+def test_unauthenticated_requests_require_explicit_dgx_configuration():
+    external = {"model": "example", "base_url": "https://example.invalid/v1"}
+    with pytest.raises(ValueError, match="api_key_env"):
+        Model("test", external)
+    with pytest.raises(ValueError, match="DGX"):
+        Model("test", {**external, "auth": "none"})
+    dgx = Model.from_config("dgx-qwen36").config
+    with pytest.raises(ValueError, match="api_key_env"):
+        Model("test", {**dgx, "api_key_env": "TEST_KEY"})
+    with pytest.raises(ValueError, match="auth"):
+        Model("test", {**dgx, "auth": "unknown"})
 
 
 def test_antangel_parser_is_explicit_and_preserves_raw_response(monkeypatch):

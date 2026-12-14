@@ -7,8 +7,8 @@ Array order defines when evidence is released. An optional `available_at` must b
 | dataset.json | schema, name, splits | run, chat and eval |
 | episodes.jsonl | one Episode per line | run, chat and eval |
 | instructions.txt | global task instructions | run and chat |
-| targets.jsonl | per-turn reference answers | eval only |
-| eval.json | scorer and optional rules | eval only |
+| targets.jsonl | per-question reference and evaluator | Answer or legacy eval only |
+| eval.json | [dimensions and judge](ama-evaluation.md) or legacy scorer and rules | eval only |
 | provenance.jsonl | source locators | neither run nor eval |
 
 `dataset.json`:

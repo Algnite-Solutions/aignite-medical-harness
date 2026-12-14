@@ -31,7 +31,7 @@ def load_scope(nas_root, benchmark, suite):
     scope = Scope.model_validate(manifest['scope'])
     Site.model_validate({'schema': 'ama-regression-site-v1', 'benchmarks': {
         benchmark: {'enabled': False, suite: scope.model_dump()}}})
-    prefix = Path('processed') / 'ama-evaluation' / benchmark / suite
+    prefix = directory.relative_to(nas_root)
     if (scope.inputs.directory != str(prefix / 'inputs')
             or scope.evaluation.directory != str(prefix / 'evaluation')
             or marker.get('input_lock_sha256') != scope.inputs.lock_sha256

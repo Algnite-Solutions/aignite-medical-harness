@@ -12,6 +12,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+# Restrict explicit keyless chat to the two verified internal services.
+_DGX_BASE_URLS = {"http://10.214.105.106:8000/v1", "http://10.214.105.106:18146/v1"}
 IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 
@@ -120,7 +122,8 @@ def wire_messages(history: list[dict]) -> list[dict]:
 
 class Model:
     def __init__(self, name: str, config: dict, timeout: float = 60):
-        allowed = {"base_url", "model", "api_key_env", "temperature", "max_tokens", "chat_template_kwargs", "tool_call_parser",
+        allowed = {"base_url", "model", "api_key_env", "auth", "temperature", "max_tokens",
+                   "chat_template_kwargs", "tool_call_parser",
                    "top_p", "top_k", "min_p", "presence_penalty", "repetition_penalty",
                    "max_completion_tokens", "reasoning_effort", "store"}
         if set(config) - allowed:
@@ -149,7 +152,7 @@ class Model:
                 raise ValueError("invalid model option: top_k")
         if config.get("tool_call_parser") not in (None, "antangel"):
             raise ValueError("unsupported tool_call_parser")
-        for key in ("base_url", "model", "api_key_env"):
+        for key in ("base_url", "model"):
             if not config.get(key):
                 raise ValueError(f"missing model option: {key}")
         if timeout <= 0:
@@ -157,9 +160,17 @@ class Model:
         self.name, self.config, self.timeout = name, dict(config), timeout
         self.last_usage = None
         self.last_response_metadata = None
-        self._key = os.environ.get(config["api_key_env"])
-        if not self._key:
-            raise ValueError(f"missing API key environment variable: {config['api_key_env']}")
+        if "auth" in config:
+            if (config["auth"] != "none" or config["base_url"].rstrip("/") not in _DGX_BASE_URLS
+                    or "api_key_env" in config):
+                raise ValueError("auth=none requires the internal DGX endpoint and no api_key_env")
+            self._key = None
+        else:
+            if not config.get("api_key_env"):
+                raise ValueError("missing model option: api_key_env")
+            self._key = os.environ.get(config["api_key_env"])
+            if not self._key:
+                raise ValueError(f"missing API key environment variable: {config['api_key_env']}")
 
     @classmethod
     def from_config(cls, name: str, config_path: str | Path = "ama.json", timeout: float = 60):
@@ -190,10 +201,13 @@ class Model:
             payload["tools"] = tools
             if self.config.get("tool_call_parser") == "antangel":
                 payload["tool_choice"] = "none"
+        headers = {"Content-Type": "application/json"}
+        if self._key:
+            headers["Authorization"] = f"Bearer {self._key}"
         request = urllib.request.Request(
             self.config["base_url"].rstrip("/") + "/chat/completions",
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {self._key}"},
+            headers=headers,
             method="POST")
         self._before_request()
         try:

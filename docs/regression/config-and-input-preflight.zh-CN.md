@@ -16,7 +16,7 @@ ama regression prepare --help
 
 命令在标准 `ama` Python 包中实现，不依赖仓库 `scripts/`。预检不加载 `.env`，不读取 API key 的值。
 `list` 展示五个注册任务、显式启用状态、所选 suite 是否配置、scorer、视觉 / 工具能力要求及已知工具名，不访问数据集。
-默认只启用 MIMIC-CDM interactive 和 MIMIC-CXR；PathVQA 及其余任务禁用。增加注册项不会自动启用。
+默认只启用 MIMIC-CDM OpenQA 和 MIMIC-CXR；PathVQA 及其余任务禁用。增加注册项不会自动启用。
 
 `check` 输出 JSON，固定 `stage=input_preflight`、`acceptance=not_run`、`remote_readiness=not_checked`、`storage_mode=nas_readonly_reference`。
 `ready` 只表示输入身份和静态配置通过，不表示参考答案、远端工具、模型能力或运行预算已实测。
@@ -79,15 +79,15 @@ check 只枚举本地inputs元数据目录项，确保没有混入评分 / 工�
 
 | 任务 / suite | 明确来源与范围 | prepare 的验证方式 |
 |---|---|---|
-| CDM sample | 当前固定 reconstructed-open100-interactive-seed42-v1，四组各25、seed42；不声称恢复历史原 open100 | 需要原 benchmark.json 及由数据负责人核对的 `--source-lock-sha256`；核验协议 / 视图 / 顺序 / 四种精确标签 / 原任务指令 / 病例与初始HPI、实验室mapping对应；不重采样 |
+| CDM sample | `open_qa/dataset.json` 的 `splits.sample`，与 Classification 共享 100 个 ID 及顺序，seed 42 | 核验 `benchmark.json` 的可信摘要、样本顺序、四组各 25 例、OpenQA 提示词、逐题答案、工具数据与语义评分配置 |
 | CXR sample | findings100-v1，100例 / 164图 | 内置 pin 现有公开锁 digest，复核私有 transfer manifest 和全部文件；不重新解析参考报告 |
 | PathVQA sample | pr100，49 binary / 51 open | 内置 pin 现有公开锁 digest，复核原来源、输入、评分身份及冻结500池中的固定100 ID |
 | CXR full | findings-test-v1，官方 test 中所有 findings-only 合格 study：2138例 / 3506图；原 test3269例，1131缺 findings被排除 | 需要同级 source-lock.json / transfer-manifest.json，验证无ID过滤、无limit、完整合格范围及全部文件；首次制备新的独立输入 / 评分锁 |
 | PathVQA full | revision `7568940e604f3e911441b1f6c7aedb5f1c2866bd` 的完整 test6719题 | source.lock.json 与 import_report revision一致，strict_release=true、无limit、完整split计数；使用test而非automedbench_test_500，首次制备独立锁 |
-| CDM full | 尚未确认完整评测协议 / 独立锁 | 明确阻塞，不从源interactive2400例推断，不复用sample |
+| CDM full | 尚未确认完整评测协议 / 独立锁 | 明确阻塞，不从源数据的 2,400 例推断，不复用sample |
 
 full 调用同一 prepare 命令并显式指定 `--suite full`，CXR source 指向 findings-test-v1/dataset、source-lock 指向其同级 source-lock.json；PathVQA source 使用同一完整导入目录、source-lock 使用仓库 datasets/pathvqa/source.lock.json。
 full 的新锁是对此次已导入完整范围的首次冻结，不是已存在的历史 sample 锁，也不证明重新逐字节核验了原始 raw / Parquet 发行物。
-CDM 的元数据校验不能独立证明文件来自历史实验，仍依赖原可信 digest；找不到原锁时保持阻塞，不能凭相同 seed 复原并冒充原 cohort。
+CDM 使用 `processed/ama_benchmark/mimic_cdm/open_qa/` 和同级 `benchmark.json`。`--source-lock-sha256` 指定已核验的清单摘要。准备流程见 [OpenQA 回归](../ama-evaluation.md#openqa-regression)。
 
 ROCOv2 / Symptom2Disease 默认禁用。若站点以后显式启用，prepare 要求经人工审核的 `ama-regression-cohort-v1` source lock，显式包含 benchmark、suite、version、scorer、完整有序 episode_ids；没有自动挑选入口，也没有宣称其 full 协议已经确认。

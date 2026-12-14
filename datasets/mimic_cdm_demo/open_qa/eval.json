@@ -1,0 +1,6 @@
+{
+  "answer": {
+    "enabled": true,
+    "judge_model": "dgx-qwen36"
+  }
+}

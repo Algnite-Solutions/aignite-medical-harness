@@ -109,11 +109,12 @@ def initialize(config: InitConfig):
     lock = read_json(inputs / 'input-lock.json')
     if lock.get('source_lock_sha256') != config.source_lock_sha256:
         raise RemoteError('source_identity_mismatch')
-    verify_inputs(inputs, lock_sha256=config.input_lock_sha256, benchmark='mimic-cdm', suite='sample',
-                  version=lock['version'], scorer='classification_top1')
-    from ..regression.config import CDM_RECONSTRUCTED_VERSION
-    if lock['version'] not in {'open100-interactive-v1', CDM_RECONSTRUCTED_VERSION}:
+    from ..catalog import REGISTRY
+    spec = REGISTRY['mimic-cdm']
+    if lock['version'] != spec.sample_version:
         raise RemoteError('source_identity_mismatch')
+    verify_inputs(inputs, lock_sha256=config.input_lock_sha256, benchmark='mimic-cdm', suite='sample',
+                  version=spec.sample_version, scorer=spec.scorer)
     ds = load_dataset(inputs, with_targets=False)
     tool_lock = inputs.parent / 'tools' / 'tool-data.json'
     no_symlinks(tool_lock)
@@ -136,8 +137,10 @@ def initialize(config: InitConfig):
         raise RemoteError('tool_identity_mismatch')
     data = load_cases(source)
     ids = [ep.id for ep in ds.episodes]
-    if ds.info.name != 'mimic_cdm_open_interactive' or set(data['cases']) != set(ids):
+    if ds.info.name != 'open_qa' or not set(ids) <= data['cases'].keys():
         raise RemoteError('cohort_mismatch')
+    # The canonical source can cover the entire cohort. Register only locked admissions.
+    data['cases'] = {eid: data['cases'][eid] for eid in ids}
     # Source mapping retains descriptive rows with no itemid. The established
     # CDM adapter ignores these rows; only nonempty codes must be unique.
     mapped = {row['itemid'] for row in data['mapping'] if row['itemid']}

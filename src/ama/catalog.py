@@ -26,24 +26,18 @@ class Benchmark:
 # Registration does not enable execution. Counts and exceptions are reviewed
 # here, rather than inferred from directory names or a CLI limit.
 REGISTRY = {
-    'pmc-vqa': Benchmark('pmc_vqa_choice_v1', 'pmc_vqa', vision=True,
-        unavailable='sample/full: fixed study cohort only; regression bundles not prepared'),
     'vqa-rad': Benchmark('vqa_rad_automedbench_v1', 'vqa_rad', vision=True,
         unavailable='sample/full: standalone datasets exist; regression bundles not prepared'),
-    'medframeqa': Benchmark('medframeqa_v1', 'medframeqa', vision=True, unavailable='sample/full: shared standard suites not prepared'),
-    'medxpertqa-mm': Benchmark('medxpertqa_mm_v1', 'medxpertqa_mm', vision=True,
-        sample_version='mm-test-sha256-seed42-v1', full_version='mm-test-sha256-seed42-v1',
-        sample_count=100, full_count=2000),
-    'mimic-cdm': Benchmark('classification_top1', 'mimic_cdm', tools=True,
-        sample_version='open100-interactive-v1', sample_count=100,
+    'mimic-cdm': Benchmark('open_qa', 'mimic_cdm', tools=True,
+        sample_version='open-qa-primary-100-seed42-v2', sample_count=100,
         tool_names=('physical_examination', 'laboratory_results', 'microbiology', 'list_imaging', 'imaging'),
         tool_files=('cases.jsonl', 'lab_mapping.json'), tool_module='ama.importers.mimic_cdm_tools',
-        unavailable='full: not prepared; reconstructed sample is not historical verification'),
+        unavailable='full: not prepared'),
     'mimic-cxr': Benchmark('mimic_cxr_automedbench_v1', 'mimic_cxr_cli', vision=True,
         sample_version='findings100-v1', full_version='findings-test-v1', sample_count=100, full_count=2138),
-    'pathvqa': Benchmark('open_qa', 'pathvqa', vision=True,
+    'pathvqa': Benchmark('pathvqa_v1', 'pathvqa', vision=True,
         sample_version='pr100', full_version='test-7568940', sample_count=100, full_count=6719),
-    'slake': Benchmark('open_qa', 'slake', vision=True,
+    'slake': Benchmark('slake_v1', 'slake', vision=True,
         sample_version='pr100', sample_count=100,
         unavailable='full: not prepared'),
     'rocov2': Benchmark('rocov2', 'rocov2_cli', vision=True, unavailable='sample/full: unprepared'),
@@ -55,7 +49,6 @@ REGISTRY = {
         sample_exception='Original upstream smoke: ten task classes, three tasks each; preserves SMOKE_IDS'),
 }
 
-CDM_RECONSTRUCTED_VERSION = 'reconstructed-open100-interactive-seed42-v1'
 SAMPLE_LOCKS = {
     'mimic-cxr': '8c227c1882879d1c88dfb3ec7d2f4b0b83e8665f296d6f3552c9fde7029e98a6',
     'pathvqa': '1ce6ecf9e5ae43bb51d5661201b19dd82754a0bf6a624afac3cfc01dd974699c',
@@ -66,4 +59,6 @@ def suite_directory(nas_root, benchmark, suite):
     from pathlib import Path
     if benchmark not in REGISTRY or suite not in {'sample', 'full'}:
         raise ValueError('unregistered benchmark or suite')
-    return Path(nas_root) / 'processed' / 'ama-evaluation' / benchmark / suite
+    root = Path(nas_root) / 'processed' / 'ama-evaluation' / benchmark
+    # Keep the OpenQA projection separate from the retired interactive suite.
+    return root / 'open_qa' / suite if benchmark == 'mimic-cdm' else root / suite

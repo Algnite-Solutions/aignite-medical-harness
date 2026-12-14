@@ -28,7 +28,8 @@ def main():
     if secret.is_symlink() or secret.stat().st_uid != os.getuid() or secret.stat().st_mode & 0o077:
         raise SystemExit('Runner credential file permissions invalid.')
     environment = json.loads(secret.read_text())
-    if set(environment) != {'DGX_API_KEY', 'AMA_STEP5_REAL_CDM_TOKEN'} or any(
+    allowed = ({'AMA_STEP5_REAL_CDM_TOKEN'}, {'DGX_API_KEY', 'AMA_STEP5_REAL_CDM_TOKEN'})
+    if set(environment) not in allowed or any(
             not isinstance(value, str) or not value for value in environment.values()):
         raise SystemExit('Runner credential names invalid.')
     # 固定使用当前用户的 rootless Docker，避免误连系统 Docker。

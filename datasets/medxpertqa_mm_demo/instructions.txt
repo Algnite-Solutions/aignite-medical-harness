@@ -1,1 +1,0 @@
-Answer the medical question using all supplied images. Return answer as {"choice":"A"}, using exactly one supplied option label. Use exactly the envelope fields answer, citations, reasoning_summary; cite supplied evidence IDs and give a concise explanation. Do not emit turn_id.

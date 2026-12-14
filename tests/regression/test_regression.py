@@ -130,6 +130,19 @@ def test_missing_evaluation_is_not_read_or_misreported(bundle):
     assert result['status'] == 'ready' and result['evaluation_status'] == 'not_checked'
 
 
+def test_only_appledouble_metadata_for_allowlisted_inputs_is_ignored(bundle):
+    _, out, config = bundle
+    inputs = out / 'inputs'
+    metadata = inputs / '._dataset.json'
+    metadata.write_bytes(bytes.fromhex('00051607 00020000') + bytes(24))
+    assert row(config)['status'] == 'ready'
+    metadata.write_bytes(b'unrecognized hidden file')
+    assert row(config)['status'] == 'blocked'
+    metadata.unlink()
+    (inputs / '._targets.jsonl').write_bytes(bytes.fromhex('00051607 00020000'))
+    assert row(config)['status'] == 'blocked'
+
+
 @pytest.mark.parametrize('name', ['dataset.json', 'episodes.jsonl', 'instructions.txt', 'artifacts/image.png'])
 def test_input_byte_drift_blocks(bundle, name):
     _, out, config = bundle
@@ -343,6 +356,29 @@ def test_cdm_rejects_other_balanced_or_confirmation_protocol(tmp_path,field,valu
                        source_lock=lock,trusted_source_sha256=digest(lock))
 
 
+@pytest.mark.parametrize('change', ['missing', 'reordered', 'duplicate', 'unlocked'])
+def test_cdm_regression_requires_the_locked_sample_split(tmp_path, change):
+    from tests.support.dataset_contracts import mimic_cdm
+
+    source, lock, _ = mimic_cdm(tmp_path, None)
+    dataset = read_json(source / 'dataset.json')
+    splits = dataset['splits']
+    if change == 'missing':
+        del splits['sample']
+    elif change == 'reordered':
+        splits['sample'].reverse()
+    elif change == 'duplicate':
+        splits['sample'][0] = splits['sample'][1]
+    else:
+        frozen = read_json(lock)
+        del frozen['sample']
+        write_json(lock, frozen)
+    write_json(source / 'dataset.json', dataset)
+    with pytest.raises(ValueError, match='source_scope_invalid'):
+        prepare_bundle(source=source, out=tmp_path/'bundle', benchmark='mimic-cdm', suite='sample',
+                       source_lock=lock, trusted_source_sha256=digest(lock))
+
+
 @pytest.mark.parametrize('attack', ['missing_case','wrong_hpi','other_pathology'])
 def test_cdm_tool_and_exact_pathology_alignment(tmp_path,attack):
     source,lock=cdm_source(tmp_path)
@@ -410,22 +446,27 @@ def test_prepare_never_copies_or_links_source_data(tmp_path,monkeypatch):
     assert result['storage_mode']=='nas_readonly_reference'
 
 
-def test_reconstructed_cdm_has_distinct_version_and_required_provenance(tmp_path):
-    from ama.regression.config import CDM_RECONSTRUCTED_VERSION
-    source,lock=cdm_source(tmp_path)
-    value=read_json(lock)
-    value.update(identity_status='reconstructed-from-current-source',version=CDM_RECONSTRUCTED_VERSION)
-    write_json(lock,value)
-    with pytest.raises(ValueError,match='reconstructed_provenance_required'):
-        prepare_bundle(source=source,out=tmp_path/'rejected',benchmark='mimic-cdm',suite='sample',
-                       source_lock=lock,trusted_source_sha256=digest(lock))
-    value['reconstruction']={'source_sha256':'0'*64,'script':'run_mimic_ext.sh','historical_match':False}
-    write_json(lock,value)
-    out=tmp_path/'accepted'
-    prepare_bundle(source=source,out=out,benchmark='mimic-cdm',suite='sample',
-                   source_lock=lock,trusted_source_sha256=digest(lock))
-    scope=configured_scope(out);scope['model']['tools']=True
-    assert scope['version']==CDM_RECONSTRUCTED_VERSION
-    config={'schema':'ama-regression-site-v1','benchmarks':{'mimic-cdm':{
-        'enabled':True,'view':'interactive','sample':scope}}}
-    assert Site.model_validate(config).benchmarks['mimic-cdm'].sample.version==CDM_RECONSTRUCTED_VERSION
+@pytest.mark.parametrize('change', ['instructions', 'target', 'evaluator', 'judge', 'primary', 'flags', 'task'])
+def test_cdm_rejects_other_answer_protocols(tmp_path, change):
+    source, lock = cdm_source(tmp_path)
+    if change == 'instructions':
+        (source / 'instructions.txt').write_text('Choose from four labels')
+    elif change == 'judge':
+        write_json(source / 'eval.json', {'scorer': 'mimic_cdm_open'})
+    elif change == 'task':
+        rules = read_json(source / 'eval.json')
+        rules['answer']['task'] = 'diagnosis'
+        write_json(source / 'eval.json', rules)
+    else:
+        path = source / 'targets.jsonl'
+        key, value = ('evaluator', 'classification') if change == 'evaluator' else ('instructions_sha256', '0'*64)
+        targets = [json.loads(row) for row in path.read_text().splitlines()]
+        if change == 'primary':
+            key, value = 'answer', 'invented detail'
+        elif change == 'flags':
+            key, value = 'review_flags', ['unexpected']
+        targets[0]['turns']['t1'][key] = value
+        path.write_text(''.join(json.dumps(row)+'\n' for row in targets))
+    with pytest.raises(ValueError):
+        prepare_bundle(source=source, out=tmp_path/'rejected', benchmark='mimic-cdm', suite='sample',
+                       source_lock=lock, trusted_source_sha256=digest(lock))
