@@ -1,0 +1,1 @@
+Review this de-identified abdominal case for research evaluation. Start with the presenting history. Request examination, laboratory results, and imaging reports as needed before answering. Choose exactly one label from appendicitis, cholecystitis, diverticulitis, pancreatitis. Put only that diagnosis in answer as a JSON string. Do not include alternatives or a treatment plan.

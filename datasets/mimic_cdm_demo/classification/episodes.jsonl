@@ -1,0 +1,4 @@
+{"id":"4","turns":[{"id":"t1","evidence":[{"id":"hpi","type":"history","text":"Invented case with upper central abdominal pain."}],"observation":"What is the single most likely diagnosis?"}]}
+{"id":"3","turns":[{"id":"t1","evidence":[{"id":"hpi","type":"history","text":"Invented case with left lower abdominal pain."}],"observation":"What is the single most likely diagnosis?"}]}
+{"id":"1","turns":[{"id":"t1","evidence":[{"id":"hpi","type":"history","text":"Invented case with right lower abdominal pain."}],"observation":"What is the single most likely diagnosis?"}]}
+{"id":"2","turns":[{"id":"t1","evidence":[{"id":"hpi","type":"history","text":"Invented case with right upper abdominal pain."}],"observation":"What is the single most likely diagnosis?"}]}

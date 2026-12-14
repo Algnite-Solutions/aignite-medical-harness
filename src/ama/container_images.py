@@ -114,7 +114,7 @@ def export_context(repo: Path, code_sha: str, output: Path):
     tree = _run(['git', '-C', str(repo), 'ls-tree', '-rz', '--full-tree', code_sha])
     required = {'pyproject.toml', 'deploy/Dockerfile', 'deploy/locks/build.txt',
                 'deploy/locks/harness.txt', 'deploy/locks/tools.txt', '.dockerignore'}
-    assets = {'src/ama/importers/pathvqa-source.lock.json',
+    assets = {'src/ama/evaluation/grading_prompts.yaml', 'src/ama/importers/pathvqa-source.lock.json',
               'src/ama/_vendor/automedbench_report/LICENSE', 'src/ama/_vendor/automedbench_report/SOURCE.json'}
     selected = {}
     for record in tree.split(b'\0'):

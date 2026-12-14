@@ -385,7 +385,9 @@ def container_command(*, image, platform, name, source, inputs, artifacts, runs,
                '--env', 'PYTHONPATH=/operator']
     if score_resources is not None:
         command += ['--network', 'none']
-    else:
+        if 'judge-replies.json' in score_resources:
+            command += ['--entrypoint', 'python']
+    elif key_env:
         command += ['--env', key_env]
     mounts = [(Path(source), '/operator', True), (Path(runs), '/runs', False)]
     mounts += [(Path(inputs) / filename, '/dataset/' + filename, True) for filename in sorted(BASE_FILES)]
@@ -542,9 +544,9 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
         # Model validates the options without exposing the resolved key.
         from ..model import Model
         Model(config.model, model)
-        key_env = model['api_key_env']
-        request = urllib.request.Request(model['base_url'].rstrip('/') + '/models',
-            headers={'Authorization': 'Bearer ' + os.environ[key_env]})
+        key_env = model.get('api_key_env')
+        headers = {'Authorization': 'Bearer ' + os.environ[key_env]} if key_env else {}
+        request = urllib.request.Request(model['base_url'].rstrip('/') + '/models', headers=headers)
         available = fetch_model_inventory(request, config=config, model=model, runtime_base=runtime_base)
         write_json(private / 'model-inventory.json', available)
         if available.get('object') == 'unsupported_model_inventory':
@@ -587,6 +589,9 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                     raise RegressionError('scope_not_configured')
                 model = resolved_models[name]
                 model_identity = canonical(model)
+                if name == 'mimic-cdm':
+                    from .open_qa import judge_config
+                    judge = judge_config(models)
                 issues = capability_issues(name, config.model_capabilities)
                 if issues:
                     raise RegressionError(issues[0])
@@ -673,6 +678,8 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                 if remote:
                     identity['tool_probe_policy_sha256'] = row['tool_probe']['policy_sha256']
                     identity['tool_probe_timeout_seconds'] = min(config.tool_probe_timeout_seconds, budget.max_run_seconds or 600)
+                if name == 'mimic-cdm':
+                    identity['judge_config_sha256'] = canonical(judge)
                 if remote and config.tools_release_sha256:
                     identity['tools_release_sha256'] = config.tools_release_sha256
                 identity['regression_config_version'] = site.schema_name
@@ -723,16 +730,30 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
                 selected_targets = project_targets(scope, lock, scoring_identity,
                                                    task / 'selected-targets.jsonl', base=base)
                 score_name = stem + '-score'
+                resources = {'targets.jsonl': selected_targets,
+                             'eval.json': local_path(scope.evaluation.rules_file, base),
+                             **scoring_tool_resources(scope, scoring_identity, base)}
+                score_args = ['eval', '/runs/' + run.name]
+                if name == 'mimic-cdm':
+                    from .open_qa import record_replies
+                    replies = task / 'judge-replies.json'
+                    row['judge_calls'] = record_replies(
+                        run, lock, inputs, resources, judge, replies,
+                        timeout=budget.request_timeout_seconds, deadline=started + budget.max_run_seconds)
+                    resources['judge-replies.json'] = replies
+                    score_args = ['-m', 'ama.regression.open_qa', '/runs/' + run.name]
                 scoring = container_command(image=image.image_id, platform=config.platform, name=score_name,
                     source=source, inputs=inputs, artifacts=artifacts, runs=runs,
-                    score_resources={'targets.jsonl': selected_targets,
-                                     'eval.json': local_path(scope.evaluation.rules_file, base),
-                                     **scoring_tool_resources(scope, scoring_identity, base)})
-                row['scoring_exit_code'] = run_container(scoring + ['eval', '/runs/' + run.name], task, score_name, timeout=300,
+                    score_resources=resources)
+                row['scoring_exit_code'] = run_container(scoring + score_args, task, score_name, timeout=300,
                     **({'progress': progress} if progress is not None else {}))
                 if row['scoring_exit_code'] != 0:
                     raise RegressionError('scoring_failed')
-                metrics = read_json(run / 'metrics.json')
+                metrics, _ = scoring_report(run, name, counts['turns'])
+                if name == 'mimic-cdm':
+                    manifest = read_json(run / 'manifest.json')
+                    if metrics['run_id'] != manifest['run_id'] or metrics['model'] != manifest['model']:
+                        raise RegressionError('scoring_failed')
                 row['clinical_scores'] = numeric_summary(metrics['scored']['aggregate'])
                 classify_scored_run(row, metrics['scored']['aggregate'])
                 if source_identity(source)['sha256'] != source_id['sha256']:
@@ -775,7 +796,33 @@ def execute_suite(site_file, execution_file, output, *, suite='sample', concurre
     return report
 
 
+def scoring_report(run, name, expected):
+    """Normalize the single OpenQA assessment for regression acceptance and reassessment."""
+    if name != 'mimic-cdm':
+        no_symlinks(run / 'metrics.json')
+        return read_json(run / 'metrics.json'), Path('metrics.json')
+    paths = list((run / 'evaluations').glob('*/metrics.json'))
+    if len(paths) != 1:
+        raise RegressionError('scoring_failed')
+    path, = paths
+    no_symlinks(path)
+    report = read_json(path)
+    answer = report['dimensions']['answer']
+    metrics = answer['aggregate']['open_qa']
+    if (report['status'] != 'completed' or answer['status'] != 'completed'
+            or report['evaluation_id'] != path.parent.name or set(answer['aggregate']) != {'open_qa'}
+            or metrics['judge_prompt'] != 'rubric' or metrics['judge_errors']
+            or metrics['expected'] != expected or metrics['coverage']['num'] != expected
+            or metrics['coverage']['den'] != expected or metrics['score']['den'] != expected):
+        raise RegressionError('scoring_failed')
+    aggregate = {'open_qa_score': metrics['score'], 'judge_parse_rate': metrics['judge_parse_rate'],
+                 'valid_answer_rate': metrics['valid_answer_rate'], 'verdict_counts': metrics['verdict_counts']}
+    return {**report, 'scorer': 'open_qa', 'scored': {'aggregate': aggregate}}, path.relative_to(run)
+
+
 def task_answer_valid(name, aggregate):
+    if name == 'mimic-cdm':
+        return aggregate.get('valid_answer_rate', {}).get('value') == 1
     if name == 'mimic-cxr':
         return aggregate.get('submission_format_valid') is True
     if name == 'pathvqa':
@@ -822,10 +869,10 @@ def reassess_report(site_file, report_file, output):
             row['reassessment_status'] = 'not_run_original_scope_or_records_unavailable'
             continue
         run = manifests[0].parent
-        if not (run / 'metrics.json').is_file() or row.get('scoring_exit_code') != 0:
+        if row.get('scoring_exit_code') != 0 or (name != 'mimic-cdm' and not (run / 'metrics.json').is_file()):
             row['reassessment_status'] = 'not_run_original_scoring_incomplete'
             continue
-        for filename in ('manifest.json', 'decisions.jsonl', 'diagnostics.jsonl', 'metrics.json'):
+        for filename in ('manifest.json', 'decisions.jsonl', 'diagnostics.jsonl'):
             no_symlinks(run / filename)
         lock_path = local_path(scope.inputs.directory, site_base) / 'input-lock.json'
         no_symlinks(lock_path)
@@ -840,7 +887,8 @@ def reassess_report(site_file, report_file, output):
         if digest(scoring_path) != scope.evaluation.lock_sha256:
             raise RegressionError('assessment_scoring_lock_drift')
         lock = InputLock.model_validate(read_json(lock_path))
-        manifest, metrics = read_json(run / 'manifest.json'), read_json(run / 'metrics.json')
+        manifest = read_json(run / 'manifest.json')
+        metrics, metrics_path = scoring_report(run, name, sum(map(len, lock.expected_turns.values())))
         if (manifest.get('model') != report['model'] or metrics.get('model') != report['model']
                 or metrics.get('run_id') != manifest.get('run_id') or metrics.get('scorer') != scope.scorer
                 or canonical(manifest.get('model_config')) != row['identity']['model_config_sha256']):
@@ -856,7 +904,7 @@ def reassess_report(site_file, report_file, output):
         row['reassessment_status'] = 'completed_without_inference'
         row['assessment_identity'] = {'source_sha256': assessment_source, 'policy_sha256': ACCEPTANCE_POLICY_SHA256,
             'records': {filename: digest(run / filename) for filename in
-                        ('manifest.json', 'decisions.jsonl', 'diagnostics.jsonl', 'metrics.json')}}
+                        ('manifest.json', 'decisions.jsonl', 'diagnostics.jsonl', str(metrics_path))}}
     passed = (original['status'] != 'cancelled' and bool(report['benchmarks'])
               and all(r['status'] == 'passed' for r in report['benchmarks']))
     report.update(status='passed' if passed else 'cancelled' if original['status'] == 'cancelled' else 'incomplete',

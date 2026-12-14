@@ -1,0 +1,12 @@
+{
+  "schema": "ama-dataset",
+  "name": "classification",
+  "splits": {
+    "all": [
+      "4",
+      "3",
+      "1",
+      "2"
+    ]
+  }
+}

@@ -9,10 +9,13 @@ import json
 from pathlib import Path
 import shutil
 
-from ..data import load_dataset, validate_visible_files
-from ..importers.mimic_cdm import PATHOLOGIES, load_cases
-from ..importers.mimic_cdm_benchmark import INSTRUCTIONS, VARIANTS
-from .config import REGISTRY, SAMPLE_LOCKS, CDM_RECONSTRUCTED_VERSION, RegressionError
+from ..data import EvalConfig, load_dataset, validate_visible_files
+from ..evaluation.answer import AnswerTarget
+from ..importers.mimic_cdm import (
+    ANSWER_MODES, PAIRED_PROTOCOL, PATHOLOGIES, QUESTION, SAMPLE_PER_CLASS, SAMPLE_SEED,
+    load_cases, primary_diagnosis, task_instructions,
+)
+from .config import REGISTRY, SAMPLE_LOCKS, RegressionError
 from .inputs import BASE_FILES, artifact_file, canonical, digest, no_symlinks, read_json, verify_inputs
 from .snapshots import prepare_pathvqa, verify_snapshot
 
@@ -35,7 +38,11 @@ def frozen_selection(source, benchmark, suite, source_lock, manifest=None, trust
         require(source_sha == SAMPLE_LOCKS[benchmark], 'source_lock_drift')
     ds = load_dataset(source, with_targets=True)
     validate_visible_files(ds)
-    require(ds.eval_config is not None and ds.eval_config.scorer == spec.scorer, 'scorer_mismatch')
+    if benchmark == 'mimic-cdm':
+        from .open_qa import validate_rules
+        validate_rules(ds.eval_config)
+    else:
+        require(isinstance(ds.eval_config, EvalConfig) and ds.eval_config.scorer == spec.scorer, 'scorer_mismatch')
     require(all(len(v) == len(set(v)) for v in ds.info.splits.values()), 'source_scope_invalid')
     if benchmark == 'mimic-cxr':
         require(manifest is not None, 'manifest_not_configured')
@@ -87,23 +94,42 @@ def frozen_selection(source, benchmark, suite, source_lock, manifest=None, trust
     elif benchmark == 'mimic-cdm':
         require(suite == 'sample', 'full_scope_unregistered')
         require(trusted_source_sha256 is not None, 'original_cohort_identity_required')
-        require(frozen.get('protocol') == 'mimic_cdm_open_v1' and frozen.get('per_class') == 25
-                and frozen.get('sampling') == 'balanced_random' and frozen.get('seed') == 42
-                and frozen.get('excluded_admissions') == 0 and frozen.get('variants') == list(VARIANTS))
-        ids = frozen['episode_ids']
-        require(len(ids) == len(set(ids)) == 100)
-        require(ds.info.name == 'mimic_cdm_open_interactive')
-        counts = Counter(ds.targets[e].turns['t1']['answer']['diagnosis'] for e in ids)
-        require(set(counts) == set(PATHOLOGIES) and set(counts.values()) == {25})
-        require((source / 'instructions.txt').read_text(encoding='utf-8') == INSTRUCTIONS['interactive'])
+        require(frozen.get('protocol') == PAIRED_PROTOCOL and frozen.get('variants') == list(ANSWER_MODES)
+                and frozen.get('excluded_admissions') == 0)
+        admissions = frozen['episode_ids']
+        require(ds.info.name == 'open_qa' and ds.info.splits.get('all') == admissions
+                and [ep.id for ep in ds.episodes] == admissions and set(ds.targets) == set(admissions))
+        ids = ds.info.splits.get('sample', [])
+        require(len(ids) == spec.sample_count and frozen.get('sample') == {
+            'seed': SAMPLE_SEED, 'per_class': SAMPLE_PER_CLASS, 'episode_ids': ids})
+        if frozen.get('sampling') == 'all':
+            require(frozen.get('seed') is None and frozen.get('per_class') is None)
+        else:
+            require(frozen.get('sampling') == 'balanced_random' and frozen.get('seed') == SAMPLE_SEED
+                    and frozen.get('per_class') == SAMPLE_PER_CLASS and ids == admissions)
+        instructions = source / 'instructions.txt'
+        require(instructions.read_text(encoding='utf-8') == task_instructions('open_qa'))
+        binding = digest(instructions)
+        labels = {}
+        for eid in admissions:
+            require(set(ds.targets[eid].turns) == {'t1'}, 'targets_incomplete')
+            target = AnswerTarget.model_validate(ds.targets[eid].turns['t1'])
+            require(target.evaluator == 'open_qa' and target.instructions_sha256 == binding
+                    and target.coarse is not None and target.coarse.labels == list(PATHOLOGIES)
+                    and target.coarse.answer in PATHOLOGIES and target.source_reference, 'target_mismatch')
+            label = target.coarse.answer
+            require(primary_diagnosis(target.source_reference, label) == (target.answer, target.review_flags),
+                    'target_mismatch')
+            labels[eid] = label
+        require(Counter(labels[e] for e in ids) == {label: SAMPLE_PER_CLASS for label in PATHOLOGIES})
         tool_data = load_cases(source)
         cases = tool_data['cases']
-        require(set(cases) == set(ids), 'tool_data_invalid')
+        require(set(cases) == set(admissions), 'tool_data_invalid')
         mapped = {row['itemid'] for row in tool_data['mapping']}
         for eid in ids:
             ep = ds.episode(eid)
             require(eid in cases and ep is not None and len(ep.turns) == 1
-                    and len(ep.turns[0].evidence) == 1, 'tool_data_invalid')
+                    and ep.turns[0].observation == QUESTION and len(ep.turns[0].evidence) == 1, 'tool_data_invalid')
             hpi = ep.turns[0].evidence[0]
             require(hpi.id == 'hpi' and hpi.text == cases[eid]['hpi'], 'tool_data_invalid')
             require({row['itemid'] for row in cases[eid]['labs']} <= mapped, 'tool_data_invalid')
@@ -120,10 +146,6 @@ def frozen_selection(source, benchmark, suite, source_lock, manifest=None, trust
     require(all(ep.id in ds.targets and set(ds.targets[ep.id].turns) == {t.id for t in ep.turns}
                 for ep in selected), 'targets_incomplete')
     version = getattr(spec, suite + '_version') or frozen['version']
-    if benchmark == 'mimic-cdm' and frozen.get('identity_status') == 'reconstructed-from-current-source':
-        require(frozen.get('version') == CDM_RECONSTRUCTED_VERSION
-                and isinstance(frozen.get('reconstruction'), dict), 'reconstructed_provenance_required')
-        version = CDM_RECONSTRUCTED_VERSION
     return ds, selected, version, source_sha, verified_artifacts
 
 
@@ -262,7 +284,8 @@ def prepare_bundle(*, source: Path, out: Path | None = None, nas_root: Path | No
             if p.is_file():
                 p.chmod(0o444)
     except BaseException:
-        shutil.rmtree(out)
+        # On a NAS removing a file can also remove its AppleDouble sidecar.
+        shutil.rmtree(out, ignore_errors=True)
         raise
     return {'schema': 'ama-regression-prepare-report-v1', 'stage': 'offline_preparation',
             'acceptance': 'not_run', 'benchmark': benchmark, 'suite': suite,

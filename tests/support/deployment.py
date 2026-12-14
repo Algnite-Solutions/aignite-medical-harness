@@ -65,6 +65,8 @@ def make_git_export(tmp_path):
     files = {'pyproject.toml': b'project', 'deploy/Dockerfile': ('ARG PYTHON_IMAGE=' + BASE).encode(), '.dockerignore': b'**',
         'deploy/locks/build.txt': b'build', 'deploy/locks/tools.txt': b'tools',
         'deploy/locks/harness.txt': b'harness', 'src/ama/__init__.py': b'original',
+        'src/ama/evaluation/grading_prompts.yaml': b'diagnosis: example',
+        'src/ama/evaluation/private.yaml': b'PRIVATE',
         '.env': b'PRIVATE KEY', 'local_data/cases.jsonl': b'PRIVATE CASE',
         'src/ama/credentials.json': b'PRIVATE IN PACKAGE'}
     for name, content in files.items():

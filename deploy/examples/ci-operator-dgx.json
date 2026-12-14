@@ -5,7 +5,7 @@
   "output_root": "/home/aignitelab/ama-ci-runtime/runs",
   "nas_root": "/mnt/nas/data",
   "allowed_input_roots": [
-    "/mnt/nas/data/processed/ama-evaluation/mimic-cdm/sample/inputs",
+    "/mnt/nas/data/processed/ama-evaluation/mimic-cdm/open_qa/sample/inputs",
     "/mnt/nas/data/processed/ama-evaluation/mimic-cxr/sample/inputs"
   ],
   "allowed_artifact_roots": ["/mnt/nas/data/REPLACE-WITH-IMAGE-ONLY-DIRECTORY"],

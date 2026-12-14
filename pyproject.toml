@@ -7,7 +7,7 @@ name = "ama"
 version = "0.1.0"
 description = "ama — aigne-medical-agent: minimal research runner (Episode → Turn → Evidence → Decision)"
 requires-python = ">=3.11"
-dependencies = ["pydantic>=2.7"]
+dependencies = ["pydantic>=2.7", "PyYAML>=6.0"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "Pillow>=10", "pyarrow>=17", "jsonschema>=4.23"]
@@ -26,6 +26,7 @@ where = ["src"]
 include = ["ama*"]
 
 [tool.setuptools.package-data]
+"ama.evaluation" = ["grading_prompts.yaml"]
 "ama._vendor.automedbench_report" = ["LICENSE", "SOURCE.json"]
 "ama.importers" = ["pathvqa-source.lock.json", "slake-source.lock.json"]
 

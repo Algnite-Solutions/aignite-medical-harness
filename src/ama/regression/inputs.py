@@ -12,7 +12,7 @@ from ..data import load_dataset, validate_visible_files
 from .config import REGISTRY, SAMPLE_LOCKS, RegressionError, Strict
 
 BASE_FILES = {'dataset.json', 'episodes.jsonl', 'instructions.txt'}
-FORBIDDEN = {'targets.jsonl', 'eval.json', 'provenance.jsonl', 'cases.jsonl',
+FORBIDDEN = {'targets.jsonl', 'eval.json', 'grading_prompts.yaml', 'judge-replies.json', 'provenance.jsonl', 'cases.jsonl',
              'lab_mapping.json', 'patients.jsonl', 'snapshot', 'evaluator', 'tool_data_files.json', 'scoring-lock.json'}
 
 
@@ -55,7 +55,7 @@ def relative_path(relative: str):
     raw = PurePosixPath(relative)
     if '\\' in relative or raw.is_absolute() or '..' in raw.parts or str(raw) != relative:
         raise RegressionError('unsafe_input_path')
-    if set(raw.parts) & FORBIDDEN:
+    if set(raw.parts) & FORBIDDEN or any(part.startswith('eval.') and part.endswith('.json') for part in raw.parts):
         raise RegressionError('forbidden_input_resource')
     return raw
 
@@ -98,6 +98,13 @@ def inspect_inputs(root: Path, artifact_root: Path | None = None):
         no_symlinks(path)
         if path.name == 'input-lock.json' and path.is_file():
             continue
+        # macOS writes AppleDouble metadata alongside files on the shared NAS.
+        # The lock is checked separately. Only BASE_FILES are mounted in the runner.
+        if (path.name.startswith('._') and path.name[2:] in BASE_FILES | {'input-lock.json'}
+                and path.is_file() and (root / path.name[2:]).is_file()):
+            with path.open('rb') as stream:
+                if stream.read(8) == bytes.fromhex('00051607 00020000'):
+                    continue
         # A real, explicit container mount is allowed, never a symlink fallback.
         if (artifact_root is not None and path.name == 'artifacts' and path.is_dir()
                 and path.absolute() == artifact_root.absolute()):

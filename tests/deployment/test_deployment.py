@@ -138,6 +138,8 @@ def test_build_context_uses_committed_allowlist_not_working_data_or_secrets(tmp_
     assert (output / 'src/ama').stat().st_mode & 0o777 == 0o755
     assert (output / 'src/ama/__init__.py').stat().st_mode & 0o777 == 0o444
     assert (output / 'src/ama/__init__.py').read_bytes() == b'original'
+    assert (output / 'src/ama/evaluation/grading_prompts.yaml').read_bytes() == b'diagnosis: example'
+    assert not (output / 'src/ama/evaluation/private.yaml').exists()
     assert not (output / '.git').exists() and not (output / '.env').exists()
     assert not (output / 'local_data').exists() and not (output / 'src/ama/credentials.json').exists()
     manifest = json.loads((output / 'context-manifest.json').read_text())
