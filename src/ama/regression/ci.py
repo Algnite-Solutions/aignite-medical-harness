@@ -44,15 +44,15 @@ CATEGORIES = {'accepted', 'decision_contract_invalid', 'environment_failure', 'm
               'full_budget_below_measured_estimate', 'ci_precondition_failed', 'source_ci_not_passed',
               'candidate_cleanup_failed', 'tool_probe_assertion_failed', 'tool_probe_unsupported',
               'tool_probe_coverage_incomplete', 'tool_probe_budget_exhausted', 'candidate_probe_cleanup_failed',
-              'token_missing'}
+              'token_missing', 'judge_configuration_invalid', 'scoring_failed'}
 COUNTS = {'expected_episodes', 'expected_turns', 'observed_turns', 'completed_turns', 'model_calls',
-          'failed_model_calls', 'http_429', 'wall_seconds'}
+          'failed_model_calls', 'judge_calls', 'http_429', 'wall_seconds'}
 CHECKS = {'cohort_complete', 'manifest_episode_order_matches', 'manifest_cohort_matches',
           'execution_completed', 'no_explicit_stop', 'all_turns_processed', 'tools_and_cleanup_ok', 'model_transport_ok',
           'model_call_accounting', 'calls_within_limit', 'inference_exit_valid', 'scoring_completed', 'output_contract_matches'}
 CONTRACT_CHECKS = {'all_decisions_present', 'citations_valid', 'summaries_present'}
 HASH_KEYS = {'input_lock_sha256', 'scoring_lock_sha256', 'source_sha256', 'release_sha256',
-             'model_config_sha256', 'candidate_manifest_sha256', 'tools_release_sha256',
+             'model_config_sha256', 'judge_config_sha256', 'candidate_manifest_sha256', 'tools_release_sha256',
              'acceptance_policy_sha256', 'tool_probe_policy_sha256', 'scorer_implementation_sha256', 'inference_sha256', 'output_protocol_sha256'}
 
 

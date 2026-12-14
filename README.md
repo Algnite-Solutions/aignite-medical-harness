@@ -19,15 +19,18 @@ Replay the terminal recording with `asciinema play assets/ama-demo.cast`.
 ## Get started
 
 ```bash
-python3 -m pip install -e ".[medxpertqa-mm]"
+python3 -m pip install -e ".[dev,research]"
 python3 -m pytest -q
-# Put your API key in local .env (see .env.example).
-ama run datasets/rocov2_demo --model qwen36
+# These examples require access to the internal DGX service.
+ama run datasets/rocov2_demo --model dgx-qwen36
 ama eval runs/<run-directory>
-ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36
+ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model dgx-qwen36
 ```
 
 For a four-question medical VQA image chat check, use the [SLAKE demo](datasets/slake_demo/DATASET_CARD.md).
+For classification and OpenQA on independent interactive runs, try the
+[synthetic MIMIC-CDM demo](datasets/mimic_cdm_demo/README.md) or see the
+[post-hoc evaluation guide](docs/ama-evaluation.md).
 
 GitHub Actions runs the deterministic tests and an installed-CLI check on Python 3.11 for PRs to `main`
 and updates to `main`. The full test suite requires the `dev` and `research` extras;
@@ -37,9 +40,16 @@ The [regression guide (Chinese)](docs/regression/README.zh-CN.md) covers NAS inp
 two-image deployment, remote tools, DGX Qwen regression CI, and shared promotion.
 Current DGX results and evaluation limits are recorded in the guide.
 
-Models are aliases in `ama.json`; fake models exist only in tests. A configured alias is not a guarantee
-that a provider supports images, tools, or their combination. Requests use standard Chat Completions;
-unsupported history is reported, never merged or rewritten.
+Choose a model alias from [ama.json](ama.json) with `--model`.
+
+| Service | Aliases | Authentication |
+| --- | --- | --- |
+| Internal DGX | `dgx-qwen36`, `dgx-medval-4b` | No API key. The selected model must be deployed. |
+| DashScope | `qwen3.8-flash`, `deepseek-v4.1-flash`, `qwen4-max` | Set `DASHSCOPE_API_KEY` in your local `.env`. |
+
+The CLI also accepts `dashscope_api` from existing `.env` files. `DASHSCOPE_API_KEY`
+takes precedence. Use `--config FILE` to load another registry. Check service support
+for images and tools before running a dataset.
 
 In the small compatibility check, GLM vision returned a valid Decision
 envelope but omitted the caption; the configured Qwen endpoint returned invalid Decisions in the sampled image runs and
@@ -59,7 +69,7 @@ has a separate bounded model-request retry policy within its existing budget.
 ## Optional tools
 
 ```bash
-ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model qwen36 --tools examples/tools.py
+ama chat datasets/rocov2_demo --episode ROCOv2_2023_test_000001 --model dgx-qwen36 --tools examples/tools.py
 ```
 
 The Python file explicitly exports `TOOLS: list[Tool]`; both run and chat accept it.
@@ -97,7 +107,7 @@ See [connection, configuration and tests](docs/image-search-tools.md).
 ama import rocov2 --source /path/to/ROCOv2 --out datasets/rocov2 --split test --limit 100
 ```
 
-For a subset, use `ama run datasets/rocov2 --model qwen36 --split test`, or repeat
+For a subset, use `ama run datasets/rocov2 --model dgx-qwen36 --split test`, or repeat
 `--episode ID` instead of `--split`. Use `--runs-root path` to choose the output parent.
 
 ROCOv2 is the built-in `ama import` demo. Each image is one episode/turn; ordered multi-turn datasets
@@ -130,40 +140,29 @@ Prepared full and test100 packages are stored on the lab NAS at
 `/mnt/nas/data/processed/VQA-rad` (internal access required). Three real examples are
 included in `datasets/vqa_rad_demo`; full data and run records stay outside Git.
 
-Reproduce PMC-VQA import, whole-figure review, and the frozen 200-question choice evaluation with the [PMC-VQA guide](docs/pmc-vqa.md).
-
 ### Credentialed MIMIC-CDM import
 
-The MIMIC-IV-Ext Clinical Decision Making v1.1 importer is run separately so the core CLI and
-its existing dataset workflow stay small. Use a credentialed local source and restricted output:
+The default MIMIC-CDM dataset lives at `processed/ama_benchmark/mimic_cdm/` on
+the restricted NAS. Both interactive tasks start with the presenting history and
+provide the same examination, laboratory, microbiology and imaging tools.
+`classification/` shows the four candidate labels. `open_qa/` accepts a free-text
+diagnosis and uses an LLM judge. Run the tasks independently. Use `--split sample`
+for the same ordered 100 cases in both tasks and OpenQA regression. Use
+`--split all` for the full 2,400 admissions.
 
 ```bash
-PYTHONPATH=src python3 -m ama.importers.mimic_cdm \
-  --source /path/to/mimic-iv-ext-clinical-decision-making \
-  --out /path/to/processed
-ama run /path/to/processed/mimic_cdm_interactive --model MODEL --episode HADM_ID \
-  --tools src/ama/importers/mimic_cdm_tools.py --max-calls 24 --runs-root /path/to/restricted-runs
-ama run /path/to/processed/mimic_cdm_full_info --model MODEL --episode HADM_ID \
-  --runs-root /path/to/restricted-runs
-ama eval /path/to/restricted-runs/RUN_ID
+# For a new authorized copy only. Existing output directories are protected.
+CDM="$NAS_DATA_ROOT/processed/ama_benchmark/mimic_cdm"
+ama import mimic-cdm --source "$NAS_DATA_ROOT/raw/mimic-iv-ext-clinical-decision-making" --out "$CDM"
+ama run "$CDM/open_qa" --model dgx-qwen36 --split sample \
+  --tools src/ama/importers/mimic_cdm_tools.py --max-calls 24 --runs-root "$RUNS/open_qa"
+ama eval "$OPEN_QA_RUN" --dimension answer
 ```
 
-The importer creates both 2,400-admission datasets and validates source structure. Interactive
-episodes start with HPI; the trusted tool file binds examination, complete laboratory results,
-microbiology, and imaging to the current admission. Use `list_imaging` to see available reports,
-then `imaging(report_id)` to read one. Existing processed datasets work with these tools without
-reimporting. Full-information episodes present all those inputs together.
-Discharge outcomes remain evaluator-only. Both modes score four-way diagnosis; treatment plans are
-recorded for review. Tool results appear in event logs; Decision citations can use episode evidence
-IDs or evidence IDs explicitly registered by successful tools. The
-credentialed source and model transcripts should remain on restricted storage; importing itself does
-not call a model.
-
-For a controlled comparison of model diagnosis and tool use, the
-[matched open-answer protocol](docs/mimic-cdm-open-benchmark.md) builds HPI-only,
-interactive, and full-information views from the same admissions. It gives all views
-the same answer field and hides the four candidate labels from the prompt; source
-targets remain four-group, with conservative automatic mapping and a review queue.
+The former `processed/mimic-iv-ext-clinical-decision-making/` layout is deprecated.
+See [MIMIC-CDM runs and OpenQA regression](docs/ama-evaluation.md#matched-mimic-cdm-runs)
+for the 2,400-case layout, balanced 100-case sample, and judge settings.
+Keep credentials, source data, derived datasets and individual runs on restricted storage.
 
 Records include `manifest.json` (model configuration, dataset, expected turns and status),
 `messages.json` (episode IDs mapped to ordered message arrays, including the actual system prompt),
@@ -187,7 +186,9 @@ from `aggregate.output_quality`. Empty citations do not count as valid supportin
 API/call-limit failures skip the rest of that episode and continue the batch; Ctrl-C stops the batch.
 Partial runs return a nonzero CLI status and remain independently evaluable.
 
-Only `eval` opens references/rules, producing `metrics.json`.
+During scoring, only Answer needs the reference file. Dimension-based `ama eval` writes
+`config.json`, `results.jsonl` and `metrics.json` under `RUN/evaluations/<evaluation_id>/`.
+Legacy scorer configurations keep writing `RUN/metrics.json`.
 It checks that selected episodes and expected turns still match. Original replies remain in `messages.json`;
 references stay in the dataset's `targets.jsonl`. Caption-word and concept-ID overlap are not clinical accuracy.
 Compatible historical runs remain evaluable; metrics absent from their output contract are null.
@@ -199,12 +200,3 @@ AntAngelMed2 endpoints without a server tool parser can opt into
 `<tool_call>` / `<arg_key>` / `<arg_value>` output into standard tool calls. Raw assistant content
 is retained. It adds no prompts or model calls and does not alter final answers. This is an explicit
 endpoint compatibility mode, not a general fallback for providers that honor `none` by disabling tools.
-
-MedFrameQA supports `ama import medframeqa --source SNAPSHOT --out NEW_DATASET`.
-Try the [three-case real-data demo](datasets/medframeqa_demo/README.md), or see the
-[dataset card and reproduction commands](docs/medframeqa.md) and [中文说明](docs/medframeqa.zh-CN.md).
-Regression is disabled by default.
-
-### MedXpertQA-MM
-
-Single-turn multimodal medical multiple choice; offline demo: `python scripts/medxpertqa_mm_demo.py` after `pip install -e ".[medxpertqa-mm]"`. NAS `/mnt/nas/data/processed/ama-evaluation/medxpertqa-mm/{sample,full}/`: 100/2000 questions, prepared and verified; default real-model CI remains disabled. See [source evidence, data locations and reproduction commands](docs/medxpertqa-mm.md).

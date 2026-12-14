@@ -11,9 +11,8 @@ import pytest
 
 from ama.cli import _eval_run, main
 from ama.data import load_dataset, validate_dataset
-from ama.importers.vqa_rad import (
-    REPO, REVISION, SCORER, answer_metrics, import_vqa_rad, normalize_answer, score_vqa_rad,
-)
+from ama.importers.vqa_rad import REPO, REVISION, import_vqa_rad
+from ama.vqa_rad_score import SCORER, answer_metrics, normalize_answer, score_vqa_rad
 from tests.support.vqa_rad import source_fixture
 from ama.runner import execute
 from ama.scorer import REGISTRY

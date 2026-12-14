@@ -1,2 +1,0 @@
-Answer the multiple-choice question using all supplied frames in their numbered order.
-The answer must be exactly one uppercase label from the supplied options. Cite the frame evidence used.

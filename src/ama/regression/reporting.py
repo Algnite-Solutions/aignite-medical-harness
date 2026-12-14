@@ -11,8 +11,8 @@ from pathlib import Path
 from .inputs import canonical, digest, read_json
 
 POLICY = 'ama-check-performance-v1'
-SCORES = {'answer_accuracy', 'diagnosis_accuracy_auto', 'accuracy', 'case_mean_score', 'mean_observation_f1',
-          'mean_rouge_l_f1', 'binary_accuracy', 'open_exact_match', 'open_token_f1', 'exact_match', 'token_f1'}
+SCORES = {'open_qa_score', 'case_mean_score', 'mean_observation_f1', 'mean_rouge_l_f1',
+          'binary_accuracy', 'open_exact_match', 'open_token_f1'}
 COMPARISON_KEYS = ('suite', 'benchmark', 'regression_config_version', 'input_lock_sha256', 'scoring_lock_sha256', 'scorer',
     'scorer_implementation_sha256', 'model_config_sha256', 'inference_sha256', 'output_contract_version',
     'max_calls', 'request_timeout_seconds', 'concurrency', 'output_protocol_sha256', 'recovery_policy')
@@ -25,9 +25,9 @@ def number(v):
 def scorer_identity(source):
     """Conservatively hash scoring, schema and importer dependencies, excluding runner code."""
     root = Path(source)/'ama'
-    files = [root/'scorer.py', root/'cli.py', root/'data.py', root/'cxr_report.py', root/'cxr_report_v2.py', root/'decisions.py',
-             root/'medframeqa_score.py', root/'pmc_vqa_score.py',
-             *sorted((root/'evaluation').rglob('*.py')),
+    files = [root/'scorer.py', root/'cli.py', root/'data.py', root/'cxr_report.py', root/'cxr_report_v2.py', root/'pathvqa_score.py', root/'decisions.py',
+             root/'trajectory.py', root/'model.py', root/'regression'/'open_qa.py',
+             root/'evaluation'/'grading_prompts.yaml', *sorted((root/'evaluation').rglob('*.py')),
              *sorted((root/'importers').glob('*.py')), *sorted((root/'_vendor').rglob('*.py'))]
     return canonical({str(p.relative_to(root)): digest(p) for p in files})
 
@@ -53,7 +53,8 @@ def request_metrics(calls, rows, expected):
 
 def comparison_identity(row):
     identity = row.get('identity', {})
-    keys = COMPARISON_KEYS + (('tools_release_sha256', 'tool_probe_policy_sha256') if row['benchmark'] == 'mimic-cdm' else ())
+    keys = COMPARISON_KEYS + (('tools_release_sha256', 'tool_probe_policy_sha256', 'judge_config_sha256')
+                              if row['benchmark'] == 'mimic-cdm' else ())
     if not isinstance(identity, dict) or any(k not in identity or (identity[k] is None and k != 'recovery_policy') for k in keys):
         return None
     return {k: identity[k] for k in keys}

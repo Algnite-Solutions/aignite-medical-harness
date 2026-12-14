@@ -71,6 +71,13 @@ def test_isolated_container_mounts_and_scoring_network(tmp_path):
     infer = container_command(**kwargs, model_file=tmp_path / 'model.json', key_env='TEST_KEY')
     assert not any('/targets.jsonl' in x or '/eval.json' in x for x in infer)
     assert 'TEST_KEY' in infer and '--read-only' in infer
+    keyless = container_command(**kwargs, model_file=tmp_path / 'model.json')
+    assert None not in keyless and 'TEST_KEY' not in keyless
+    judge = container_command(**kwargs, score_resources={'judge-replies.json': tmp_path / 'answers.json'})
+    assert judge[judge.index('--network') + 1] == 'none'
+    assert judge[judge.index('--entrypoint') + 1] == 'python'
+    assert any('/dataset/judge-replies.json,readonly' in value for value in judge)
+    assert 'TEST_KEY' not in judge and '/config/ama.json' not in ' '.join(judge)
     score = container_command(**kwargs, score_resources={'targets.jsonl': tmp_path / 'targets.jsonl', 'eval.json': tmp_path / 'eval.json'})
     assert score[score.index('--network') + 1] == 'none'
     assert 'TEST_KEY' not in score and not any('/config/ama.json' in x for x in score)

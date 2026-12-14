@@ -2,139 +2,18 @@ import json
 
 import pytest
 
-from ama.data import load_dataset, validate_dataset
-from ama.cli import _eval_run
-from ama.evaluation import score_classification
-from ama.importers.mimic_cdm import PATHOLOGIES, import_mimic_cdm
-from ama.importers.mimic_cdm_benchmark import build_benchmark, _select_ids
-from scripts.mimic_cdm_compare import compare_runs
+from ama.importers.mimic_cdm import import_mimic_cdm
 from scripts.mimic_cdm_batch import PacedModel, merge_batch, run_batch
 from ama.model import Model, ModelError
 from ama.runner import execute
-from ama.scorer import REGISTRY
-from tests.support.fakes import FakeModel, call, calls
+from tests.support.fakes import FakeModel
 from tests.support.mimic_cdm import _source
 
 
-def test_paired_views_have_same_task_targets_and_hpi(tmp_path):
-    processed = tmp_path / "processed"
-    import_mimic_cdm(_source(tmp_path / "source"), processed)
-    out = tmp_path / "benchmark"
-    build_benchmark(processed / "mimic_cdm_full_info",
-                    processed / "mimic_cdm_interactive", out, ids=["2", "1"])
-    variants = [out / f"mimic_cdm_open_{name}" for name in ("hpi", "interactive", "full_info")]
-    datasets = [load_dataset(folder, with_targets=True) for folder in variants]
-    assert all(validate_dataset(folder) == [] for folder in variants)
-    assert all(ds.info.splits["all"] == ["2", "1"] for ds in datasets)
-    assert all(ds.targets == datasets[0].targets for ds in datasets)
-    assert [ep.turns[0].evidence[0] for ep in datasets[0].episodes] == [
-        ep.turns[0].evidence[0] for ep in datasets[1].episodes]
-    assert len(datasets[0].episodes[0].turns[0].evidence) == 1
-    assert len(datasets[2].episodes[0].turns[0].evidence) > 1
-    assert all(all(label in (folder / "instructions.txt").read_text() for label in PATHOLOGIES)
-               for folder in variants)
-    assert len({(folder / "instructions.txt").read_text().split("\n")[0]
-                for folder in variants}) == 1
-    assert REGISTRY["classification_top1"] is score_classification
-
-
-def test_classification_score_validates_labels_and_formats(tmp_path):
-    processed = tmp_path / "processed"
-    import_mimic_cdm(_source(tmp_path / "source"), processed)
-    out = tmp_path / "benchmark"
-    build_benchmark(processed / "mimic_cdm_full_info",
-                    processed / "mimic_cdm_interactive", out, ids=["1", "2"])
-    dataset = load_dataset(out / "mimic_cdm_open_full_info", with_targets=True)
-    decisions = {
-        "1": [{"turn_id": "t1", "decision": {"answer": {"label": "Appendicitis"}},
-               "termination": "completed"}],
-        "2": [{"turn_id": "t1", "decision": {"answer": {
-            "label": "Could be cholecystitis or pancreatitis"}}, "termination": "completed"}],
-    }
-    aggregate = score_classification(dataset, decisions)["aggregate"]
-    assert aggregate["accuracy"]["num"] == 1
-    assert aggregate["valid_choice"]["num"] == 1
-    assert aggregate["answer_object_format"]["num"] == 2
-    decisions["1"][0]["decision"]["answer"] = "appendicitis"
-    recovered = score_classification(dataset, decisions)["aggregate"]
-    assert recovered["accuracy"]["num"] == 1
-    assert recovered["answer_object_format"]["num"] == 1
-
-
-def test_mismatched_source_variant_fails_before_writing(tmp_path):
-    processed = tmp_path / "processed"
-    import_mimic_cdm(_source(tmp_path / "source"), processed)
-    tool_dir = processed / "mimic_cdm_interactive"
-    cases_path = tool_dir / "cases.jsonl"
-    cases = [json.loads(line) for line in cases_path.read_text().splitlines()]
-    cases[0]["hpi"] = "different admission"
-    cases_path.write_text("\n".join(json.dumps(case) for case in cases) + "\n")
-    out = tmp_path / "benchmark"
-    with pytest.raises(ValueError, match="HPI mismatch"):
-        build_benchmark(processed / "mimic_cdm_full_info", tool_dir, out, ids=["1"])
-    assert not out.exists()
-
-
-def test_balanced_holdout_selection_excludes_pilot():
-    labels = ("appendicitis", "cholecystitis", "diverticulitis", "pancreatitis")
-    targets = [{"id": f"{label}-{index}", "turns": {"t1": {"answer": {"diagnosis": label}}}}
-               for label in labels for index in range(3)]
-    pilot = _select_ids(targets, None, 1, 42, set())
-    holdout = _select_ids(targets, None, 1, 43, set(pilot))
-    assert len(pilot) == len(holdout) == 4
-    assert not set(pilot) & set(holdout)
-    assert _select_ids(targets, None, 1, 42, set()) == pilot
-
-
-def test_paired_comparison_separates_model_and_tool_effects(tmp_path):
-    processed = tmp_path / "processed"
-    import_mimic_cdm(_source(tmp_path / "source"), processed)
-    out = tmp_path / "benchmark"
-    build_benchmark(processed / "mimic_cdm_full_info",
-                    processed / "mimic_cdm_interactive", out, ids=["1", "2"])
-    matrix = {}
-    for model_name in ("model-a", "model-b"):
-        matrix[model_name] = {}
-        for variant in ("hpi", "interactive", "full_info"):
-            second = ("pancreatitis" if (model_name, variant) in {
-                ("model-a", "hpi"), ("model-b", "interactive")} else "cholecystitis")
-            def reply(diagnosis):
-                return json.dumps({"turn_id": "t1", "answer": {"label": diagnosis},
-                                   "citations": ["hpi"],
-                                   "reasoning_summary": "The available findings support this diagnosis."})
-            messages = [reply("appendicitis"), reply(second)]
-            if model_name == "model-a" and variant == "interactive":
-                messages.insert(0, calls(call("physical_examination", "{}")))
-            model = FakeModel(*messages)
-            model.name = model_name
-            model.config = {"model": model_name}
-            folder = out / f"mimic_cdm_open_{variant}"
-            # This matrix exercises the frozen V2 comparison protocol.
-            run = execute(folder, model, runs_root=tmp_path / "runs", output_contract_version=2,
-                          tools_path="src/ama/importers/mimic_cdm_tools.py"
-                          if variant == "interactive" else None)
-            assert _eval_run(run) == 0
-            matrix[model_name][variant] = run
-    report = compare_runs(matrix)
-    assert report["paired"]["model-a"]["interactive_vs_hpi"]["left_only"] == 1
-    assert report["paired"]["model-b"]["interactive_vs_hpi"]["right_only"] == 1
-    assert report["paired"]["models_on_full_info"]["both_correct"] == 2
-    assert report["results"]["model-a"]["interactive"]["tool_calls"] == 1
-    history_file = matrix["model-a"]["hpi"] / "messages.json"
-    histories = json.loads(history_file.read_text())
-    histories["1"][0]["content"] = "A different diagnosis task"
-    history_file.write_text(json.dumps(histories))
-    with pytest.raises(ValueError, match="actual system prompt"):
-        compare_runs(matrix)
-
-
 def test_batch_merge_preserves_one_case_transcripts_and_scores(tmp_path):
-    processed = tmp_path / "processed"
-    import_mimic_cdm(_source(tmp_path / "source"), processed)
-    out = tmp_path / "benchmark"
-    build_benchmark(processed / "mimic_cdm_full_info",
-                    processed / "mimic_cdm_interactive", out, ids=["1", "2"])
-    folder = out / "mimic_cdm_open_hpi"
+    out = tmp_path / "mimic_cdm"
+    import_mimic_cdm(_source(tmp_path / "source"), out)
+    folder = out / "classification"
     shards = {}
     for case_id, diagnosis in (("1", "appendicitis"), ("2", "cholecystitis")):
         model = FakeModel(json.dumps({"turn_id": "t1", "answer": diagnosis,
@@ -144,9 +23,8 @@ def test_batch_merge_preserves_one_case_transcripts_and_scores(tmp_path):
     merged = merge_batch(tmp_path, {"episode_ids": ["1", "2"], "runs": shards})
     assert set(json.loads((merged / "messages.json").read_text())) == {"1", "2"}
     assert len((merged / "decisions.jsonl").read_text().splitlines()) == 2
-    aggregate = json.loads((merged / "metrics.json").read_text())["scored"]["aggregate"]
-    assert aggregate["accuracy"]["num"] == 2
-    assert aggregate["answer_object_format"]["num"] == 0
+    report = json.loads(next((merged / "evaluations").glob("*/metrics.json")).read_text())
+    assert report["dimensions"]["answer"]["aggregate"]["classification"]["accuracy"]["num"] == 2
 
 
 def test_paced_model_retries_only_rate_limits(tmp_path, monkeypatch):
@@ -194,21 +72,25 @@ def test_paced_model_retries_only_rate_limits(tmp_path, monkeypatch):
     assert len(attempts) == 1
 
 
-def test_hundred_case_batch_merges_and_resumes_without_repeat_calls(tmp_path, monkeypatch, capsys):
-    folder = tmp_path / "mimic_cdm_open_hpi"
+@pytest.mark.parametrize("standalone", [False, True])
+def test_hundred_case_batch_merges_and_resumes_without_repeat_calls(tmp_path, monkeypatch, standalone):
+    folder = tmp_path / "classification"
     folder.mkdir()
-    ids = [str(index) for index in range(100)]
+    ids = [str(index) for index in range(100 if standalone else 104)]
+    splits = {"all": ids}
+    if not standalone:
+        splits["sample"] = ids[4:][::-1]
     (folder / "dataset.json").write_text(json.dumps({
-        "schema": "ama-dataset", "name": folder.name, "splits": {"all": ids}}))
+        "schema": "ama-dataset", "name": folder.name, "splits": splits}))
     with (folder / "episodes.jsonl").open("w") as episodes, \
             (folder / "targets.jsonl").open("w") as targets:
         for case_id in ids:
             episodes.write(json.dumps({"id": case_id, "turns": [{"id": "t1", "evidence": [
                 {"id": "hpi", "text": "RLQ pain"}]}]}) + "\n")
             targets.write(json.dumps({"id": case_id, "turns": {"t1": {
-                "answer": {"label": "appendicitis"}}}}) + "\n")
+                "answer": "appendicitis", "evaluator": "classification", "labels": ["appendicitis", "other"]}}}) + "\n")
     (folder / "instructions.txt").write_text("Give a diagnosis.")
-    (folder / "eval.json").write_text(json.dumps({"scorer": "classification_top1", "rules": {"labels": list(PATHOLOGIES)}}))
+    (folder / "eval.json").write_text('{"answer": {"enabled": true}}')
     answer = json.dumps({"turn_id": "t1", "answer": "appendicitis",
                          "citations": ["hpi"], "reasoning_summary": "RLQ pain supports this."})
     model = FakeModel(*([answer] * 100))
@@ -217,8 +99,10 @@ def test_hundred_case_batch_merges_and_resumes_without_repeat_calls(tmp_path, mo
     monkeypatch.setattr(PacedModel, "from_config", lambda *args, **kwargs: model)
     out = tmp_path / "batch"
     merged = run_batch(folder, "fixture", out, delay=0)
-    assert json.loads((merged / "metrics.json").read_text())["scored"]["aggregate"][
-        "accuracy"]["num"] == 100
+    expected = ids if standalone else splits["sample"]
+    assert json.loads((merged / "manifest.json").read_text())["episode_ids"] == expected
+    report = json.loads(next((merged / "evaluations").glob("*/metrics.json")).read_text())
+    assert report["dimensions"]["answer"]["aggregate"]["classification"]["accuracy"]["num"] == 100
     assert len(model.requests) == 100
     assert run_batch(folder, "fixture", out, delay=0) == merged
     assert len(model.requests) == 100

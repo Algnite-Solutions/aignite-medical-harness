@@ -26,6 +26,11 @@ def test_staging_accepts_only_expected_secret_names(tmp_path):
     module = script('install_mini_ci_config.py')
     stage(module, tmp_path)
     module.validate(tmp_path)
+    (tmp_path / 'runner-env.json').write_text('{"AMA_STEP5_REAL_CDM_TOKEN":"synthetic"}')
+    module.validate(tmp_path)
+    (tmp_path / 'runner-env.json').write_text('{"DGX_API_KEY":"synthetic"}')
+    with pytest.raises(ValueError):
+        module.validate(tmp_path)
     (tmp_path / 'runner-env.json').write_text('{"GITHUB_TOKEN":"synthetic"}')
     with pytest.raises(ValueError, match='exactly'):
         module.validate(tmp_path)

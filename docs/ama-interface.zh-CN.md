@@ -745,34 +745,6 @@
 | 实现位置 | [`src/ama/importers/medagentbench.py:848 · import_medagentbench`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/8594059a400f7c4487614616352c96ecafb4ff38/src/ama/importers/medagentbench.py#L848) |
 | 源码版本 | `main@8594059` |
 
-#### Parquet 中每题 2–5 个有序图像帧 → 独立 frame 证据
-
-| 字段 | 定义 |
-|---|---|
-| 实现签名 | `import_medframeqa(source, out)` |
-| 调用方 | MedFrameQA 导入器 |
-| 输入 | Parquet 中每题 2–5 个有序图像帧 |
-| 转换规则 | 按行校验快照与帧数量，保留帧顺序，逐帧生成证据 ID。 |
-| 成功输出 | 独立 frame 证据。转换产物写入输出目录，函数返回导入或准备报告。 |
-| 失败行为 | 来源身份、文件摘要或帧数量不符时导入失败。 |
-| 转换示例 | 同题 3 张帧图 → 一个问题附 3 项有序图像证据 |
-| 实现位置 | [`src/ama/importers/medframeqa.py:21 · import_medframeqa`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/e11d5f1158aea56724c175f30d6647dd6ff0460d/src/ama/importers/medframeqa.py#L21) |
-| 源码版本 | `feature/medframeqa-onboarding@e11d5f1` |
-
-#### 题干、选项与归档图像 → 文本及逐图证据
-
-| 字段 | 定义 |
-|---|---|
-| 实现签名 | `import_medxpertqa_mm(source, out, *, source_lock)` |
-| 调用方 | MedXpertQA-MM 导入器 |
-| 输入 | 题干、选项与归档图像 |
-| 转换规则 | 校验图像归档，按题目原始顺序展开图像，另外保存选项与参考答案。 |
-| 成功输出 | 文本及逐图证据。转换产物写入输出目录，函数返回导入或准备报告。 |
-| 失败行为 | 图像成员缺失、文件名不安全或来源锁不完整时失败。 |
-| 转换示例 | 一题引用两张归档图片 → 问题文本加两个图像证据 |
-| 实现位置 | [`src/ama/importers/medxpertqa_mm.py:30 · import_medxpertqa_mm`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/7a5ce74582d02d4bfc32a25c444b96f4a86f7102/src/ama/importers/medxpertqa_mm.py#L30) |
-| 源码版本 | `feature/medxpertqa-mm-onboarding@7a5ce74` |
-
 #### 临床表和序列级特征表 → 对齐后的病例字段
 
 | 字段 | 定义 |
@@ -1145,7 +1117,7 @@
 | 实现位置 | [`src/ama/cxr_report_v2.py:48 · extract_assertions`](https://github.com/Algnite-Solutions/aignite-medical-harness/blob/c607983770d5811a532c86408e604d23e9c1a333/src/ama/cxr_report_v2.py#L48) |
 | 源码版本 | `fix/cxr-scorer-v2@c607983` |
 
-MedFrameQA 接收抽取好的帧，MRI 后端读取 NIfTI。图像目录中的 CT、病理等是模态标签；通用 DICOM 序列、WSI 金字塔、原始音频、视频流的专用读取工具在本次注册清单中均未发现。
+MRI 后端读取 NIfTI。图像目录中的 CT、病理等是模态标签；通用 DICOM 序列、WSI 金字塔、原始音频、视频流的专用读取工具在本次注册清单中均未发现。
 
 ## 数据接入与病例选择
 

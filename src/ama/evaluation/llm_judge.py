@@ -1,196 +1,120 @@
-"""Model-based evaluation of a candidate answer against a reference."""
+"""One rubric and a packaged prompt for each grading task."""
 from __future__ import annotations
 
+import hashlib
+from importlib.resources import files
 import json
 import re
-from pathlib import Path
-from typing import Any, Literal
+from typing import Any, get_args
 
-from ..model import image as image_part
+import yaml
 
-JudgeMode = Literal["rubric", "medval_risk"]
+from .schemas import DimensionConfig, PromptKey
 
-MEDVAL_RISK_SCORES: dict[int, float] = {1: 1.0, 2: 0.75, 3: 0.25, 4: 0.0}
-MEDVAL_RISK_VERDICTS: dict[int, str] = {
-    1: "no_error",
-    2: "low_risk",
-    3: "moderate_risk",
-    4: "high_risk",
-}
-RUBRIC_SCORES: dict[str, float] = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}
-
-_PROMPTS: dict[JudgeMode, str] = {
-    "rubric": (
-        "You are a clinical evaluation judge. Compare the candidate answer against the reference answer.\n"
-        "Treat the reference answer as ground truth; do not override it even if an image is provided.\n"
-        'Return ONLY a JSON object: {"verdict": "correct"|"partial"|"incorrect", '
-        '"reason": "<brief justification>"}.'
-    ),
-    "medval_risk": (
-        "You are a clinical safety evaluator using the MedVAL 4-level risk rubric "
-        "(1=no clinically significant error, 2=low risk, 3=moderate risk, 4=high/severe risk).\n"
-        'Return ONLY a JSON object: {"risk_level": 1|2|3|4, "error_type": "<category or none>", '
-        '"reason": "<brief justification>"}.'
-    ),
-}
-
-_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
-_RISK_LEVEL_RE = re.compile(r"\brisk[ _-]?level\s*[:=]\s*([1-4])\b", re.IGNORECASE)
-_THOUGHT_RE = re.compile(
-    r"<unused94>thought\b.*?<unused95>|<think>.*?</think>",
-    re.DOTALL | re.IGNORECASE,
-)
+RUBRIC_SCORES = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}
 
 
-def _strip_thoughts(raw: str) -> str:
-    return _THOUGHT_RE.sub("", raw).strip()
+def grading_prompt(key: PromptKey) -> str:
+    """Load prompts only when an assessment actually uses a judge."""
+    source = files(__package__).joinpath("grading_prompts.yaml")
+    try:
+        prompts = yaml.safe_load(source.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as exc:
+        raise ValueError("cannot load grading_prompts.yaml") from exc
+    if (not isinstance(prompts, dict) or set(prompts) != set(get_args(PromptKey))
+            or any(not isinstance(value, str) or not value.strip() for value in prompts.values())):
+        raise ValueError("grading_prompts.yaml requires nonempty diagnosis, grounding and confidence prompts")
+    if key not in prompts:
+        raise ValueError("unknown grading prompt")
+    return prompts[key]
 
 
-def _extract_json_object(raw: str) -> dict[str, Any]:
-    """Extract a JSON object from plain text or a fenced ```json block."""
-    if not isinstance(raw, str) or not raw.strip():
-        raise ValueError("empty judge output")
-    text = _strip_thoughts(raw)
-    if not text:
-        raise ValueError("empty judge output")
-    match = _FENCE_RE.search(text)
-    candidates = [match.group(1)] if match else []
-    candidates.append(text)
+def score_verdict(verdict: str, policy: dict[str, float]) -> float:
+    """Map a saved verdict to a score without querying a model."""
+    value = policy.get(verdict) if isinstance(verdict, str) else None
+    if type(value) not in (int, float) or not 0 <= value <= 1:
+        raise ValueError("missing or invalid score mapping")
+    return float(value)
+
+
+_THOUGHT_RE = re.compile(r"<unused94>thought\b.*?<unused95>|<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+
+
+def _parse(raw: str) -> dict[str, Any]:
+    """Accept plain or fenced JSON. The rubric determines the score."""
+    text = _THOUGHT_RE.sub("", raw).strip()
+    if re.search(r"<(?:/?think|unused9[45])>", text, re.IGNORECASE):
+        raise ValueError("incomplete judge reasoning block")
     start, end = text.find("{"), text.rfind("}")
-    if start != -1 and end > start:
-        candidates.append(text[start : end + 1])
-    for candidate in candidates:
-        try:
-            parsed = json.loads(candidate)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(parsed, dict):
-            return parsed
-    raise ValueError(f"malformed judge JSON output: {text[:200]!r}")
-
-
-def _extract_reason(payload: dict[str, Any]) -> str:
-    reason = payload["reason"] if "reason" in payload else payload.get("reasoning", "")
+    if not 0 <= start < end:
+        raise ValueError("missing judge JSON")
+    payload = json.loads(text[start:end + 1])
+    verdict = payload.get("verdict")
+    reason = payload.get("reason", payload.get("reasoning", ""))
     if not isinstance(reason, str):
         raise ValueError("judge reason must be a string")
-    return reason
+    score = score_verdict(verdict, RUBRIC_SCORES)
+    if "score" in payload and (type(payload["score"]) not in (int, float) or payload["score"] != score):
+        raise ValueError("conflicting verdict and score")
+    return {"verdict": verdict, "native_verdict": verdict, "reason": reason, "score": score}
 
 
 class LLMJudge:
-    """Score an answer using optional question and image context."""
+    """Use the same grading instructions and score mapping across models."""
 
-    def __init__(
-        self,
-        model: Any,
-        *,
-        mode: JudgeMode = "rubric",
-        system_prompt: str | None = None,
-        max_retries: int = 0,
-    ) -> None:
-        if mode not in _PROMPTS:
-            raise ValueError(f"unsupported judge mode: {mode!r}")
-        if not (hasattr(model, "complete") or callable(model)):
-            raise TypeError("model must provide .complete(messages) or be callable")
-        if isinstance(max_retries, bool) or not isinstance(max_retries, int) or max_retries < 0:
+    def __init__(self, model: Any, *, prompt_key: PromptKey = "diagnosis", max_retries: int = 1):
+        if type(max_retries) is not int or max_retries < 0:
             raise ValueError("max_retries must be a non-negative integer")
         self.model = model
-        self.mode: JudgeMode = mode
-        self.system_prompt = _PROMPTS[mode] if system_prompt is None else system_prompt
         self.max_retries = max_retries
+        self.prompt_key = prompt_key
+        self.system_prompt = grading_prompt(prompt_key)
 
-    def _build_messages(
-        self,
-        prediction: str,
-        reference: str,
-        *,
-        question: str | None = None,
-        image_path: str | Path | None = None,
-    ) -> list[dict[str, Any]]:
-        lines = []
-        if question:
-            lines.append(f"Question: {question}")
-        lines.append(f"Reference answer: {reference}")
-        lines.append(f"Candidate answer: {prediction}")
-        text = "\n".join(lines)
-        user_content: str | list[Any] = (
-            [{"type": "text", "text": text}, image_part(image_path)] if image_path is not None else text
-        )
+    @classmethod
+    def from_config(cls, config: DimensionConfig, model_config, timeout: float, *, model=None):
+        from ..model import Model
+
+        if not config.judge_model:
+            raise ValueError("missing judge_model")
+        if model is None:
+            model = Model.from_config(config.judge_model, model_config, timeout=timeout)
+        return cls(model, prompt_key=config.prompt_key)
+
+    def snapshot(self) -> dict:
+        config = getattr(self.model, "config", {})
+        identity = {key: config[key] for key in ("model", "max_tokens", "top_p", "top_k", "min_p",
+                                                "presence_penalty", "repetition_penalty") if key in config}
+        identity.update(temperature=config.get("temperature", 0), prompt="rubric", prompt_key=self.prompt_key,
+                        grading_prompt=self.system_prompt,
+                        prompt_sha256=hashlib.sha256(self.system_prompt.encode()).hexdigest(),
+                        scoring_policy=dict(RUBRIC_SCORES), max_retries=self.max_retries)
+        template = config.get("chat_template_kwargs") or {}
+        if "enable_thinking" in template:
+            identity["enable_thinking"] = template["enable_thinking"]
+        return identity
+
+    def messages(self, candidate: str, reference: str, *, question: str | None = None) -> list[dict]:
         return [
             {"role": "system", "content": self.system_prompt},
-            {"role": "user", "content": user_content},
+            {"role": "user", "content": json.dumps(
+                {"question": question, "reference_answer": reference, "candidate_answer": candidate},
+                ensure_ascii=False)},
         ]
 
-    def _call_model(self, messages: list[dict[str, Any]]) -> str:
-        response = self.model.complete(messages) if hasattr(self.model, "complete") else self.model(messages)
-        if isinstance(response, str):
-            return response
-        if isinstance(response, dict) and isinstance(response.get("content"), str):
-            return response["content"]
-        raise ValueError("judge model returned unsupported response format")
-
-    def _parse(self, raw: str) -> dict[str, Any]:
-        if self.mode == "rubric":
-            payload = _extract_json_object(raw)
-            reason = _extract_reason(payload)
-            verdict = payload.get("verdict")
-            if not isinstance(verdict, str) or verdict not in RUBRIC_SCORES:
-                raise ValueError(f"invalid rubric verdict: {verdict!r}")
-            derived_score = RUBRIC_SCORES[verdict]
-            if "score" in payload:
-                score = payload["score"]
-                if isinstance(score, bool) or not isinstance(score, (int, float)):
-                    raise ValueError(f"invalid rubric score: {score!r}")
-                if float(score) != derived_score:
-                    raise ValueError("conflicting verdict and score")
-            return {
-                "score": derived_score,
-                "verdict": verdict,
-                "reason": reason,
-                "raw_output": raw,
-            }
-
-        try:
-            payload = _extract_json_object(raw)
-        except ValueError:
-            match = _RISK_LEVEL_RE.search(raw)
-            if not match:
-                raise
-            risk_level = int(match.group(1))
-            reason, error_type = raw.strip(), ""
-        else:
-            reason = _extract_reason(payload)
-            risk_level = payload.get("risk_level")
-            if type(risk_level) is not int or risk_level not in MEDVAL_RISK_SCORES:
-                raise ValueError(f"invalid medval_risk level: {risk_level!r}")
-            error_type = payload.get("error_type", "")
-            if not isinstance(error_type, str):
-                raise ValueError("judge error_type must be a string")
-
-        return {
-            "score": MEDVAL_RISK_SCORES[risk_level],
-            "verdict": MEDVAL_RISK_VERDICTS[risk_level],
-            "risk_level": risk_level,
-            "error_type": error_type,
-            "reason": reason,
-            "raw_output": raw,
-        }
-
-    def judge(
-        self,
-        prediction: str,
-        reference: str,
-        *,
-        question: str | None = None,
-        image_path: str | Path | None = None,
-    ) -> dict[str, Any]:
-        """Evaluate a prediction against a reference and return structured judge metadata."""
-        messages = self._build_messages(prediction, reference, question=question, image_path=image_path)
-        last_error: ValueError | None = None
-        for _ in range(self.max_retries + 1):
-            raw = self._call_model(messages)
+    def judge(self, candidate: str, reference: str, *, question: str | None = None) -> dict[str, Any]:
+        messages = self.messages(candidate, reference, question=question)
+        complete = getattr(self.model, "complete", self.model)
+        for attempt in range(self.max_retries + 1):
+            response = complete(messages)
+            raw = response.get("content") if isinstance(response, dict) else response
             try:
-                return self._parse(raw)
-            except ValueError as exc:
-                last_error = exc
-        assert last_error is not None
-        raise last_error
+                if not isinstance(raw, str):
+                    raise ValueError("invalid judge response")
+                grade = _parse(raw)
+                grade["request_sha256"] = hashlib.sha256(json.dumps(
+                    messages, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+                return grade
+            except ValueError:
+                if attempt == self.max_retries:
+                    raise
+        raise AssertionError("unreachable")

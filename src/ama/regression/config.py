@@ -8,7 +8,7 @@ import math
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 
-from ..catalog import Benchmark, REGISTRY, SAMPLE_LOCKS, CDM_RECONSTRUCTED_VERSION
+from ..catalog import Benchmark, REGISTRY, SAMPLE_LOCKS
 
 
 class RegressionError(ValueError):
@@ -63,7 +63,8 @@ class ModelConfig(Strict):
     alias: str = Field(min_length=1)
     base_url: str = Field(min_length=1)
     model: str = Field(min_length=1)
-    api_key_env: str = Field(pattern=r'^[A-Za-z_][A-Za-z0-9_]*$')
+    auth: Literal['none'] | None = None
+    api_key_env: str | None = Field(default=None, pattern=r'^[A-Za-z_][A-Za-z0-9_]*$')
     # Null records an unverified capability; it must never satisfy a requirement.
     vision: bool | None
     tools: bool | None
@@ -80,6 +81,12 @@ class ModelConfig(Strict):
 
     @model_validator(mode='after')
     def valid_endpoint(self):
+        from ..model import _DGX_BASE_URLS
+        if self.auth == 'none':
+            if self.api_key_env is not None or self.base_url.rstrip('/') not in _DGX_BASE_URLS:
+                raise ValueError('invalid keyless model endpoint')
+        elif not self.api_key_env:
+            raise ValueError('missing API key environment variable')
         url = urlsplit(self.base_url)
         if url.scheme not in {'http', 'https'} or not url.hostname or url.username or url.password or url.query or url.fragment:
             raise ValueError('invalid endpoint')
@@ -91,7 +98,7 @@ class ModelConfig(Strict):
 
     def request_config(self):
         """Existing ama.Model options, without constructing it or reading a key."""
-        fields = {'base_url', 'model', 'api_key_env', 'temperature', 'max_tokens',
+        fields = {'base_url', 'model', 'auth', 'api_key_env', 'temperature', 'max_tokens',
                   'chat_template_kwargs', 'tool_call_parser', 'top_p', 'top_k', 'min_p',
                   'presence_penalty', 'repetition_penalty'}
         return self.model_dump(include=fields, exclude_none=True)
@@ -150,8 +157,6 @@ class Site(Strict):
         if not self.benchmarks or set(self.benchmarks) - REGISTRY.keys():
             raise ValueError('unknown or empty benchmarks')
         for name, entry in self.benchmarks.items():
-            if name == 'mimic-cdm' and entry.enabled and entry.view != 'interactive':
-                raise ValueError('interactive required')
             if name != 'mimic-cdm' and entry.view is not None:
                 raise ValueError('unsupported view')
             spec = REGISTRY[name]
@@ -162,9 +167,6 @@ class Site(Strict):
                 if scope.scorer != spec.scorer:
                     raise ValueError('unknown or incompatible scorer')
                 version = getattr(spec, suite + '_version')
-                allowed_versions = {version}
-                if name == 'mimic-cdm' and suite == 'sample':
-                    allowed_versions.add(CDM_RECONSTRUCTED_VERSION)
-                if version and scope.version not in allowed_versions:
+                if version and scope.version != version:
                     raise ValueError('scope version mismatch')
         return self

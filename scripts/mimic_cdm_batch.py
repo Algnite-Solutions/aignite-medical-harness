@@ -1,4 +1,4 @@
-"""Paced, resumable runs for a fixed MIMIC-CDM open benchmark view."""
+"""Paced, resumable runs for a fixed MIMIC-CDM sample."""
 from __future__ import annotations
 
 import argparse
@@ -57,7 +57,7 @@ def _decision(path: Path) -> dict:
     return rows[0]
 
 
-def merge_batch(root: Path, batch: dict) -> Path:
+def merge_batch(root: Path, batch: dict, *, config: Path = Path("ama.json"), timeout: float = 120) -> Path:
     """Create a standard run from saved one-case runs; never edit the originals."""
     ids = batch["episode_ids"]
     paths = {case_id: Path(batch["runs"][case_id]) for case_id in ids}
@@ -91,11 +91,11 @@ def merge_batch(root: Path, batch: dict) -> Path:
     with (merged / "diagnostics.jsonl").open("w", encoding="utf-8") as stream:
         for case_id in ids:
             stream.write((paths[case_id] / "diagnostics.jsonl").read_text(encoding="utf-8"))
-    _eval_run(merged)
+    if _eval_run(merged, model_config=config, timeout=timeout):
+        raise ValueError("batch evaluation did not complete")
     return merged
 
 
-# This frozen experiment remains V2; generic ama run uses the current V3 protocol.
 def run_batch(dataset: Path, model_name: str, out: Path, *, config: Path = Path("ama.json"),
               tools: Path | None = None, timeout: float = 120, max_calls: int = 24,
               delay: float = 3) -> Path:
@@ -107,9 +107,9 @@ def run_batch(dataset: Path, model_name: str, out: Path, *, config: Path = Path(
     model.request_delay = delay
     model.retry_log = out / "transport_retries.jsonl"
     source = load_dataset(dataset)
-    ids = [ep.id for ep in source.episodes]
+    ids = source.info.splits.get("sample", [ep.id for ep in source.episodes])
     if len(ids) != 100 or len(set(ids)) != 100:
-        raise ValueError("this experiment requires the fixed 100-case cohort")
+        raise ValueError("this experiment requires a 100-case sample split or standalone cohort")
     settings = {"dataset_dir": str(dataset), "episode_ids": ids, "model": model_name,
                 "model_config": model.config, "timeout": timeout, "max_calls": max_calls,
                 "tools": str(tools.resolve()) if tools else None, "delay": delay}
@@ -131,7 +131,7 @@ def run_batch(dataset: Path, model_name: str, out: Path, *, config: Path = Path(
             if previous and _decision(Path(previous))["termination"] == "completed":
                 continue
             run = execute(dataset, model, episode_ids=[case_id], runs_root=out / "shards",
-                          tools_path=tools, max_calls=max_calls, output_contract_version=2)
+                          tools_path=tools, max_calls=max_calls)
             row = _decision(run)
             batch["runs"][case_id] = str(run)
             batch["attempts"].setdefault(case_id, []).append(str(run))
@@ -145,7 +145,7 @@ def run_batch(dataset: Path, model_name: str, out: Path, *, config: Path = Path(
         batch["status"] = "interrupted"
         write_json(record, batch)
         raise
-    merged = merge_batch(out, batch)
+    merged = merge_batch(out, batch, config=config, timeout=timeout)
     batch["status"] = "completed" if _read(merged / "manifest.json")["termination"] == "completed" \
         else "completed_with_errors"
     batch["merged_run"] = str(merged)

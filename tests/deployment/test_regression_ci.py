@@ -459,7 +459,7 @@ def test_candidate_reuse_or_deploy_has_explicit_release_and_state(
 
 def test_public_fingerprint_survives_all_known_execution_identity_fields():
     identity = {'suite': 'sample', 'benchmark': 'mimic-cdm', 'input_lock_sha256': '1'*64,
-        'scoring_lock_sha256': '2'*64, 'scorer': 'classification_top1', 'source_sha256': '3'*64,
+        'scoring_lock_sha256': '2'*64, 'scorer': 'open_qa', 'source_sha256': '3'*64,
         'image_id': 'sha256:'+'4'*64, 'release_sha256': '5'*64, 'model_config_sha256': '6'*64,
         'candidate_manifest_sha256': '7'*64, 'tools_release_sha256': '8'*64,
         'max_calls': 24, 'request_timeout_seconds': 300.0, 'concurrency': 4,

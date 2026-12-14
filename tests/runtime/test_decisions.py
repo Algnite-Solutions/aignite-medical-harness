@@ -99,15 +99,15 @@ def test_tool_evidence_persists_between_turns_but_not_episodes(tmp_path):
 def test_correct_diagnosis_scores_despite_invalid_citations(tmp_path):
     out = tmp_path / "processed"
     import_mimic_cdm(_source(tmp_path / "source"), out)
-    raw = json.dumps(final(answer={"diagnosis": "appendicitis"}, citations=["unknown"]))
+    raw = json.dumps(final(answer="appendicitis", citations=["unknown"]))
     model = FakeModel(raw)
-    run = execute(out / "mimic_cdm_interactive", model, episode_ids=["1"], runs_root=tmp_path / "runs")
+    run = execute(out / "classification", model, episode_ids=["1"], runs_root=tmp_path / "runs")
     assert raw_reply(run, rows(run)[0]) == raw and len(model.requests) == 1
     assert _eval_run(run) == 0
-    aggregate = json.loads((run / "metrics.json").read_text())["scored"]["aggregate"]
-    assert aggregate["diagnosis_accuracy"]["value"] == 1
-    assert aggregate["output_quality"]["valid_citations"]["value"] == 0
-    assert aggregate["output_quality"]["summary_present"]["value"] == 1
+    report = json.loads(next((run / "evaluations").glob("*/metrics.json")).read_text())
+    assert report["dimensions"]["answer"]["aggregate"]["classification"]["accuracy"]["value"] == 1
+    assert report["output_quality"]["valid_citations"]["value"] == 0
+    assert report["output_quality"]["summary_present"]["value"] == 1
 
 
 def test_empty_citations_and_legacy_metrics():

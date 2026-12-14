@@ -13,7 +13,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from ..data import Dataset, validate_dataset
+from ..data import validate_dataset
 from ..dataset_card import write_dataset_cards
 
 REPOSITORY = "flaviagiammarino/path-vqa"
@@ -193,7 +193,7 @@ def import_pathvqa(source: Path, out: Path, *, limit_per_split: int | None = Non
             split_ids[f"automedbench_test_{benchmark_count}"] = [split_ids["test"][i] for i in indexes]
         _write_json(stage / "dataset.json", {"schema": "ama-dataset", "name": out.name,
                                                "splits": split_ids})
-        _write_json(stage / "eval.json", {"scorer": "open_qa", "rules": {"binary_choices": ["yes", "no"]}})
+        _write_json(stage / "eval.json", {"scorer": "pathvqa_v1"})
         (stage / "instructions.txt").write_text(INSTRUCTIONS, encoding="utf-8")
         report = {"repository": REPOSITORY, "revision": revision, "source_dir": str(source.resolve()),
                   "parquet_files": source_files,
@@ -205,7 +205,7 @@ def import_pathvqa(source: Path, out: Path, *, limit_per_split: int | None = Non
                                    "selected_count": len(indexes), "seed": 42,
                                    "source_indexes": indexes,
                                    "split_name": f"automedbench_test_{benchmark_count}" if indexes else None},
-                  "limit_per_split": limit_per_split, "scorer": "open_qa"}
+                  "limit_per_split": limit_per_split, "scorer": "pathvqa_v1"}
         _write_json(stage / "import_report.json", report)
         write_dataset_cards(stage, name=out.name, source=f"{REPOSITORY}@{revision}",
             license_name="Hugging Face entry marked MIT; underlying image rights require source review.",
@@ -214,7 +214,7 @@ def import_pathvqa(source: Path, out: Path, *, limit_per_split: int | None = Non
             construction_en="One source row is one Episode; image bytes are shared by hash. Answers are evaluator-only.",
             construction_zh="每条原始记录对应一个 Episode；图像按哈希共享，答案仅供评测读取。",
             episodes=report["n_imported"], turns=report["n_imported"],
-            evidence=report["n_imported"], scorer="open_qa", targets=report["n_targets"],
+            evidence=report["n_imported"], scorer="pathvqa_v1", targets=report["n_targets"],
             limitations_en="Lexical metrics do not establish clinical correctness or reproduce the official AutoMedBench score.",
             limitations_zh="词面指标不能证明临床正确性，也不是 AutoMedBench 官方得分。",
             artifacts_en="Image bytes are preserved under artifacts/images; provenance records source rows.",
@@ -237,3 +237,4 @@ def configure_cli(parser: ArgumentParser) -> None:
 def import_from_cli(args: Namespace) -> dict[str, Any]:
     return import_pathvqa(args.source, args.out, limit_per_split=args.limit_per_split,
                           benchmark_count=args.benchmark_count)
+

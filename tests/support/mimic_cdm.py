@@ -1,13 +1,8 @@
 """Shared synthetic helpers extracted without changing their behavior."""
 import csv
 import json
-from pathlib import Path
-import pytest
-from ama.data import load_dataset, validate_dataset
-from ama.importers.mimic_cdm import LAB_COLUMNS, TABLES, import_mimic_cdm, score_mimic_cdm
-from ama.runner import execute
-from ama.tools import load_tools
-from tests.support.fakes import FakeModel, call, calls, decision
+from ama.importers.mimic_cdm import LAB_COLUMNS, TABLES
+
 
 def _csv(path, columns, rows):
     with path.open("w", encoding="utf-8", newline="") as stream:
@@ -37,7 +32,7 @@ def _source(root):
             {"hadm_id": "2", "note_id": "n2", "modality": "CT", "region": "Abdomen",
              "exam_name": "CT abdomen", "text": "finding B"}],
         "discharge_diagnosis": [
-            {"hadm_id": "1", "discharge_diagnosis": "appendicitis"},
+            {"hadm_id": "1", "discharge_diagnosis": "Primary diagnosis:\nAcute appendicitis with perforation\nSecondary: anemia"},
             {"hadm_id": "2", "discharge_diagnosis": "cholecystitis"}],
         "discharge_procedures": [{"hadm_id": "1", "discharge_procedure": "appendectomy"}],
         "icd_diagnosis": [{"hadm_id": "1", "icd_diagnosis": "appendicitis"},
