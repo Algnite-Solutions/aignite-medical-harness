@@ -10,6 +10,21 @@
         "enable_thinking": true
       }
     },
+    "dgx-qwen36-judge": {
+      "base_url": "http://10.214.105.106:8000/v1",
+      "model": "qwen3.6",
+      "auth": "none",
+      "temperature": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 1.5,
+      "repetition_penalty": 1.0,
+      "max_tokens": 8192,
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    },
     "dgx-medval-4b": {
       "base_url": "http://10.214.105.106:18146/v1",
       "model": "medval-4b:latest",

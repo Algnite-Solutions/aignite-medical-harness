@@ -62,6 +62,8 @@ unset ACTIONS_RUNNER_INPUT_TOKEN
 
 在不进 Git、权限 0700 的私有 staging 目录准备 `ci.json`、`site.json`、`execution.json`、`models.json`、`candidate.json`、`runner-env.json` 和 `candidate.token`。[DGX 配置模板](../../deploy/examples/ci-operator-dgx.json) 中的图像、评分目录和 PINNED 都须替换。实际目录、数据锁、模型配置、预算、pinned 工具的 code/release SHA 及 readiness 必须核对。
 
+启用 CDM OpenQA 时，私有 `models.json` 也要包含 [ama.json](../../ama.json) 中的 `dgx-qwen36-judge`。推理仍使用 `dgx-qwen36`。
+
 `runner-env.json` 提供 `AMA_STEP5_REAL_CDM_TOKEN`，`candidate.token` 使用同一个工具 token。内网 `dgx-qwen36` 配置 `auth: none` 时可省略 `DGX_API_KEY`。凭据不写进命令行、Git 或日志。以 `aignitelab` 安装私有凭据：
 
 ```sh

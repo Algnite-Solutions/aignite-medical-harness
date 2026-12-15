@@ -41,8 +41,9 @@ harness 源码可通过显式只读 `src/` overlay在已核验的运行时镜像
 推理容器使用UID10001、只读root、禁提权、能力清空、有界内存 / PID / tmpfs。
 只挂dataset.json、episodes.jsonl、instructions.txt三个输入文件、显式NAS artifacts、选择的无密钥模型配置、源码和本次输出；不挂targets、eval、NAS根或Docker socket。
 评分在推理结束后启动另一容器，关闭网络，不传模型和工具密钥。仅评分容器挂载 targets / eval。
-CDM OpenQA 由受信任的运行进程读取已校验的目标投影，调用内网 `dgx-qwen36`。
-每次仅提交固定问题、主诊断参考、候选诊断和 `reasoning_summary`。回归固定使用 Qwen3.6，温度为 0，关闭思考。
+CDM OpenQA 由受信任的运行进程读取已校验的目标投影，调用内网 `dgx-qwen36-judge`。
+裁判与 `ama eval` 共用 [ama.json](../../ama.json) 中的非思考配置，温度为 0.7。
+每次仅提交固定问题、主诊断参考、候选诊断和 `reasoning_summary`。
 `diagnosis` rubric 以主诊断为评分对象，推理摘要只用于澄清诊断。证据核验留给 Grounding。
 回复及逐次请求摘要只写入私有目录。评分容器按顺序核对请求摘要、重放回复并运行标准 Answer 评测。
 摘要不符、缺少回复或未完成评分均使回归失败。`open_qa_score` 表示语义平均分。

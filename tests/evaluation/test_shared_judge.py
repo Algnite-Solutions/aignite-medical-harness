@@ -53,7 +53,7 @@ def test_identical_cross_model_rubric_and_separate_metrics(tmp_path):
     run = execute("datasets/mimic_cdm_demo/open_qa", FakeModel(json.dumps(submitted)),
                   episode_ids=["1"], runs_root=tmp_path)
     inputs, snapshots = [], []
-    for alias in ("dgx-medval-4b", "dgx-qwen36"):
+    for alias in ("dgx-medval-4b", "dgx-qwen36-judge"):
         judge = FakeModel('{"verdict":"correct","reason":"equivalent"}')
         judge.config = {"model": alias, "temperature": 0, "top_p": 0.8, "api_key_env": "PRIVATE"}
         cfg = EvaluationConfig(answer={"judge_model": alias})

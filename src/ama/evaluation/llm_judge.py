@@ -12,6 +12,8 @@ import yaml
 from .schemas import DimensionConfig, PromptKey
 
 RUBRIC_SCORES = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}
+JUDGE_MODEL_FIELDS = ("model", "temperature", "max_tokens", "top_p", "top_k", "min_p",
+                      "presence_penalty", "repetition_penalty")
 
 
 def grading_prompt(key: PromptKey) -> str:
@@ -82,9 +84,8 @@ class LLMJudge:
 
     def snapshot(self) -> dict:
         config = getattr(self.model, "config", {})
-        identity = {key: config[key] for key in ("model", "max_tokens", "top_p", "top_k", "min_p",
-                                                "presence_penalty", "repetition_penalty") if key in config}
-        identity.update(temperature=config.get("temperature", 0), prompt="rubric", prompt_key=self.prompt_key,
+        identity = {key: config[key] for key in JUDGE_MODEL_FIELDS if key in config}
+        identity.update(prompt="rubric", prompt_key=self.prompt_key,
                         grading_prompt=self.system_prompt,
                         prompt_sha256=hashlib.sha256(self.system_prompt.encode()).hexdigest(),
                         scoring_policy=dict(RUBRIC_SCORES), max_retries=self.max_retries)

@@ -13,6 +13,7 @@ from pathlib import Path
 from ..data import load_eval_config
 from ..evaluation.answer import AnswerEvaluation
 from ..evaluation.dispatch import evaluate_run
+from ..evaluation.llm_judge import JUDGE_MODEL_FIELDS
 from ..evaluation.schemas import EvaluationConfig
 from ..model import Model
 from ..recorder import write_json
@@ -20,7 +21,7 @@ from ..trajectory import TrajectoryReader
 from .config import RegressionError
 from .inputs import canonical, no_symlinks, read_json
 
-JUDGE = 'dgx-qwen36'
+JUDGE = 'dgx-qwen36-judge'
 
 
 def judge_config(models):
@@ -29,7 +30,7 @@ def judge_config(models):
     if (config.get('base_url', '').rstrip('/') != 'http://10.214.105.106:8000/v1'
             or config.get('model') != 'qwen3.6'):
         raise RegressionError('judge_configuration_invalid')
-    return {**config, 'temperature': 0, 'chat_template_kwargs': {'enable_thinking': False}}
+    return config
 
 
 def validate_rules(config):
@@ -78,7 +79,7 @@ def record_replies(run, lock, inputs, resources, config, destination, *, timeout
             raise RegressionError('run_budget_exhausted')
         if any(row.evaluator != 'open_qa' or row.score is None for row in results):
             raise RegressionError('scoring_failed')
-    public_config = {key: config[key] for key in ('model', 'temperature', 'max_tokens', 'chat_template_kwargs')
+    public_config = {key: config[key] for key in (*JUDGE_MODEL_FIELDS, 'chat_template_kwargs')
                      if key in config}
     write_json(destination, {'config': public_config, 'replies': recorder.replies})
     destination.chmod(0o444)
