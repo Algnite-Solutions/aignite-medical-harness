@@ -4,7 +4,7 @@
 
 ## 如何启动
 
-在 GitHub Actions 的 **Private regression → Run workflow** 中选择 main。填写同仓库、以 main 为目标的 PR 编号，保留默认值 `0` 则测试当前 main。
+在 GitHub Actions 的 **Private regression → Run workflow** 中选择 main。本仓库公开时只允许保留默认值 `0`，测试触发时的 main 提交。只有私有仓库可以指定同仓库、以 main 为目标的 PR 编号。
 
 手动回归固定运行 MIMIC-CDM OpenQA 的 100 例 sample。站点需要启用 `mimic-cdm`，并使用 `open-qa-primary-100-seed42-v2` 的输入、评分和工具数据。旧的 classification 数据不能复用。
 

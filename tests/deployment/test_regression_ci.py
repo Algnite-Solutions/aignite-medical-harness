@@ -49,6 +49,25 @@ def test_main_and_manual_identity():
     with pytest.raises(RegressionError): ci.identity('workflow_dispatch', manual, run_id='1', run_attempt='1')
 
 
+def test_public_dispatch_only_accepts_project_main_commit(monkeypatch):
+    head = 'a' * 40
+    monkeypatch.setenv('GITHUB_SHA', head)
+    repo = {'private': False, 'id': 1362133987, 'full_name': 'Algnite-Solutions/aignite-medical-harness'}
+    manual = {'repository': repo, 'ref': 'refs/heads/main'}
+    selected = ci.dispatch_target(manual, head)
+    assert ci.identity('workflow_dispatch', selected, run_id='1', run_attempt='1')['head_sha'] == head
+    with pytest.raises(RegressionError):
+        ci.dispatch_target(manual, head, 20)
+    with pytest.raises(RegressionError):
+        ci.dispatch_target(manual, 'b' * 40)
+    with pytest.raises(RegressionError):
+        ci.dispatch_target({**manual, 'ref': 'refs/heads/other'}, head)
+    with pytest.raises(RegressionError):
+        ci.dispatch_target({**manual, 'repository': {**repo, 'id': 2}}, head)
+    with pytest.raises(RegressionError):
+        ci.identity('workflow_run', {**event(), 'repository': repo}, run_id='1', run_attempt='1')
+
+
 def test_manual_pr_resolves_exact_head_through_github(monkeypatch):
     import io
     manual = {'repository': event()['repository'], 'ref': 'refs/heads/main'}
@@ -213,6 +232,7 @@ def test_workflow_runs_on_demand_with_trusted_main_and_no_raw_upload():
     assert 'workflow_dispatch:' in text and 'pull_request:' in text
     assert 'workflow_run:' not in text and 'types: [completed]' not in text
     assert 'github.event.repository.private == true' in text
+    assert "github.repository_id == '1362133987' && inputs.pull_request == 0" in text
     assert 'github.ref == \'refs/heads/main\'' in text
     assert 'queue: max' in text and 'cancel-in-progress: false' in text
     assert 'ref: refs/heads/main' in text and 'target-${{ github.run_id }}-${{ github.run_attempt }}' in text
