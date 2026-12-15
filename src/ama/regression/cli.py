@@ -152,7 +152,7 @@ def main(argv=None):
         for name in ('source', 'source-lock'):
             p.add_argument('--' + name, required=True, type=Path)
         p.add_argument('--out', type=Path, help='legacy arbitrary new output directory')
-        p.add_argument('--nas-root', type=Path, help='prepare the standard regression projection under processed/ama-evaluation/')
+        p.add_argument('--nas-root', type=Path, help='prepare the standard regression projection under processed/ama_benchmark/regression/')
         p.add_argument('--manifest', type=Path)
         p.add_argument('--source-lock-sha256', help='reviewed benchmark.json digest; required for MIMIC-CDM')
         p.add_argument('--benchmark', choices=list(REGISTRY), required=True)

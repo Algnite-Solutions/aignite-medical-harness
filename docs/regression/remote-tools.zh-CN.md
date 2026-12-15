@@ -42,7 +42,7 @@ NAS是唯一权威数据来源，mini不复制sample/full图像或raw。阶段2�
 ```json
 {
   "schema": "ama-tools-init-v1",
-  "input_directory": "/path/to/NAS/processed/ama-evaluation/mimic-cdm/open_qa/sample/inputs",
+  "input_directory": "/path/to/NAS/processed/ama_benchmark/regression/mimic-cdm/open_qa/sample/inputs",
   "input_lock_sha256": "<trusted 64 hex>",
   "source_lock_sha256": "<reviewed benchmark.json SHA-256>",
   "tool_source": "/path/to/NAS/processed/ama_benchmark/mimic_cdm/open_qa",

@@ -59,6 +59,6 @@ def suite_directory(nas_root, benchmark, suite):
     from pathlib import Path
     if benchmark not in REGISTRY or suite not in {'sample', 'full'}:
         raise ValueError('unregistered benchmark or suite')
-    root = Path(nas_root) / 'processed' / 'ama-evaluation' / benchmark
+    root = Path(nas_root) / 'processed' / 'ama_benchmark' / 'regression' / benchmark
     # Keep the OpenQA projection separate from the retired interactive suite.
     return root / 'open_qa' / suite if benchmark == 'mimic-cdm' else root / suite

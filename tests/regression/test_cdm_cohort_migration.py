@@ -17,7 +17,7 @@ spec.loader.exec_module(migration)
 def prepared(tmp_path):
     root = tmp_path / 'nas'
     old = 'processed/ama-regression-cohorts'
-    canonical = 'processed/ama-evaluation/mimic-cdm/sample'
+    canonical = 'processed/ama_benchmark/regression/mimic-cdm/sample'
     for name, value in [(old + '/cohort/a.txt', 'payload'), (old + '/cohort/b.txt', 'payload'),
                         (canonical + '/inputs/dataset.json', 'input'), (canonical + '/manifest.json', 'old')]:
         path = root / name

@@ -109,13 +109,15 @@ def test_table_remains_contiguous_and_public_allows_only_medical_metrics():
     assert 'complete_submission_score' not in public['benchmarks'][0]['clinical_scores']
 
 
-def test_default_scope_disables_pathvqa_and_keeps_manual_support():
+def test_manual_workflow_only_runs_cdm_sample_from_available_benchmarks():
     root = Path(__file__).resolve().parents[2]
     for name in ('regression.nas.example.json', 'regression.example.json'):
         site = json.loads((root/'benchmarks'/name).read_text())
         assert not site['benchmarks']['pathvqa']['enabled']
         assert site['benchmarks']['mimic-cdm']['enabled'] and site['benchmarks']['mimic-cxr']['enabled']
-    assert 'options: [all, mimic-cdm, mimic-cxr]' in (root/'.github/workflows/regression.yml').read_text()
+    text = (root/'.github/workflows/regression.yml').read_text()
+    assert '--suite sample --benchmark mimic-cdm' in text
+    assert 'suite:' not in text and 'benchmark:' not in text
 
 
 def test_new_verified_manual_check_becomes_first_baseline(tmp_path):

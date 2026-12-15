@@ -88,6 +88,10 @@ def test_assessment_requires_full_coverage_and_an_unambiguous_report(sample):
     snapshot = read_json(output / "config.json")["judges"]["answer"]
     assert snapshot == LLMJudge.from_config(open_qa.load_rules(dataset / "eval.json").answer,
                                             "ama.json", 60).snapshot()
+    assert output.stat().st_mode & 0o077 == 0o055
+    assert (output / "metrics.json").stat().st_mode & 0o077 == 0o044
+    for name in ("results.jsonl", "config.json"):
+        assert (output / name).stat().st_mode & 0o077 == 0
     report, _ = scoring_report(run, "mimic-cdm", 2)
     assert report["scored"]["aggregate"]["open_qa_score"]["value"] == .75
     with pytest.raises(RegressionError, match="scoring_failed"):

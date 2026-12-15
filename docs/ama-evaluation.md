@@ -254,7 +254,7 @@ ama regression check --benchmark mimic-cdm --suite sample --nas-root "$NAS_DATA_
 ```
 
 The primary-reference version `open-qa-primary-100-seed42-v2` uses
-`processed/ama-evaluation/mimic-cdm/open_qa/sample/`. The example checks
+`processed/ama_benchmark/regression/mimic-cdm/open_qa/sample/`. The example checks
 inputs without model calls. Execution also requires a pinned release and
 [tool registration](regression/remote-tools.zh-CN.md) built against these locks.
 The previous `open-qa-100-seed42-v1` used coarse references. Compare the

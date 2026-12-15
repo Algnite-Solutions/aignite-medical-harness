@@ -21,7 +21,7 @@ def check_config_permissions():
 def main():
     check_config_permissions()
     # Probe NFS in a child: a stuck kernel read must not start the listener.
-    manifest = '/Volumes/nas-data/processed/ama-evaluation/mimic-cdm/open_qa/sample/manifest.json'
+    manifest = '/Volumes/nas-data/processed/ama_benchmark/regression/mimic-cdm/open_qa/sample/manifest.json'
     try:
         result = subprocess.run([sys.executable, '-c', 'import os,sys; os.stat(sys.argv[1])', manifest], timeout=10, capture_output=True)
     except subprocess.TimeoutExpired:

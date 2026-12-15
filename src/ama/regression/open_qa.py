@@ -102,6 +102,12 @@ def score_offline(run, dataset):
     report = evaluate_run(run, load_rules(dataset / 'eval.json'), dimension='answer', judge_models={'answer': replay})
     if replay.replies or read_json(report / 'metrics.json')['status'] != 'completed':
         raise RegressionError('scoring_failed')
+    # The rootless container and host coordinator have different UIDs.
+    # The host lists the directory but only reads the aggregate.
+    (report / 'config.json').chmod(0o600)
+    (report / 'results.jsonl').chmod(0o600)
+    (report / 'metrics.json').chmod(0o644)
+    report.chmod(0o755)
     return report
 
 
