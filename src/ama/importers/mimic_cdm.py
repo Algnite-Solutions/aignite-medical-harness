@@ -188,7 +188,7 @@ def _write_answer_task(folder: Path, mode: str, answers: dict[str, str], dischar
     _write_jsonl(folder / "targets.jsonl", rows)
     answer = {"enabled": True}
     if mode == "open_qa":
-        answer["judge_model"] = "dgx-qwen36"
+        answer["judge_model"] = "dgx-qwen36-judge"
     _write_json(folder / "eval.json", {"answer": answer})
 
 

@@ -44,7 +44,7 @@ Choose a model alias from [ama.json](ama.json) with `--model`.
 
 | Service | Aliases | Authentication |
 | --- | --- | --- |
-| Internal DGX | `dgx-qwen36`, `dgx-medval-4b` | No API key. The selected model must be deployed. |
+| Internal DGX | `dgx-qwen36`, `dgx-qwen36-judge`, `dgx-medval-4b` | No API key. The selected model must be deployed. |
 | DashScope | `qwen3.8-flash`, `deepseek-v4.1-flash`, `qwen4-max` | Set `DASHSCOPE_API_KEY` in your local `.env`. |
 
 The CLI also accepts `dashscope_api` from existing `.env` files. `DASHSCOPE_API_KEY`

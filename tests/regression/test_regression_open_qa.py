@@ -7,6 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from ama.evaluation import LLMJudge
+from ama.evaluation.schemas import AnswerConfig
 from ama.importers.mimic_cdm import import_mimic_cdm
 from ama.regression import open_qa
 from ama.regression.config import RegressionError
@@ -82,7 +84,10 @@ def test_assessment_requires_full_coverage_and_an_unambiguous_report(sample):
     payload = json.loads(judge.requests[0][0][1]["content"])
     assert json.loads(payload["candidate_answer"]) == {
         "diagnosis": "Acute appendicitis", "reasoning_summary": "Clarifying text."}
-    open_qa.score_offline(run, dataset)
+    output = open_qa.score_offline(run, dataset)
+    snapshot = read_json(output / "config.json")["judges"]["answer"]
+    assert snapshot == LLMJudge.from_config(open_qa.load_rules(dataset / "eval.json").answer,
+                                            "ama.json", 60).snapshot()
     report, _ = scoring_report(run, "mimic-cdm", 2)
     assert report["scored"]["aggregate"]["open_qa_score"]["value"] == .75
     with pytest.raises(RegressionError, match="scoring_failed"):
@@ -92,9 +97,21 @@ def test_assessment_requires_full_coverage_and_an_unambiguous_report(sample):
         scoring_report(run, "mimic-cdm", 2)
 
 
+def test_qwen_judge_matches_regression_without_changing_agent():
+    models = read_json("ama.json")["models"]
+    judge = LLMJudge.from_config(AnswerConfig(judge_model="dgx-qwen36-judge"), "ama.json", 60)
+    assert judge.model.config == open_qa.judge_config(models) == models["dgx-qwen36-judge"]
+    assert judge.snapshot().items() >= {
+        "temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0.0,
+        "presence_penalty": 1.5, "repetition_penalty": 1.0, "enable_thinking": False,
+    }.items()
+    assert models["dgx-qwen36"]["temperature"] == 1
+    assert models["dgx-qwen36"]["chat_template_kwargs"]["enable_thinking"] is True
+
+
 def test_judge_requires_the_configured_dgx_service():
     with pytest.raises(RegressionError, match="judge_configuration_invalid"):
-        open_qa.judge_config({"dgx-qwen36": {"base_url": "https://example.invalid/v1", "model": "qwen3.6"}})
+        open_qa.judge_config({"dgx-qwen36-judge": {"base_url": "https://example.invalid/v1", "model": "qwen3.6"}})
 
 
 def test_regression_rejects_alternate_judge_before_recording(sample):

@@ -22,7 +22,7 @@ assessment, completed answers are still saved.
 
 ```json
 {
-  "answer": {"enabled": true, "judge_model": "dgx-qwen36"},
+  "answer": {"enabled": true, "judge_model": "dgx-qwen36-judge"},
   "grounding": {"enabled": false},
   "confidence": {"enabled": false}
 }
@@ -30,8 +30,9 @@ assessment, completed answers are still saved.
 
 `--eval-config FILE` replaces the evaluation settings for one invocation.
 `--config FILE` selects the model registry, defaulting to `ama.json`.
-The default [registry](../ama.json) includes two internal services. The CDM
-`eval.json` uses `dgx-qwen36` (`qwen3.6`) for the semantic rubric.
+MIMIC-CDM OpenQA and regression use `dgx-qwen36-judge` from [ama.json](../ama.json)
+with the [Qwen3.6 non-thinking sampling settings](https://huggingface.co/Qwen/Qwen3.6-35B-A3B-FP8#best-practices)
+and temperature 0.7. The agent uses its own `dgx-qwen36` settings.
 Set `answer.judge_model` to `dgx-medval-4b` to run the same rubric with MedVAL-4B.
 The same registry includes `qwen3.8-flash`, `deepseek-v4.1-flash` and `qwen4-max`
 through DashScope. These three aliases require `DASHSCOPE_API_KEY`.
@@ -236,8 +237,7 @@ Report Classification accuracy and the OpenQA rubric mean separately.
 
 ### OpenQA regression
 
-The `mimic-cdm` sample uses `open_qa/` and the semantic rubric with DGX Qwen3.6
-at temperature zero and thinking disabled. Regression preparation reads
+The `mimic-cdm` sample uses `open_qa/` and the semantic rubric. Regression preparation reads
 `open_qa/dataset.json` → `splits.sample` directly and checks the ordered IDs
 against `benchmark.json`. A missing, duplicated or reordered sample fails
 preparation. It also checks class balance, prompt binding, target type and
@@ -264,7 +264,7 @@ submitted diagnosis and reasoning summary to the internal judge. The offline
 scoring container verifies the request digests and replays the matching replies.
 The reported
 `open_qa_score` is the rubric mean. Judge failures make the assessment incomplete.
-Regression pins `dgx-qwen36`. The grading YAML contributes to the scorer identity,
+Regression pins `dgx-qwen36-judge`. The grading YAML contributes to the scorer identity,
 so changing the prompt starts a new comparison baseline without changing the cohort.
 
 **Deprecated** — `processed/mimic-iv-ext-clinical-decision-making/` and its

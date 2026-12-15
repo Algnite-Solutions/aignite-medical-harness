@@ -55,7 +55,7 @@ def test_paired_tasks_have_identical_tools_and_different_prompts(paired):
         assert all(t.get("labels") == (list(PATHOLOGIES) if task == closed else None) for t in targets)
     assert "judge_model" not in (closed / "eval.json").read_text()
     assert json.loads((free / "eval.json").read_text())["answer"] == {
-        "enabled": True, "judge_model": "dgx-qwen36"}
+        "enabled": True, "judge_model": "dgx-qwen36-judge"}
 
 
 def test_cli_sample_runs_both_tasks_in_the_locked_order(tmp_path, monkeypatch):
@@ -115,7 +115,7 @@ def test_run_both_modes_and_evaluate_without_replaying_the_agent(tmp_path, paire
     assert main(["eval", str(runs[1]), "--eval-config", str(override)]) == 0
     assert judge.requests[0] == judge.requests[1]
     assert len(judge.requests) == 2 and all(len(a.requests) == 2 for a in agents)
-    assert loaded == ["dgx-qwen36", "dgx-medval-4b"]
+    assert loaded == ["dgx-qwen36-judge", "dgx-medval-4b"]
     for task, run in zip(paired, runs):
         for folder in (run / "evaluations").iterdir():
             result, = rows(folder, "results.jsonl")

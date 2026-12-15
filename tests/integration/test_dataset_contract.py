@@ -127,8 +127,9 @@ def test_import_prepare_check_fake_run_standard_eval(name, tmp_path, monkeypatch
         from ama.regression.execution import scoring_report
         assert len(original.targets) == 104 and len(original.episodes) == 100
         judge = FakeModel('invalid', '{"verdict":"partial"}', *['{"verdict":"correct"}'] * 99)
-        config = open_qa.judge_config(read_json('ama.json')['models'])
-        assert config['temperature'] == 0 and config['chat_template_kwargs']['enable_thinking'] is False
+        models = read_json('ama.json')['models']
+        config = open_qa.judge_config(models)
+        assert config == models[open_qa.load_rules(runtime / 'eval.json').answer.judge_model]
         monkeypatch.setattr(open_qa, 'Model', lambda *a, **kw: judge)
         replies = runtime / 'judge-replies.json'
         resources = {'targets.jsonl': runtime / 'targets.jsonl', 'eval.json': runtime / 'eval.json'}

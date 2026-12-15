@@ -42,7 +42,7 @@ CI 无需模型 API 密钥。
 
 | 服务 | 模型别名 | 鉴权 |
 | --- | --- | --- |
-| 内网 DGX | `dgx-qwen36`、`dgx-medval-4b` | 免密，使用前需确认对应模型已部署 |
+| 内网 DGX | `dgx-qwen36`、`dgx-qwen36-judge`、`dgx-medval-4b` | 免密，使用前需确认对应模型已部署 |
 | 阿里云百炼 | `qwen3.8-flash`、`deepseek-v4.1-flash`、`qwen4-max` | 在本地 `.env` 设置 `DASHSCOPE_API_KEY` |
 
 CLI 兼容旧的 `dashscope_api` 变量名，优先使用 `DASHSCOPE_API_KEY`。
