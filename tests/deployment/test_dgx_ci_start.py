@@ -38,7 +38,7 @@ def test_listener_refuses_unready_nas_or_docker(tmp_path, monkeypatch, failure):
         if failure == 'nas-timeout':
             raise subprocess.TimeoutExpired(command, 10)
         if command[0] == '/usr/bin/stat':
-            assert command[1] == '/synthetic-nas/processed/ama-evaluation/mimic-cxr/sample/manifest.json'
+            assert command[1] == '/synthetic-nas/processed/ama-evaluation/mimic-cdm/open_qa/sample/manifest.json'
             return subprocess.CompletedProcess(command, 1 if failure == 'nas-unavailable' else 0)
         raise subprocess.CalledProcessError(1, command)
     monkeypatch.setattr(module.subprocess, 'run', run)

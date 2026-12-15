@@ -82,7 +82,11 @@ def test_assessment_requires_full_coverage_and_an_unambiguous_report(sample):
     payload = json.loads(judge.requests[0][0][1]["content"])
     assert json.loads(payload["candidate_answer"]) == {
         "diagnosis": "Acute appendicitis", "reasoning_summary": "Clarifying text."}
-    open_qa.score_offline(run, dataset)
+    assessment = open_qa.score_offline(run, dataset)
+    assert assessment.stat().st_mode & 0o077 == 0o055
+    assert (assessment / "metrics.json").stat().st_mode & 0o077 == 0o044
+    for name in ("results.jsonl", "config.json"):
+        assert (assessment / name).stat().st_mode & 0o077 == 0
     report, _ = scoring_report(run, "mimic-cdm", 2)
     assert report["scored"]["aggregate"]["open_qa_score"]["value"] == .75
     with pytest.raises(RegressionError, match="scoring_failed"):

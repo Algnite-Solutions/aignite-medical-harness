@@ -35,7 +35,7 @@ def main():
     # 固定使用当前用户的 rootless Docker，避免误连系统 Docker。
     os.environ['DOCKER_HOST'] = f'unix:///run/user/{os.getuid()}/docker.sock'
     # 在子进程中限时检查，避免 NAS 卡住时阻塞 runner 启动。
-    manifest = Path(operator['nas_root']) / 'processed/ama-evaluation/mimic-cxr/sample/manifest.json'
+    manifest = Path(operator['nas_root']) / 'processed/ama-evaluation/mimic-cdm/open_qa/sample/manifest.json'
     try:
         result = subprocess.run(
             ['/usr/bin/stat', str(manifest)], stdout=subprocess.DEVNULL,

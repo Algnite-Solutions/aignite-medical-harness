@@ -4,17 +4,12 @@
 
 ## 如何启动
 
-工作流合并到 main、DGX runner 安装就绪后，在 GitHub Actions 的 **Private regression → Run workflow** 中选择 main，填写：
+在 GitHub Actions 的 **Private regression → Run workflow** 中选择 main。填写同仓库、以 main 为目标的 PR 编号，保留默认值 `0` 则测试当前 main。
 
-- `pull_request`：待测的内部 PR 编号；`0` 表示测试这次 dispatch 选中的 main 提交。
-- `suite`：`sample` 或 `full`，默认 sample。
-- `benchmark`：`all`、`mimic-cdm` 或 `mimic-cxr`，任务必须在 site 配置中启用。
-
-也可以从已登录 GitHub 的终端启动，例如只测试 #29 的 CXR sample：
+手动回归固定运行 MIMIC-CDM OpenQA 的 100 例 sample。站点需要启用 `mimic-cdm`，并使用 `open-qa-primary-100-seed42-v2` 的输入、评分和工具数据。旧的 classification 数据不能复用。
 
 ```sh
-gh workflow run regression.yml --ref main \
-  -f pull_request=29 -f suite=sample -f benchmark=mimic-cxr
+gh workflow run regression.yml --ref main -f pull_request=0
 ```
 
 协调器始终使用可信 main 代码；另一个 checkout 只提供待测代码，供 Docker 构建和容器执行。PR 必须仍为 open、来自本仓库且以 main 为目标；通过 GitHub API 核验其 head 与实际检出的 SHA 一致，发生变化则失败，不测试不明版本。Check 写回实际被测提交。所有私有回归共用串行队列，不抢占已运行的任务。
@@ -33,6 +28,13 @@ gh workflow run regression.yml --ref main \
 DGX 使用 `aignitelab` 的 rootless Docker，通过 `/run/user/<uid>/docker.sock` 访问；不使用系统 Docker，也不操作共享模型容器。用户、Docker daemon 及物理 GPU 仍是共享资源，不能视为虚拟机隔离。运行前应与使用同一机器的同学协调资源。
 
 工具候选的控制命令直接在 DGX 本机执行，不再从 Mac mini SSH 回 DGX。代码有变化时，候选 release 和 state 放在本次 run 私有目录，用独立名字和端口启动，完成后清理本次候选；工具无变化时校验管理员指定的 pinned 候选，不停止它。本机模式不向 NAS 发布临时 release，也不修改原始数据。NAS 镜像、标准答案、评分资源按原有白名单分开挂载，推理容器不能访问评分答案。
+
+## 从旧版 CDM 切换到 OpenQA
+
+1. 按 [OpenQA 回归](../ama-evaluation.md#openqa-regression) 准备并校验 100 例。Runner 启动时检查 NAS 下的 `processed/ama-evaluation/mimic-cdm/open_qa/sample/manifest.json`。
+2. 按[工具注册说明](remote-tools.zh-CN.md)从新数据锁构建独立的工具数据目录，更新 `candidate.json` 中的数据路径和注册摘要。保留旧目录以便回退。
+3. 在 `site.json` 中启用 CDM，移除旧版分类任务的 scope，使用 NAS 的新绑定。`ci.json` 的输入白名单只需包含上述 sample 的 `inputs/`，评测白名单需要覆盖同级的 `evaluation/` 以及 NAS 下的 `processed/ama_benchmark/mimic_cdm/open_qa/`。禁止把后者挂载给推理容器。
+4. 确认没有在跑的任务，备份配置后停止 runner。按下文更新运行环境（含 PyYAML）、启动脚本和配置，核对工具注册和健康状态后再启动 runner。
 
 ## 首次安装
 
@@ -91,9 +93,9 @@ sudo systemctl daemon-reload
 
 ## 运行规则与结果
 
-默认任务为 site 显式启用的 CDM interactive、CXR findings sample，各 100 例。当前可信协调器固定 `dgx-qwen36`、`qwen3.6`、内网 `http://10.214.105.106:8000/v1` 与 `qwen_chat_template`；thinking=true、temperature=0、max_tokens=8192、并发 4。sample 请求上限 600 秒，CDM 120 分钟、CXR 60 分钟、suite 210 分钟，workflow 240 分钟。
+当前可信协调器固定 `dgx-qwen36`、`qwen3.6`、内网 `http://10.214.105.106:8000/v1` 与 `qwen_chat_template`；thinking=true、temperature=0、max_tokens=8192、并发 4。sample 请求上限 600 秒，CDM 120 分钟、suite 210 分钟，workflow 240 分钟。
 
-这些时限针对之前观察到的超时增加余量，不代表真实模型已通过。full 只能手动选择，使用独立数据锁和操作员预算，不能在数据缺失时退回 sample。可靠完成与医学表现分开报告：答错、已归因的输出格式问题单独统计；基础设施错误、模型传输失败、缺记录、取消与预算耗尽仍令 Check 失败。
+这些时限针对之前观察到的超时增加余量，不代表真实模型已通过。可靠完成与医学表现分开报告：答错、已归因的输出格式问题单独统计；基础设施错误、模型传输失败、缺记录、取消与预算耗尽仍令 Check 失败。
 
 详细病例、工具记录、原始 stderr 留在 DGX；GitHub 只上传重建的 `report.json`、`junit.xml`、`summary.md` 三个白名单聚合文件，保留 30 天。每次新运行清理本地 30 天前已完成的 run；长期没有任务时需管理员安排相同保留策略。运行中和未完成目录不会被自动删除。
 
@@ -103,4 +105,4 @@ sudo systemctl daemon-reload
 
 ## 验证边界
 
-默认测试覆盖手动 PR 身份校验、DGX 本机候选调用、只读数据访问和启动前检查，不调用真实模型。DGX 已手动跑通 CXR、CDM 各 100 例的真实执行与评分；GitHub 手动派发、runner 接单和 Check 回传仍需在合并、部署后验收。
+默认测试覆盖手动 PR 身份校验、DGX 本机候选调用、只读数据访问和启动前检查，不调用真实模型。合并后需通过一次真实派发核验 runner 接单、OpenQA 评分和 Check 回传。

@@ -8,14 +8,6 @@ on:
         description: PR number (0 tests the selected main commit)
         type: number
         default: 0
-      suite:
-        type: choice
-        options: [sample, full]
-        default: sample
-      benchmark:
-        type: choice
-        options: [all, mimic-cdm, mimic-cxr]
-        default: all
 
 permissions:
   contents: read
@@ -34,13 +26,10 @@ jobs:
       github.event.repository.private == true &&
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Linux, ARM64, ama-dgx]
-    # sample 预留构建和清理时间；full 另用独立预算，最多 72 小时。
-    timeout-minutes: ${{ inputs.suite == 'full' && 4320 || 240 }}
+    timeout-minutes: 240
     env:
       AMA_CI_CONFIG: /etc/ama/ci/ci.json
       AMA_CI_RUNTIME: /home/aignitelab/ama-ci-runtime
-      TASK_SUITE: ${{ inputs.suite || 'sample' }}
-      TASK_BENCHMARK: ${{ inputs.benchmark || 'all' }}
       TARGET_PR: ${{ inputs.pull_request || 0 }}
     steps:
       - name: Checkout trusted coordinator
@@ -91,7 +80,7 @@ jobs:
             --event-name "$GITHUB_EVENT_NAME" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
             --repo "$GITHUB_WORKSPACE/target-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
             --output "$AMA_CI_RUNTIME/runs/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-            --suite "$TASK_SUITE" --benchmark "$TASK_BENCHMARK" \
+            --suite sample --benchmark mimic-cdm \
             --dispatch-sha "$TARGET_SHA" --pull-request "$TARGET_PR"
       - name: Publish aggregate summary
         if: always()
