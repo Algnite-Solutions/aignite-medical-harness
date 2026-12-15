@@ -20,7 +20,7 @@ socket=$2
 # containers must never receive the Docker socket, host HOME or CI credentials.
 export DOCKER_HOST="unix://$socket"
 /usr/local/bin/docker info --format '{{.OSType}}/{{.Architecture}}'
-test -r /Volumes/nas-data/processed/ama-evaluation/mimic-cdm/open_qa/sample/manifest.json
+test -r /Volumes/nas-data/processed/ama_benchmark/regression/mimic-cdm/open_qa/sample/manifest.json
 runtime="$ci_home/ama-ci-runtime"
 [[ ! -L $runtime && ! -L $runtime/actions-runner && ! -L $runtime/venv ]] || exit 2
 mkdir -p "$runtime/actions-runner"

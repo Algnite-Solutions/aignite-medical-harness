@@ -8,11 +8,11 @@ MIMIC-CDM 的源任务目录为 `processed/ama_benchmark/mimic_cdm/`。导入器
 `classification/` 和 `open_qa/`。原 `processed/mimic-iv-ext-clinical-decision-making/`
 已弃用，保留用于查阅历史记录。
 
-回归输入单独存放。CDM 使用 `processed/ama-evaluation/mimic-cdm/open_qa/sample/`，
+回归输入单独存放。CDM 使用 `processed/ama_benchmark/regression/mimic-cdm/open_qa/sample/`，
 其余任务沿用下面的目录结构。
 
 ```text
-<NAS_DATA_ROOT>/processed/ama-evaluation/<benchmark-id>/<sample|full>/
+<NAS_DATA_ROOT>/processed/ama_benchmark/regression/<benchmark-id>/<sample|full>/
   manifest.json
   prepared.json
   inputs/       # 可见的 Episode/Turn/Evidence、instructions 与 input-lock

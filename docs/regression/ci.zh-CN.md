@@ -31,7 +31,7 @@ DGX 使用 `aignitelab` 的 rootless Docker，通过 `/run/user/<uid>/docker.soc
 
 ## 从旧版 CDM 切换到 OpenQA
 
-1. 按 [OpenQA 回归](../ama-evaluation.md#openqa-regression) 准备并校验 100 例。Runner 启动时检查 NAS 下的 `processed/ama-evaluation/mimic-cdm/open_qa/sample/manifest.json`。
+1. 按 [OpenQA 回归](../ama-evaluation.md#openqa-regression) 准备并校验 100 例。Runner 启动时检查 NAS 下的 `processed/ama_benchmark/regression/mimic-cdm/open_qa/sample/manifest.json`。
 2. 按[工具注册说明](remote-tools.zh-CN.md)从新数据锁构建独立的工具数据目录，更新 `candidate.json` 中的数据路径和注册摘要。保留旧目录以便回退。
 3. 在 `site.json` 中启用 CDM，移除旧版分类任务的 scope，使用 NAS 的新绑定。`ci.json` 的输入白名单只需包含上述 sample 的 `inputs/`，评测白名单需要覆盖同级的 `evaluation/` 以及 NAS 下的 `processed/ama_benchmark/mimic_cdm/open_qa/`。禁止把后者挂载给推理容器。
 4. 确认没有在跑的任务，备份配置后停止 runner。按下文更新运行环境（含 PyYAML）、启动脚本和配置，核对工具注册和健康状态后再启动 runner。
