@@ -5,9 +5,9 @@
   "output_root": "/Users/leahai/ama-ci-runtime/runs",
   "nas_root": "/Volumes/nas-data",
   "allowed_input_roots": [
-    "/Volumes/nas-data/processed/ama-evaluation/mimic-cdm/open_qa/sample/inputs",
-    "/Volumes/nas-data/processed/ama-evaluation/mimic-cxr/sample/inputs",
-    "/Volumes/nas-data/processed/ama-evaluation/pathvqa/sample/inputs"
+    "/Volumes/nas-data/processed/ama_benchmark/regression/mimic-cdm/open_qa/sample/inputs",
+    "/Volumes/nas-data/processed/ama_benchmark/regression/mimic-cxr/sample/inputs",
+    "/Volumes/nas-data/processed/ama_benchmark/regression/pathvqa/sample/inputs"
   ],
   "allowed_artifact_roots": ["/Volumes/nas-data/REPLACE-WITH-IMAGE-ONLY-DIRECTORY"],
   "allowed_evaluation_roots": ["/Volumes/nas-data/REPLACE-WITH-SCORING-ONLY-DIRECTORY"],
