@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       pull_request:
-        description: PR number (0 tests the selected main commit)
+        description: PR number (public repository requires 0 to test main)
         type: number
         default: 0
 
@@ -23,8 +23,9 @@ concurrency:
 jobs:
   regression:
     if: >-
-      github.event.repository.private == true &&
-      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      (github.event.repository.private == true ||
+       (github.repository_id == '1362133987' && inputs.pull_request == 0))
     runs-on: [self-hosted, Linux, ARM64, ama-dgx]
     timeout-minutes: 240
     env:

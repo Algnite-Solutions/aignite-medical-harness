@@ -69,10 +69,10 @@ def write(path, value):
 def identity(event_name, event, *, run_id, run_attempt):
     """Never trust a PR title/ref as shell input or select the synthetic merge SHA."""
     repo = event['repository']
-    require(repo.get('private') is True)
     require(str(run_id).isdigit() and str(run_attempt).isdigit())
     common = {'repository': repo['full_name'], 'run_id': str(run_id), 'run_attempt': str(run_attempt)}
     if event_name == 'workflow_run':
+        require(repo.get('private') is True)
         run = event['workflow_run']
         require(event.get('action') == 'completed' and run.get('name') == 'CI')
         require(run['head_repository']['full_name'] == repo['full_name'])
@@ -94,7 +94,7 @@ def identity(event_name, event, *, run_id, run_attempt):
         common.update(event=run['event'], ref=ref, head_sha=head, base_sha=base, trigger_conclusion=conclusion,
                       trigger_run_id=str(run['id']), trigger_run_attempt=str(run.get('run_attempt', 1)))
     elif event_name == 'workflow_dispatch':
-        require(event.get('ref') == 'refs/heads/main')
+        check_dispatch(event, event.get('head_sha'), event.get('selected_pull_request'))
         head = event.get('head_sha')  # 实际检出的 SHA；PR 还须与 GitHub 核对。
         common.update(event='workflow_dispatch', ref='refs/heads/main', head_sha=head, base_sha=None)
         if pr := event.get('selected_pull_request'):
@@ -110,9 +110,18 @@ def identity(event_name, event, *, run_id, run_attempt):
     return common
 
 
+def check_dispatch(event, head_sha, pull_request):
+    require(event.get('ref') == 'refs/heads/main')
+    repo = event['repository']
+    if repo.get('private') is not True:
+        # Only the project's public repository may test the dispatched main commit.
+        require(repo.get('private') is False and repo.get('id') == 1362133987)
+        require(not pull_request and head_sha == os.getenv('GITHUB_SHA', ''))
+
+
 def dispatch_target(event, head_sha, pull_request=0):
     """查询仓库内的 PR，稍后核验其 head 是否与检出的版本一致。"""
-    require(event['repository'].get('private') is True and event.get('ref') == 'refs/heads/main')
+    check_dispatch(event, head_sha, pull_request)
     require(type(pull_request) is int and pull_request >= 0)
     event = {**event, 'head_sha': head_sha}
     if pull_request:

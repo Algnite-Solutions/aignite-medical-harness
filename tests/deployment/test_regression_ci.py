@@ -49,6 +49,15 @@ def test_main_and_manual_identity():
     with pytest.raises(RegressionError): ci.identity('workflow_dispatch', manual, run_id='1', run_attempt='1')
 
 
+def test_public_main_dispatch(monkeypatch):
+    head = 'a' * 40
+    monkeypatch.setenv('GITHUB_SHA', head)
+    repo = {'private': False, 'id': 1362133987, 'full_name': 'Algnite-Solutions/aignite-medical-harness'}
+    manual = {'repository': repo, 'ref': 'refs/heads/main'}
+    selected = ci.dispatch_target(manual, head)
+    assert ci.identity('workflow_dispatch', selected, run_id='1', run_attempt='1')['head_sha'] == head
+
+
 def test_manual_pr_resolves_exact_head_through_github(monkeypatch):
     import io
     manual = {'repository': event()['repository'], 'ref': 'refs/heads/main'}
