@@ -110,12 +110,19 @@ def wire_messages(history: list[dict]) -> list[dict]:
 
 
 class Model:
+    @staticmethod
+    def _validate_logprobs(count: int, limit: int = 20) -> None:
+        if type(count) is not int or not 1 <= count <= limit:
+            raise ValueError(f"top_logprobs must be an integer between 1 and {limit}")
+
     def __init__(self, name: str, config: dict, timeout: float = 60):
         allowed = {"base_url", "model", "api_key_env", "auth", "temperature", "max_tokens",
-                   "chat_template_kwargs", "tool_call_parser",
+                   "chat_template_kwargs", "tool_call_parser", "max_top_logprobs",
                    "top_p", "top_k", "min_p", "presence_penalty", "repetition_penalty"}
         if set(config) - allowed:
             raise ValueError(f"unsupported model options: {sorted(set(config) - allowed)}")
+        if "max_top_logprobs" in config:
+            self._validate_logprobs(config["max_top_logprobs"])
         for key, lower, upper, lower_open in (
                 ("top_p", 0, 1, True), ("min_p", 0, 1, False),
                 ("presence_penalty", -2, 2, False),
@@ -170,11 +177,16 @@ class Model:
     def _on_http_error(self, status):
         """Allow bounded schedulers to stop peers before episode cleanup."""
 
-    def complete(self, history: list[dict], tools: list[dict] | None = None) -> dict:
+    def complete(self, history: list[dict], tools: list[dict] | None = None, *,
+                 temperature: float | None = None, top_logprobs: int | None = None) -> dict:
+        """Return the assistant message, attaching token logprobs only when requested."""
         self.last_usage = None
         self.last_response_metadata = None
         payload = {"model": self.config["model"], "messages": wire_messages(history),
-                   "temperature": self.config.get("temperature", 0)}
+                   "temperature": self.config.get("temperature", 0) if temperature is None else temperature}
+        if top_logprobs is not None:
+            self._validate_logprobs(top_logprobs, self.config.get("max_top_logprobs", 20))
+            payload.update(logprobs=True, top_logprobs=top_logprobs)
         for key in ("max_tokens", "chat_template_kwargs", "top_p", "top_k", "min_p",
                     "presence_penalty", "repetition_penalty"):
             if key in self.config:
@@ -234,6 +246,8 @@ class Model:
                     message = parse_tool_calls(message, tools)
                 except ValueError as exc:
                     raise ModelError(f"invalid AntAngel tool call: {exc}") from None
+            if top_logprobs is not None:
+                message["logprobs"] = (choice.get("logprobs") or {}).get("content")
             return message
         except (KeyError, IndexError, TypeError, ValueError, AttributeError):
             raise ModelError("model response has no assistant message") from None
