@@ -4,20 +4,19 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export PYTHONPATH="${ROOT}/src${PYTHONPATH:+:$PYTHONPATH}"
 PYTHON_BIN=${PYTHON_BIN:-python3}
-TOOLS="${ROOT}/src/ama/importers/agentclinic_cdm_tools.py"
+TOOLS="${ROOT}/src/ama/importers/agentclinic_tools.py"
 
 case "${1:-help}" in
   import)
     shift
-    extra=()
     if [[ -n "${IMAGES_DIR:-}" ]]; then
-      extra+=(--images-dir "$IMAGES_DIR")
+      set -- --images-dir "$IMAGES_DIR" "$@"
     fi
-    "$PYTHON_BIN" -m ama.importers.agentclinic_cdm \
+    "$PYTHON_BIN" -m ama.importers.agentclinic \
       --variant "${VARIANT:?Set VARIANT (medqa|nejm|spec|mimiciv|lang)}" \
       --source "${RAW:?Set RAW source JSONL or directory}" \
       --out "${OUT:?Set OUT new dataset directory}" \
-      "${extra[@]}" "$@"
+      "$@"
     ;;
   run)
     shift
@@ -38,9 +37,9 @@ case "${1:-help}" in
     ;;
   *)
     printf '%s\n' \
-      'Usage: bash scripts/run_agentclinic_cdm.sh {import|run|eval} [extra args]' \
-      '  import: VARIANT=medqa RAW=/path/to/raw OUT=/path/to/open_qa [IMAGES_DIR=/path/to/images] bash scripts/run_agentclinic_cdm.sh import' \
-      '  run:    DATASET=/mnt/nas/data/processed/ama_benchmark/agentclinic/medqa/open_qa MODEL=dgx-qwen36 [SPLIT=diagnosis] bash scripts/run_agentclinic_cdm.sh run' \
-      '  eval:   RUN=/path/to/run_dir bash scripts/run_agentclinic_cdm.sh eval'
+      'Usage: bash scripts/run_agentclinic.sh {import|run|eval} [extra args]' \
+      '  import: VARIANT=medqa RAW=/path/to/raw OUT=/path/to/open_qa [IMAGES_DIR=/path/to/images] bash scripts/run_agentclinic.sh import' \
+      '  run:    DATASET=/mnt/nas/data/processed/ama_benchmark/agentclinic/medqa/open_qa MODEL=dgx-qwen36 [SPLIT=diagnosis] bash scripts/run_agentclinic.sh run' \
+      '  eval:   RUN=/path/to/run_dir bash scripts/run_agentclinic.sh eval'
     ;;
 esac

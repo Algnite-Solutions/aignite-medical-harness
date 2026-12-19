@@ -1,7 +1,7 @@
 """Import AgentClinic OpenQA for a single Doctor with deterministic tools.
 
-    python -m ama.importers.agentclinic_cdm --variant medqa --source raw --out medqa
-    ama run medqa --model dgx-qwen36 --split diagnosis --tools src/ama/importers/agentclinic_cdm_tools.py
+    python -m ama.importers.agentclinic --variant medqa --source raw --out medqa
+    ama run medqa --model dgx-qwen36 --split diagnosis --tools src/ama/importers/agentclinic_tools.py
     ama eval "$RUN" --dimension answer
 
 Set RUN to the resulting run directory. Supply --images-dir for NEJM and use
@@ -46,18 +46,15 @@ _VARIANT_PROVENANCE = {
         "MIT License (AgentClinic repository); underlying NEJM Image Challenge text and figures remain subject to NEJM/MMS terms (research use only).",
     ),
     "mimiciv": (
-        "Local OSCE reconstruction ({name}) from credentialed MIMIC-IV v3.1 hosp tables and MIMIC-IV-Note discharge notes "
-        "(200 subjects, 24h result window, max 64 tests/case, no clinician validation; not an official AgentClinic release).",
+        "Local OSCE reconstruction ({name}) from credentialed MIMIC-IV data (not an official AgentClinic release).",
         "PhysioNet Credentialed Health Data License 1.5.0 (MIMIC-IV v3.1 & MIMIC-IV-Note); restricted, do not redistribute.",
     ),
     "spec": (
-        "Local OSCE reconstruction ({name}) from openlifescienceai/medmcqa (rev 91c6572; 41 validation + 219 train = 260 cases "
-        "across 9 specialties via gpt-6.2-sol extraction, no clinician review; not an official AgentClinic release).",
+        "Local OSCE reconstruction ({name}) from MedMCQA (not an official AgentClinic release).",
         "Apache License 2.0 (openlifescienceai/medmcqa source dataset); local OSCE reconstruction.",
     ),
     "lang": (
-        "Local multilingual reconstruction ({name}) from official agentclinic_medqa.jsonl (rev b6fbe22; 107 English cases "
-        "machine-translated to 7 languages = 749 cases via gpt-6.2-sol, no human translation review; not an official AgentClinic release).",
+        "Local multilingual reconstruction ({name}) from AgentClinic MedQA (not an official AgentClinic release).",
         "MIT License (derived from AgentClinic MedQA); local machine-translated reconstruction.",
     ),
 }
@@ -241,8 +238,9 @@ def _sample(ids: list[str], metadata: dict) -> list[str]:
     return rng.sample(ids, min(50, len(ids)))
 
 
-def import_agentclinic_cdm(
+def import_agentclinic(
     variant: str, source: Path, out: Path, *, images_dir: Path | None = None, limit: int | None = None,
+    splits_file: Path | None = None,
 ) -> dict:
     if out.exists():
         raise FileExistsError(out)
@@ -251,6 +249,7 @@ def import_agentclinic_cdm(
     if source.is_dir():
         source = source / DEFAULT_SOURCE_FILES[variant]
     raw = source.read_bytes()
+    source_sha256 = hashlib.sha256(raw).hexdigest()
     lines = [line for line in raw.decode("utf-8-sig").splitlines() if line.strip()]
     if not lines or (limit is not None and limit < 1):
         raise ValueError("select at least one case")
@@ -298,6 +297,17 @@ def import_agentclinic_cdm(
             splits.update(diagnosis=diagnosis, sample=_sample(diagnosis, metadata))
         if other:
             splits["non_diagnosis"] = other
+        if splits_file is not None:
+            # Episode IDs depend on row order. Never reuse reviewed splits across source revisions.
+            review = json.loads(splits_file.read_text(encoding="utf-8"))
+            if review["source_sha256"] != source_sha256:
+                raise ValueError("split file does not match the source SHA-256")
+            for name, ids in review["splits"].items():
+                if name in {"all", "diagnosis", "non_diagnosis", "sample"}:
+                    raise ValueError(f"cannot replace built-in split {name!r}")
+                if not isinstance(ids, list) or len(ids) != len(set(ids)):
+                    raise ValueError(f"expected unique episode IDs for split {name!r}")
+                splits[name] = ids
         write_json(folder / "dataset.json", {
             "schema": "ama-dataset", "name": f"agentclinic-{variant}-cdm", "splits": splits,
         })
@@ -311,7 +321,7 @@ def import_agentclinic_cdm(
         })
         reconstructed = variant in {"mimiciv", "spec", "lang"}
         source_tpl, license_name = _VARIANT_PROVENANCE[variant]
-        source_desc = source_tpl.format(name=source.name)
+        source_desc = f"{source_tpl.format(name=source.name)} SHA-256 {source_sha256}"
         limitations_en = (
             "Local reconstruction without clinician or native-speaker review; report as reconstructed, not 1:1 with the paper."
             + (" Derived from credentialed MIMIC-IV; keep local under PhysioNet DUA." if variant == "mimiciv" else "")
@@ -360,7 +370,7 @@ def import_agentclinic_cdm(
             artifacts_zh="复制的 NEJM 临床原图位于 artifacts/（通过 list_imaging + request_image 按需调用）。" if variant == "nejm" else None,
         )
         report = {
-            "variant": variant, "source_file": source.name, "source_sha256": hashlib.sha256(raw).hexdigest(),
+            "variant": variant, "source_file": source.name, "source_sha256": source_sha256,
             "n_imported": len(episodes), "non_diagnosis_count": len(other), "reconstructed": reconstructed,
         }
         write_json(folder / "import_report.json", {**report, "metadata": metadata})
@@ -379,14 +389,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--source", type=Path, required=True, help="source JSONL file or directory")
     parser.add_argument("--out", type=Path, required=True, help="new output dataset directory")
     parser.add_argument("--images-dir", type=Path, help="directory containing NEJM clinical JPEGs")
+    parser.add_argument("--splits-file", type=Path, help="reviewed splits bound to the source SHA-256")
     parser.add_argument("--limit", type=int, help="import only the first N source cases")
     args = parser.parse_args(argv)
-    report = import_agentclinic_cdm(
+    report = import_agentclinic(
         args.variant,
         args.source,
         args.out,
         images_dir=args.images_dir,
         limit=args.limit,
+        splits_file=args.splits_file,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0

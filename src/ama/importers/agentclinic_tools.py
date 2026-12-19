@@ -3,7 +3,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-from ama.importers.agentclinic_cdm import _format_clinical_data
+from ama.importers.agentclinic import _format_clinical_data
 from ama.tools import Tool, ToolResult
 
 

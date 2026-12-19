@@ -1,4 +1,5 @@
 """AgentClinic OpenQA contracts using synthetic cases and offline models."""
+import hashlib
 import json
 from pathlib import Path
 
@@ -6,13 +7,13 @@ import pytest
 
 from ama.data import load_eval_config
 from ama.evaluation.dispatch import evaluate_run
-from ama.importers.agentclinic_cdm import import_agentclinic_cdm
+from ama.importers.agentclinic import import_agentclinic
 from ama.runner import execute
 from ama.tools import load_tools
 from ama.trajectory import TrajectoryReader
 from tests.support.fakes import FakeModel, call, calls
 
-TOOLS = Path("src/ama/importers/agentclinic_cdm_tools.py")
+TOOLS = Path("src/ama/importers/agentclinic_tools.py")
 
 
 @pytest.mark.parametrize("variant", ["medqa", "mimiciv", "spec", "lang"])
@@ -30,13 +31,24 @@ def test_osce_openqa(tmp_path, variant):
     source = tmp_path / "source.jsonl"
     source.write_text(json.dumps(row))
     out = tmp_path / variant
-    import_agentclinic_cdm(variant, source, out)
     key = f"agentclinic-{variant}-0001"
+    splits_file = None
+    if variant == "spec":
+        splits_file = tmp_path / "splits.json"
+        splits_file.write_text(json.dumps({
+            "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+            "splits": {"primary": [key]},
+        }))
+    import_agentclinic(variant, source, out, splits_file=splits_file)
     episode = json.loads((out / "episodes.jsonl").read_text())
     assert "Pneumonia" not in json.dumps(episode) + (out / "cases.jsonl").read_text()
     if variant == "lang":
         assert "Answer in English" in episode["turns"][0]["observation"]
     if variant == "spec":
+        assert json.loads((out / "dataset.json").read_text())["splits"]["primary"] == [key]
+        source.write_text(json.dumps({**row, "id": "different-source"}))
+        with pytest.raises(ValueError, match="SHA-256"):
+            import_agentclinic(variant, source, tmp_path / "other", splits_file=splits_file)
         assert json.loads((out / "import_report.json").read_text())["metadata"][key]["specialty"] == "Pulmonology"
 
     tools = {t.name: t for t in load_tools(TOOLS, dataset_dir=out, episode_id=key)}
@@ -79,7 +91,7 @@ def test_nejm_question_split_and_image(tmp_path):
         (tmp_path / f"00{i}_IC{i}.jpg").write_bytes(b"\xff\xd8\xff" + bytes([i]))
     source.write_text("\n".join(rows))
     out = tmp_path / "nejm"
-    import_agentclinic_cdm("nejm", source, out, images_dir=tmp_path)
+    import_agentclinic("nejm", source, out, images_dir=tmp_path)
     splits = json.loads((out / "dataset.json").read_text())["splits"]
     first, second = splits["all"]
     assert splits["sample"] == splits["diagnosis"] == [first]
