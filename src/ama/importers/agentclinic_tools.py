@@ -13,6 +13,15 @@ def _cases(folder: Path) -> dict:
         return {row["id"]: row for row in map(json.loads, stream)}
 
 
+def _id_schema(field: str) -> dict:
+    return {
+        "type": "object",
+        "properties": {field: {"type": "string"}},
+        "required": [field],
+        "additionalProperties": False,
+    }
+
+
 def make_tools(dataset_dir: Path, episode_id: str) -> list[Tool]:
     dataset_dir = dataset_dir.resolve()
     case = _cases(dataset_dir)[episode_id]
@@ -59,12 +68,7 @@ def make_tools(dataset_dir: Path, episode_id: str) -> list[Tool]:
             Tool(
                 "get_examination",
                 "Read one physical examination section by exam_id from list_examinations.",
-                {
-                    "type": "object",
-                    "properties": {"exam_id": {"type": "string"}},
-                    "required": ["exam_id"],
-                    "additionalProperties": False,
-                },
+                _id_schema("exam_id"),
                 get_examination,
             ),
             Tool(
@@ -76,12 +80,7 @@ def make_tools(dataset_dir: Path, episode_id: str) -> list[Tool]:
             Tool(
                 "get_test",
                 "Read one diagnostic test result by test_id from list_tests.",
-                {
-                    "type": "object",
-                    "properties": {"test_id": {"type": "string"}},
-                    "required": ["test_id"],
-                    "additionalProperties": False,
-                },
+                _id_schema("test_id"),
                 get_test,
             ),
         ]
@@ -129,12 +128,7 @@ def make_tools(dataset_dir: Path, episode_id: str) -> list[Tool]:
         Tool(
             "request_image",
             "View one clinical image by image_id from list_imaging.",
-            {
-                "type": "object",
-                "properties": {"image_id": {"type": "string"}},
-                "required": ["image_id"],
-                "additionalProperties": False,
-            },
+            _id_schema("image_id"),
             request_image,
         ),
     ]

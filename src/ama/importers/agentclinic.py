@@ -32,6 +32,7 @@ DEFAULT_SOURCE_FILES = {
     "spec": "agentclinic_spec_reconstructed.jsonl",
     "lang": "agentclinic_lang_reconstructed.jsonl",
 }
+RECONSTRUCTED = {"mimiciv", "spec", "lang"}
 LANGUAGES = {
     "en": "English", "zh": "Simplified Chinese", "hi": "Hindi", "ko": "Korean",
     "es": "Spanish", "fr": "French", "fa": "Persian",
@@ -238,6 +239,80 @@ def _sample(ids: list[str], metadata: dict) -> list[str]:
     return rng.sample(ids, min(50, len(ids)))
 
 
+def _build_splits(
+    targets: list[dict], metadata: dict,
+    splits_file: Path | None, source_sha256: str,
+) -> dict[str, list[str]]:
+    diagnosis, other = [], []
+    for target in targets:
+        flags = target["turns"][TURN_ID]["review_flags"]
+        group = other if "non_diagnosis_question" in flags else diagnosis
+        group.append(target["id"])
+    splits = {"all": [target["id"] for target in targets]}
+    if diagnosis:
+        splits.update(diagnosis=diagnosis, sample=_sample(diagnosis, metadata))
+    if other:
+        splits["non_diagnosis"] = other
+    if splits_file is not None:
+        # Episode IDs depend on row order. Never reuse reviewed splits across source revisions.
+        review = json.loads(splits_file.read_text(encoding="utf-8"))
+        if review["source_sha256"] != source_sha256:
+            raise ValueError("split file does not match the source SHA-256")
+        for name, members in review["splits"].items():
+            if name in {"all", "diagnosis", "non_diagnosis", "sample"}:
+                raise ValueError(f"cannot replace built-in split {name!r}")
+            if not isinstance(members, list) or len(members) != len(set(members)):
+                raise ValueError(f"expected unique episode IDs for split {name!r}")
+            splits[name] = members
+    return splits
+
+
+def _write_cards(
+    folder: Path, variant: str, source: Path, source_sha256: str, count: int,
+) -> None:
+    source_tpl, license_name = _VARIANT_PROVENANCE[variant]
+    source_desc = f"{source_tpl.format(name=source.name)} SHA-256 {source_sha256}"
+    if variant in RECONSTRUCTED:
+        limitations_en = "Local reconstruction without clinician or native-speaker review; report as reconstructed, not 1:1 with the paper."
+        limitations_zh = "本地重建变体，未经临床医生或母语者人工审校，汇报时请标注为 reconstructed，不可直接等同原论文分数。"
+        if variant == "mimiciv":
+            limitations_en += " Derived from credentialed MIMIC-IV; keep local under PhysioNet DUA."
+            limitations_zh += " 源自受控 MIMIC-IV，须在授权本地环境使用。"
+    elif variant == "nejm":
+        limitations_en = "NEJM source figures remain unsplit; use --split diagnosis to exclude non-diagnosis questions."
+        limitations_zh = "NEJM 复合原图当前未拆分；评测诊断能力请使用 --split diagnosis 排除非诊断题。"
+    else:
+        limitations_en = "Derived from USMLE-style MedQA vignettes rather than longitudinal EHR charts."
+        limitations_zh = "源自 USMLE 风格 MedQA 考题，不等同真实住院纵向电子病历。"
+    source_license = source.parent / "LICENSE.txt"
+    if source_license.is_file():
+        shutil.copyfile(source_license, folder / "LICENSE.txt")
+    else:
+        (folder / "LICENSE.txt").write_text(
+            f"Dataset: agentclinic-{variant}-cdm\nSource: {source_desc}\nLicense: {license_name}\n",
+            encoding="utf-8",
+        )
+    write_dataset_cards(
+        folder,
+        name=f"agentclinic-{variant}-cdm",
+        source=source_desc,
+        license_name=license_name,
+        purpose_en="Single-doctor deterministic-tool clinical OpenQA evaluation under the AMA CDM paradigm.",
+        purpose_zh="基于 AMA CDM 范式的单医生确定性工具临床 OpenQA 评测。",
+        construction_en=f"Imported from {source.name} with presenting history upfront (1 evidence item/episode) and additional clinical findings/images served via episode-bound deterministic tools.",
+        construction_zh=f"从 {source.name} 导入，开局提供现病史（每例 1 条初始证据），其余检查、检验与影像通过病例绑定的确定性工具按需获取。",
+        episodes=count,
+        turns=count,
+        evidence=count,
+        scorer="open_qa (rubric)",
+        targets=count,
+        limitations_en=limitations_en,
+        limitations_zh=limitations_zh,
+        artifacts_en="Copied NEJM clinical JPEGs under artifacts/ (accessed via list_imaging + request_image)." if variant == "nejm" else None,
+        artifacts_zh="复制的 NEJM 临床原图位于 artifacts/（通过 list_imaging + request_image 按需调用）。" if variant == "nejm" else None,
+    )
+
+
 def import_agentclinic(
     variant: str, source: Path, out: Path, *, images_dir: Path | None = None, limit: int | None = None,
     splits_file: Path | None = None,
@@ -258,7 +333,6 @@ def import_agentclinic(
     binding = hashlib.sha256(instructions.encode()).hexdigest()
     episodes, targets, cases = [], [], []
     metadata = {}
-    diagnosis, other = [], []
     out.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=out.parent) as tmp:
         folder = Path(tmp) / "dataset"
@@ -280,10 +354,7 @@ def import_agentclinic(
                 "answer": answer, "evaluator": "open_qa", "instructions_sha256": binding, "review_flags": [],
             }
             if variant == "nejm" and not _DIAGNOSIS_QUESTION_RE.fullmatch(question):
-                other.append(key)
                 target["review_flags"] = ["non_diagnosis_question"]
-            else:
-                diagnosis.append(key)
             targets.append({"id": key, "turns": {TURN_ID: target}})
             if variant == "lang":
                 metadata[key] = {k: row[k] for k in ("id", "language", "pair_id")}
@@ -292,22 +363,7 @@ def import_agentclinic(
             elif variant == "nejm":
                 metadata[key] = {"image_types": tools["images"][0]["modalities"]}
 
-        splits = {"all": [ep["id"] for ep in episodes]}
-        if diagnosis:
-            splits.update(diagnosis=diagnosis, sample=_sample(diagnosis, metadata))
-        if other:
-            splits["non_diagnosis"] = other
-        if splits_file is not None:
-            # Episode IDs depend on row order. Never reuse reviewed splits across source revisions.
-            review = json.loads(splits_file.read_text(encoding="utf-8"))
-            if review["source_sha256"] != source_sha256:
-                raise ValueError("split file does not match the source SHA-256")
-            for name, ids in review["splits"].items():
-                if name in {"all", "diagnosis", "non_diagnosis", "sample"}:
-                    raise ValueError(f"cannot replace built-in split {name!r}")
-                if not isinstance(ids, list) or len(ids) != len(set(ids)):
-                    raise ValueError(f"expected unique episode IDs for split {name!r}")
-                splits[name] = ids
+        splits = _build_splits(targets, metadata, splits_file, source_sha256)
         write_json(folder / "dataset.json", {
             "schema": "ama-dataset", "name": f"agentclinic-{variant}-cdm", "splits": splits,
         })
@@ -319,59 +375,11 @@ def import_agentclinic(
         write_json(folder / "eval.json", {
             "answer": {"enabled": True, "judge_model": DEFAULT_JUDGE_MODEL, "judge_prompt": "rubric"},
         })
-        reconstructed = variant in {"mimiciv", "spec", "lang"}
-        source_tpl, license_name = _VARIANT_PROVENANCE[variant]
-        source_desc = f"{source_tpl.format(name=source.name)} SHA-256 {source_sha256}"
-        limitations_en = (
-            "Local reconstruction without clinician or native-speaker review; report as reconstructed, not 1:1 with the paper."
-            + (" Derived from credentialed MIMIC-IV; keep local under PhysioNet DUA." if variant == "mimiciv" else "")
-            if reconstructed
-            else (
-                "NEJM source figures remain unsplit; use --split diagnosis to exclude non-diagnosis questions."
-                if variant == "nejm"
-                else "Derived from USMLE-style MedQA vignettes rather than longitudinal EHR charts."
-            )
-        )
-        limitations_zh = (
-            "本地重建变体，未经临床医生或母语者人工审校，汇报时请标注为 reconstructed，不可直接等同原论文分数。"
-            + (" 源自受控 MIMIC-IV，须在授权本地环境使用。" if variant == "mimiciv" else "")
-            if reconstructed
-            else (
-                "NEJM 复合原图当前未拆分；评测诊断能力请使用 --split diagnosis 排除非诊断题。"
-                if variant == "nejm"
-                else "源自 USMLE 风格 MedQA 考题，不等同真实住院纵向电子病历。"
-            )
-        )
-        source_license = source.parent / "LICENSE.txt"
-        if source_license.is_file():
-            shutil.copyfile(source_license, folder / "LICENSE.txt")
-        else:
-            (folder / "LICENSE.txt").write_text(
-                f"Dataset: agentclinic-{variant}-cdm\nSource: {source_desc}\nLicense: {license_name}\n",
-                encoding="utf-8",
-            )
-        write_dataset_cards(
-            folder,
-            name=f"agentclinic-{variant}-cdm",
-            source=source_desc,
-            license_name=license_name,
-            purpose_en="Single-doctor deterministic-tool clinical OpenQA evaluation under the AMA CDM paradigm.",
-            purpose_zh="基于 AMA CDM 范式的单医生确定性工具临床 OpenQA 评测。",
-            construction_en=f"Imported from {source.name} with presenting history upfront (1 evidence item/episode) and additional clinical findings/images served via episode-bound deterministic tools.",
-            construction_zh=f"从 {source.name} 导入，开局提供现病史（每例 1 条初始证据），其余检查、检验与影像通过病例绑定的确定性工具按需获取。",
-            episodes=len(episodes),
-            turns=len(episodes),
-            evidence=len(episodes),
-            scorer="open_qa (rubric)",
-            targets=len(targets),
-            limitations_en=limitations_en,
-            limitations_zh=limitations_zh,
-            artifacts_en="Copied NEJM clinical JPEGs under artifacts/ (accessed via list_imaging + request_image)." if variant == "nejm" else None,
-            artifacts_zh="复制的 NEJM 临床原图位于 artifacts/（通过 list_imaging + request_image 按需调用）。" if variant == "nejm" else None,
-        )
+        _write_cards(folder, variant, source, source_sha256, len(episodes))
         report = {
             "variant": variant, "source_file": source.name, "source_sha256": source_sha256,
-            "n_imported": len(episodes), "non_diagnosis_count": len(other), "reconstructed": reconstructed,
+            "n_imported": len(episodes), "non_diagnosis_count": len(splits.get("non_diagnosis", [])),
+            "reconstructed": variant in RECONSTRUCTED,
         }
         write_json(folder / "import_report.json", {**report, "metadata": metadata})
         problems = validate_dataset(folder)
