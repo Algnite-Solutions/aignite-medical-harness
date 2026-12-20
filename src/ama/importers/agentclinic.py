@@ -90,7 +90,7 @@ def _require_text(value: Any, field: str) -> str:
     return value.strip()
 
 
-def _format_clinical_data(value: Any, indent: int = 0) -> str:
+def format_clinical_data(value: Any, indent: int = 0) -> str:
     """Format nested clinical dicts/lists deterministically as readable text."""
     prefix = "  " * indent
     if isinstance(value, dict):
@@ -99,23 +99,23 @@ def _format_clinical_data(value: Any, indent: int = 0) -> str:
             label = str(key).replace("_", " ").strip()
             if isinstance(item, dict) and item:
                 lines.append(f"{prefix}{label}:")
-                lines.append(_format_clinical_data(item, indent + 1))
+                lines.append(format_clinical_data(item, indent + 1))
             elif isinstance(item, list) and item:
                 if all(not isinstance(elem, (dict, list)) for elem in item):
                     joined = ", ".join(str(elem).strip() for elem in item if str(elem).strip())
                     lines.append(f"{prefix}{label}: {joined}")
                 else:
                     lines.append(f"{prefix}{label}:")
-                    lines.append(_format_clinical_data(item, indent + 1))
+                    lines.append(format_clinical_data(item, indent + 1))
             else:
-                lines.append(f"{prefix}{label}: {_format_clinical_data(item, 0)}")
+                lines.append(f"{prefix}{label}: {format_clinical_data(item, 0)}")
         return "\n".join(lines)
     if isinstance(value, list):
         lines = []
         for elem in value:
             if isinstance(elem, (dict, list)):
                 lines.append(f"{prefix}-")
-                lines.append(_format_clinical_data(elem, indent + 1))
+                lines.append(format_clinical_data(elem, indent + 1))
             else:
                 lines.append(f"{prefix}- {str(elem).strip()}")
         return "\n".join(lines)
@@ -144,16 +144,15 @@ def task_instructions(variant: str) -> str:
             "Give one diagnosis in free text. Put only that diagnosis in answer as a JSON string. "
             "Do not include alternatives or a treatment plan.\n"
         )
-    else:
-        return (
-            "Review this clinical case for research evaluation. Start with the presenting history. "
-            "Use exam_and_test_findings to inspect examination and test findings, and list_imaging and "
-            "request_image to inspect available clinical images as needed before answering. "
-            "Catalog calls (list_imaging) do not release citeable evidence. "
-            "Give one concise answer to the case question in free text. "
-            "Put only that answer in answer as a JSON string. "
-            "Do not include alternatives or extra commentary.\n"
-        )
+    return (
+        "Review this clinical case for research evaluation. Start with the presenting history. "
+        "Use exam_and_test_findings to inspect examination and test findings, and list_imaging and "
+        "request_image to inspect available clinical images as needed before answering. "
+        "Catalog calls (list_imaging) do not release citeable evidence. "
+        "Give one concise answer to the case question in free text. "
+        "Put only that answer in answer as a JSON string. "
+        "Do not include alternatives or extra commentary.\n"
+    )
 
 
 def _find_nejm_image(images_dir: Path, case_id: str, image_url: str) -> Path:
@@ -185,7 +184,7 @@ def _osce(row: dict, variant: str) -> tuple[str, str, str, dict]:
     question = DIAGNOSIS_QUESTION
     if variant == "lang":
         question += f" Answer in {LANGUAGES[row['language']]}."
-    history = _format_clinical_data(case["Patient_Actor"])
+    history = format_clinical_data(case["Patient_Actor"])
     answer = _require_text(case["Correct_Diagnosis"], "Correct_Diagnosis")
     tools = {
         "examinations": [

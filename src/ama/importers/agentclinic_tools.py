@@ -3,7 +3,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-from ama.importers.agentclinic import _format_clinical_data
+from ama.importers.agentclinic import format_clinical_data
 from ama.tools import Tool, ToolResult
 
 
@@ -41,7 +41,7 @@ def make_tools(dataset_dir: Path, episode_id: str) -> list[Tool]:
                 raise ValueError("unknown examination ID; use list_examinations")
             item = exams[exam_id]
             return ToolResult(
-                f"{item['name']}:\n{_format_clinical_data(item['findings'])}",
+                f"{item['name']}:\n{format_clinical_data(item['findings'])}",
                 evidence_ids=[exam_id],
             )
 
@@ -54,7 +54,7 @@ def make_tools(dataset_dir: Path, episode_id: str) -> list[Tool]:
                 raise ValueError("unknown test ID; use list_tests")
             item = tests[test_id]
             return ToolResult(
-                f"{item['name']}:\n{_format_clinical_data(item['results'])}",
+                f"{item['name']}:\n{format_clinical_data(item['results'])}",
                 evidence_ids=[test_id],
             )
 
