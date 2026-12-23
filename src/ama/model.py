@@ -188,7 +188,8 @@ class Model:
     def _on_http_error(self, status):
         """Allow bounded schedulers to stop peers before episode cleanup."""
 
-    def complete(self, history: list[dict], tools: list[dict] | None = None) -> dict:
+    def complete(self, history: list[dict], tools: list[dict] | None = None, *,
+                 response_format: dict | None = None) -> dict:
         self.last_usage = None
         self.last_response_metadata = None
         payload = {"model": self.config["model"], "messages": wire_messages(history),
@@ -197,6 +198,8 @@ class Model:
                     "presence_penalty", "repetition_penalty", "max_completion_tokens", "reasoning_effort", "store"):
             if key in self.config:
                 payload[key] = self.config[key]
+        if response_format is not None:
+            payload["response_format"] = response_format
         if tools:
             payload["tools"] = tools
             if self.config.get("tool_call_parser") == "antangel":

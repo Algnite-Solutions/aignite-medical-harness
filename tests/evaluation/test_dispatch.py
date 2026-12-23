@@ -88,14 +88,13 @@ def test_two_assessments_one_run_and_mixed_questions(tmp_path, monkeypatch):
         assert payload == {"question": "Labs", "reference_answer": "diagnosis"}
 
 
-@pytest.mark.parametrize("dimension", ["grounding", "confidence"])
-def test_separate_entry_works_with_unmounted_dataset(tmp_path, monkeypatch, dimension):
+def test_confidence_entry_works_with_unmounted_dataset(tmp_path, monkeypatch):
     run = run_mixed(tmp_path, decision(), decision("t2"))
     (tmp_path / "data").rename(tmp_path / "unmounted")
     monkeypatch.setattr(Model, "from_config", lambda *a, **kw: pytest.fail("unexpected Judge"))
-    assert main(["eval", str(run), "--dimension", dimension]) == 1
+    assert main(["eval", str(run), "--dimension", "confidence"]) == 1
     out, = (run / "evaluations").iterdir()
-    assert read(out / "metrics.json")["dimensions"] == {dimension: {"status": "not_implemented"}}
+    assert read(out / "metrics.json")["dimensions"] == {"confidence": {"status": "not_implemented"}}
     assert rows(out, "results.jsonl") == []
 
 
@@ -108,21 +107,25 @@ def test_all_shares_the_same_trace_and_reports_reserved_dimensions(tmp_path, mon
             seen.append(trajectory)
             return evaluate(self, trajectory)
         monkeypatch.setattr(cls, "evaluate", capture)
-    judge = FakeModel()
-    monkeypatch.setattr(Model, "from_config", lambda *a, **kw: judge)
+    answer_judge = FakeModel()
+    grounding_judge = FakeModel('{"reason":"supported by E1","verdict":"supported"}')
+    monkeypatch.setattr(Model, "from_config", lambda *a, **kw: answer_judge)
     cfg = EvaluationConfig(answer={"enabled": True, "judge_model": "demo"},
-                           grounding={"enabled": True}, confidence={"enabled": True})
-    output = evaluate_run(run, cfg)
+                           grounding={"enabled": True, "judge_model": "demo"},
+                           confidence={"enabled": True})
+    output = evaluate_run(run, cfg, judge_models={"grounding": grounding_judge})
     assert len(seen) == 3 and seen[0] is seen[1] is seen[2]
     report = read(output / "metrics.json")
     assert report["status"] == "incomplete"
     assert report["dimensions"]["answer"]["status"] == "completed"
-    for name in ("grounding", "confidence"):
-        assert report["dimensions"][name] == {"status": "not_implemented"}
-    assert [r["score"] for r in rows(output, "results.jsonl")] == [1, 0]
+    # A flat answer rubric cannot be treated as a set of atomic grounding verdicts.
+    assert report["dimensions"]["grounding"]["status"] == "incomplete"
+    assert report["dimensions"]["confidence"] == {"status": "not_implemented"}
+    assert [r["score"] for r in rows(output, "results.jsonl")] == [1, 0, None, None]
     assert report["dimensions"]["answer"]["aggregate"]["open_qa"]["strict_accuracy"] == {
         "num": 0, "den": 1, "value": 0}
-    assert not judge.requests
+    assert not answer_judge.requests
+    assert len(grounding_judge.requests) == 1
 
 
 @pytest.mark.parametrize("outputs", [("garbled", "truncated"), (ModelError("PRIVATE"),)])
