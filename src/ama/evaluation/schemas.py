@@ -23,6 +23,7 @@ class AnswerConfig(DimensionConfig):
 
 class GroundingConfig(DimensionConfig):
     prompt_key = "grounding"
+    structured_output: bool = False
 
 
 class ConfidenceConfig(DimensionConfig):
@@ -47,6 +48,11 @@ class EvaluationResult(BaseModel):
     score: float | None = Field(ge=0, le=1)
     metrics: dict[str, Any] = Field(default_factory=dict)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def incomplete(self) -> bool:
+        """A deliberate Grounding skip leaves the score empty without failing the run."""
+        return self.score is None and not (self.dimension == "grounding" and self.metadata.get("skip_reason"))
 
 
 class RateMetric(BaseModel):

@@ -12,6 +12,11 @@ import yaml
 from .schemas import DimensionConfig, PromptKey
 
 RUBRIC_SCORES = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}
+GROUNDING_SCORES = {"supported": 1.0, "unsupported": 0.0, "contradicted": 0.0}
+PROMPT_SCORES: dict[PromptKey, dict[str, float]] = {
+    "diagnosis": RUBRIC_SCORES,
+    "grounding": GROUNDING_SCORES,
+}
 JUDGE_MODEL_FIELDS = ("model", "temperature", "max_tokens", "top_p", "top_k", "min_p",
                       "presence_penalty", "repetition_penalty")
 
@@ -42,7 +47,7 @@ def score_verdict(verdict: str, policy: dict[str, float]) -> float:
 _THOUGHT_RE = re.compile(r"<unused94>thought\b.*?<unused95>|<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
 
-def _parse(raw: str) -> dict[str, Any]:
+def _parse(raw: str, policy: dict[str, float] = RUBRIC_SCORES) -> dict[str, Any]:
     """Accept plain or fenced JSON. The rubric determines the score."""
     text = _THOUGHT_RE.sub("", raw).strip()
     if re.search(r"<(?:/?think|unused9[45])>", text, re.IGNORECASE):
@@ -55,7 +60,7 @@ def _parse(raw: str) -> dict[str, Any]:
     reason = payload.get("reason", payload.get("reasoning", ""))
     if not isinstance(reason, str):
         raise ValueError("judge reason must be a string")
-    score = score_verdict(verdict, RUBRIC_SCORES)
+    score = score_verdict(verdict, policy)
     if "score" in payload and (type(payload["score"]) not in (int, float) or payload["score"] != score):
         raise ValueError("conflicting verdict and score")
     return {"verdict": verdict, "native_verdict": verdict, "reason": reason, "score": score}
@@ -71,6 +76,7 @@ class LLMJudge:
         self.max_retries = max_retries
         self.prompt_key = prompt_key
         self.system_prompt = grading_prompt(prompt_key)
+        self.scoring_policy = dict(PROMPT_SCORES.get(prompt_key, RUBRIC_SCORES))
 
     @classmethod
     def from_config(cls, config: DimensionConfig, model_config, timeout: float, *, model=None):
@@ -88,19 +94,22 @@ class LLMJudge:
         identity.update(prompt="rubric", prompt_key=self.prompt_key,
                         grading_prompt=self.system_prompt,
                         prompt_sha256=hashlib.sha256(self.system_prompt.encode()).hexdigest(),
-                        scoring_policy=dict(RUBRIC_SCORES), max_retries=self.max_retries)
+                        scoring_policy=dict(self.scoring_policy), max_retries=self.max_retries)
         template = config.get("chat_template_kwargs") or {}
         if "enable_thinking" in template:
             identity["enable_thinking"] = template["enable_thinking"]
         return identity
 
-    def messages(self, candidate: str, reference: str, *, question: str | None = None) -> list[dict]:
+    def payload_messages(self, payload: dict[str, Any]) -> list[dict]:
         return [
             {"role": "system", "content": self.system_prompt},
-            {"role": "user", "content": json.dumps(
-                {"question": question, "reference_answer": reference, "candidate_answer": candidate},
-                ensure_ascii=False)},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
         ]
+
+    def messages(self, candidate: str, reference: str, *, question: str | None = None) -> list[dict]:
+        return self.payload_messages(
+            {"question": question, "reference_answer": reference, "candidate_answer": candidate}
+        )
 
     def judge(self, candidate: str, reference: str, *, question: str | None = None) -> dict[str, Any]:
         messages = self.messages(candidate, reference, question=question)
@@ -111,7 +120,7 @@ class LLMJudge:
             try:
                 if not isinstance(raw, str):
                     raise ValueError("invalid judge response")
-                grade = _parse(raw)
+                grade = _parse(raw, self.scoring_policy)
                 grade["request_sha256"] = hashlib.sha256(json.dumps(
                     messages, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
                 return grade

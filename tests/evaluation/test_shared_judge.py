@@ -102,7 +102,7 @@ def test_reserved_dimensions_have_independent_factories_and_do_not_open_targets(
 
     for cls in (GroundingEvaluation, ConfidenceEvaluation):
         monkeypatch.setattr(cls, "evaluate", inspect)
-    report = evaluate_run(run, cfg)
+    report = evaluate_run(run, cfg, judge_models={"grounding": FakeModel()})
     assert observed == [cfg.grounding, cfg.confidence]
     assert observed[0].judge_model == "example" and observed[1].method == "online"
     assert not rows(report, "results.jsonl")
