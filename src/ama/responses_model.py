@@ -44,9 +44,11 @@ def response_input(history):
 class ResponsesModel(Model):
     def __init__(self, name, config, timeout=60):
         allowed = {'api', 'base_url', 'model', 'api_key_env', 'reasoning_effort',
-                   'service_tier', 'max_output_tokens', 'temperature'}
+                   'service_tier', 'max_output_tokens', 'temperature', 'max_top_logprobs'}
         if set(config) - allowed:
             raise ValueError('unsupported Responses model options: ' + str(sorted(set(config) - allowed)))
+        if 'max_top_logprobs' in config:
+            self._validate_logprobs(config['max_top_logprobs'])
         for key in ('base_url', 'model', 'api_key_env'):
             if not isinstance(config.get(key), str) or not config[key]:
                 raise ValueError('missing Responses model option: ' + key)
@@ -69,13 +71,19 @@ class ResponsesModel(Model):
             raise ValueError('missing API key environment variable: ' + config['api_key_env'])
         self.last_usage = self.last_response_metadata = None
 
-    def complete(self, history, tools=None):
+    def complete(self, history, tools=None, *, temperature=None, top_logprobs=None):
         self.last_usage = self.last_response_metadata = None
         payload = {'model': self.config['model'], 'input': response_input(history), 'store': False,
                    'include': ['reasoning.encrypted_content']}
         for key in ('service_tier', 'max_output_tokens', 'temperature'):
             if key in self.config:
                 payload[key] = self.config[key]
+        if temperature is not None:
+            payload['temperature'] = temperature
+        if top_logprobs is not None:
+            self._validate_logprobs(top_logprobs, self.config.get('max_top_logprobs', 20))
+            payload['include'].append('message.output_text.logprobs')
+            payload['top_logprobs'] = top_logprobs
         if 'reasoning_effort' in self.config:
             payload['reasoning'] = {'effort': self.config['reasoning_effort']}
         if tools:
@@ -112,12 +120,14 @@ class ResponsesModel(Model):
             output = data['output']
             if not isinstance(output, list) or not all(isinstance(x, dict) for x in output):
                 raise ValueError('invalid output items')
-            texts, calls = [], []
+            texts, calls, tokens = [], [], []
             for item in output:
                 if item.get('type') == 'message':
                     for part in item.get('content', []):
                         if part.get('type') == 'output_text':
                             texts.append(part['text'])
+                            if top_logprobs is not None:
+                                tokens.extend(part.get('logprobs') or [])
                 elif item.get('type') == 'function_call':
                     calls.append({'id': item['call_id'], 'type': 'function',
                                   'function': {'name': item['name'], 'arguments': item['arguments']}})
@@ -125,6 +135,8 @@ class ResponsesModel(Model):
                 raise ModelError('Responses output contains neither text nor function calls')
             reply = {'role': 'assistant', 'content': '\n'.join(texts) if texts else None,
                      '_responses_output': copy.deepcopy(output)}
+            if top_logprobs is not None:
+                reply['logprobs'] = tokens
             if calls:
                 reply['tool_calls'] = calls
             return reply

@@ -191,3 +191,51 @@ def test_reasoning_cap_metadata_has_finish_reason_without_reasoning_text(
     assert client.last_response_metadata=={'finish_reason':'length','text_content_present':False,
         'reasoning_characters':expected_characters,'tool_call_count':0}
     assert 'private reasoning' not in json.dumps(client.last_response_metadata)
+
+
+@pytest.mark.parametrize("api", ["chat", "responses"])
+def test_logprobs_and_sampling_overrides_are_request_local(monkeypatch, tmp_path, api):
+    registry = tmp_path / "models.json"
+    config = {"base_url": "https://unused.invalid/v1", "api_key_env": "TEST_KEY",
+              "model": "fixture", "max_top_logprobs": 5, "temperature": .6}
+    if api == "responses":
+        config["api"] = api
+    registry.write_text(json.dumps({"models": {"fixture": config}}))
+    monkeypatch.setenv("TEST_KEY", "synthetic")
+    client = Model.from_config("fixture", registry)
+    requests = []
+    tokens = [{"token": "B", "logprob": -.1, "top_logprobs": [{"token": "A", "logprob": -3}]}]
+
+    def respond(request, timeout):
+        body = json.loads(request.data)
+        requests.append(body)
+        if api == "responses":
+            part = {"type": "output_text", "text": "B"}
+            result = {"status": "completed", "output": [{"type": "message", "content": [part]}]}
+            if "message.output_text.logprobs" in body["include"]:
+                part["logprobs"] = tokens
+        else:
+            choice = {"message": {"role": "assistant", "content": "B"}, "finish_reason": "stop"}
+            result = {"choices": [choice]}
+            if body.get("logprobs"):
+                choice["logprobs"] = {"content": tokens}
+        return Response(json.dumps(result).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", respond)
+    assert client.complete([], temperature=0, top_logprobs=5)["logprobs"] == tokens
+    assert "logprobs" not in client.complete([])
+    assert requests[0]["temperature"] == 0 and requests[0]["top_logprobs"] == 5
+    assert requests[1]["temperature"] == .6 and "top_logprobs" not in requests[1]
+    assert "logprobs" not in requests[1] and "message.output_text.logprobs" not in requests[1].get("include", [])
+    assert all("max_top_logprobs" not in req for req in requests)
+    assert client.config == config
+    for invalid in (True, 0, 6):
+        with pytest.raises(ValueError, match="top_logprobs"):
+            client.complete([], top_logprobs=invalid)
+    assert len(requests) == 2
+
+
+@pytest.mark.parametrize("value", [True, 0, -1, 5.0, 21])
+def test_invalid_logprob_capability(monkeypatch, value):
+    with pytest.raises(ValueError, match="top_logprobs"):
+        model(monkeypatch, max_top_logprobs=value)

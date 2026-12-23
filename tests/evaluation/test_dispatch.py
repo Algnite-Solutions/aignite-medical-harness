@@ -88,18 +88,17 @@ def test_two_assessments_one_run_and_mixed_questions(tmp_path, monkeypatch):
         assert payload == {"question": "Labs", "reference_answer": "diagnosis"}
 
 
-@pytest.mark.parametrize("dimension", ["grounding", "confidence"])
-def test_separate_entry_works_with_unmounted_dataset(tmp_path, monkeypatch, dimension):
+def test_grounding_entry_works_with_unmounted_dataset(tmp_path, monkeypatch):
     run = run_mixed(tmp_path, decision(), decision("t2"))
     (tmp_path / "data").rename(tmp_path / "unmounted")
     monkeypatch.setattr(Model, "from_config", lambda *a, **kw: pytest.fail("unexpected Judge"))
-    assert main(["eval", str(run), "--dimension", dimension]) == 1
+    assert main(["eval", str(run), "--dimension", "grounding"]) == 1
     out, = (run / "evaluations").iterdir()
-    assert read(out / "metrics.json")["dimensions"] == {dimension: {"status": "not_implemented"}}
+    assert read(out / "metrics.json")["dimensions"] == {"grounding": {"status": "not_implemented"}}
     assert rows(out, "results.jsonl") == []
 
 
-def test_all_shares_the_same_trace_and_reports_reserved_dimensions(tmp_path, monkeypatch):
+def test_all_shares_the_same_trace_and_keeps_completed_dimensions(tmp_path, monkeypatch):
     run = run_mixed(tmp_path, decision("t1", "yes"), decision("t2", ""))
     seen = []
 
@@ -112,14 +111,16 @@ def test_all_shares_the_same_trace_and_reports_reserved_dimensions(tmp_path, mon
     monkeypatch.setattr(Model, "from_config", lambda *a, **kw: judge)
     cfg = EvaluationConfig(answer={"enabled": True, "judge_model": "demo"},
                            grounding={"enabled": True}, confidence={"enabled": True})
-    output = evaluate_run(run, cfg)
+    confidence = FakeModel(*(["proposed", *(["B"] * 10), '[{"diagnosis":"independent","probability":0.25}]'] * 2))
+    confidence.config = {"api": "responses", "model": "test"}
+    output = evaluate_run(run, cfg, judge_models={"confidence": confidence})
     assert len(seen) == 3 and seen[0] is seen[1] is seen[2]
     report = read(output / "metrics.json")
     assert report["status"] == "incomplete"
     assert report["dimensions"]["answer"]["status"] == "completed"
-    for name in ("grounding", "confidence"):
-        assert report["dimensions"][name] == {"status": "not_implemented"}
-    assert [r["score"] for r in rows(output, "results.jsonl")] == [1, 0]
+    assert report["dimensions"]["grounding"] == {"status": "not_implemented"}
+    assert report["dimensions"]["confidence"]["status"] == "completed"
+    assert [r["score"] for r in rows(output, "results.jsonl")] == [1, 0, 0, .25, 0, .25]
     assert report["dimensions"]["answer"]["aggregate"]["open_qa"]["strict_accuracy"] == {
         "num": 0, "den": 1, "value": 0}
     assert not judge.requests
