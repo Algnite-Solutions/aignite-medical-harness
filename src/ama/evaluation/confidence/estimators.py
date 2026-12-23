@@ -12,11 +12,12 @@ from ...trajectory import Message
 from . import prompts
 
 VOTES = 10
+OUTSIDE_TOP_K_SCORE = 0.0
 
 
 @dataclass(frozen=True)
 class Measurement:
-    """An exact probability in [0, 1], or a missing measurement with a reason."""
+    """A score in [0, 1], or a missing measurement with a reason."""
 
     score: float | None
     metrics: dict = field(default_factory=dict)
@@ -35,6 +36,28 @@ def sampling_options(model: Model, *, vote: bool = False) -> dict:
     return {"temperature": 1.0 if vote else 0.0}
 
 
+def _answer_logprobs(reply: dict) -> list[dict] | None:
+    """Isolate visible content when logprobs also cover a delimited reasoning segment."""
+    tokens = reply.get("logprobs")
+    if not isinstance(tokens, list) or not all(
+            isinstance(item, dict) and isinstance(item.get("token"), str) for item in tokens):
+        return tokens
+    end = len(tokens)
+    if end and tokens[-1]["token"] == "<|im_end|>":
+        end -= 1
+    reasoning = reply.get("reasoning_content") or reply.get("reasoning")
+    if isinstance(reasoning, str) and reasoning:
+        # Providers may omit logprobs for some reasoning tokens. A standalone
+        # closing delimiter followed by the visible answer fixes its position.
+        for i in range(end - 1, -1, -1):
+            if tokens[i]["token"] == "</think>":
+                answer = tokens[i + 1:end]
+                if "".join(t["token"] for t in answer).strip() == reply["content"].strip():
+                    return answer
+                break
+    return tokens[:end]
+
+
 def _ask(model: Model, messages: list[Message], *, vote: bool = False,
          top_logprobs: int | None = None) -> tuple[str | None, list[dict] | None]:
     options = sampling_options(model, vote=vote)
@@ -49,7 +72,7 @@ def _ask(model: Model, messages: list[Message], *, vote: bool = False,
     if (metadata.get("finish_reason", "stop") != "stop" or metadata.get("status", "completed") != "completed"
             or not isinstance(reply, dict) or reply.get("tool_calls") or not isinstance(reply.get("content"), str)):
         return None, None
-    return reply["content"], reply.get("logprobs")
+    return reply["content"], _answer_logprobs(reply) if top_logprobs is not None else reply.get("logprobs")
 
 
 def generate_diagnosis(model: Model, evidence: list[dict]) -> str:
@@ -95,7 +118,7 @@ class LogitPSufficient(BaseSufficiencyEstimator):
         if not isinstance(tokens, list) or not tokens:
             return Measurement.missing("missing_logprobs")
         if (not all(isinstance(t, dict) and isinstance(t.get("token"), str) for t in tokens)
-                or "".join(t["token"] for t in tokens) != text):
+                or "".join(t["token"] for t in tokens).strip() != text.strip()):
             return Measurement.missing("misaligned_tokens")
         choice = next(t for t in tokens if t["token"].strip())
         if choice["token"] != text.strip():
@@ -111,13 +134,15 @@ class LogitPSufficient(BaseSufficiencyEstimator):
                     return Measurement.missing("invalid_logprobs")
                 return Measurement(score, metadata={"choice": choice["token"], "logprob_a": token["logprob"]})
 
-        # If the provider returned a full, distinct top-k list, its smallest
-        # probability bounds the missing A. Never use this bound as the score.
+        # A complete top-k list lets us distinguish a censored A from missing
+        # provider data. Record the bound alongside the zero approximation.
         names = [t.get("token") for t in candidates]
         values = [p for token in candidates if (p := _probability(token)) is not None]
         if (len(names) == count and all(isinstance(name, str) for name in names)
                 and len(set(names)) == count and len(values) == count):
-            return Measurement.missing("a_outside_top_k", choice="B", upper_bound=min(values))
+            return Measurement(OUTSIDE_TOP_K_SCORE, metadata={
+                "choice": "B", "score_source": "a_outside_top_k", "upper_bound": min(values),
+            })
         return Measurement.missing("missing_logprob_a", choice="B")
 
 

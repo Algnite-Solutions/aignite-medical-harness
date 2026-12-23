@@ -12,7 +12,7 @@ from ..schemas import ConfidenceConfig, EvaluationResult
 from . import prompts
 from .checkpoints import Checkpoint, iter_checkpoints
 from .estimators import (
-    VOTES, BaseSufficiencyEstimator, ConsistencyPSufficient, LogitPSufficient,
+    OUTSIDE_TOP_K_SCORE, VOTES, BaseSufficiencyEstimator, ConsistencyPSufficient, LogitPSufficient,
     Measurement, VerbalizedTop1, generate_diagnosis, sampling_options,
 )
 
@@ -64,6 +64,7 @@ class ConfidenceEvaluation(BaseEvaluation):
             "enabled_estimators": [e.name for e in self.sufficiency_estimators] + [self.verbalized.name],
             "skipped_estimators": {} if count else {LogitPSufficient.name: "logprobs_not_declared"},
             "top_logprobs": count, "votes": VOTES,
+            **({"logit_outside_top_k_score": OUTSIDE_TOP_K_SCORE} if count else {}),
             "sampling": sampling_options(self.model), "vote_sampling": sampling_options(self.model, vote=True),
         }
 

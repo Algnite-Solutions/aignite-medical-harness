@@ -183,16 +183,36 @@ def test_logit_requires_valid_aligned_answer_tokens(text, tokens, expected):
     assert LogitPSufficient(model).evaluate([], "candidate").score == expected
 
 
-def test_missing_a_upper_bound_requires_complete_distinct_top_k():
+@pytest.mark.parametrize("delimited,expected", [(True, .3), (False, None)])
+def test_logit_aligns_answer_after_verified_reasoning_segment(delimited, expected):
+    answer = LOGIT["logprobs"][0]
+    tokens = [{"token": " A"}, {"token": "</think>" if delimited else " Think"}, {"token": "\n\n"},
+              answer, {"token": "<|im_end|>"}]
+    model = ProbeModel({"content": "B", "reasoning_content": "Consider A", "logprobs": tokens}, count=2)
+    result = LogitPSufficient(model).evaluate([], "candidate")
+    assert result.score == (pytest.approx(expected) if expected is not None else None)
+
+
+def test_logit_allows_terminal_token_without_reasoning():
+    tokens = [LOGIT["logprobs"][0], {"token": "<|im_end|>"}]
+    model = ProbeModel({"content": "B", "logprobs": tokens}, count=2)
+    assert LogitPSufficient(model).evaluate([], "candidate").score == pytest.approx(.3)
+
+
+def test_zero_for_a_outside_complete_distinct_top_k():
     top = [{"token": "B", "logprob": -.3}, {"token": "C", "logprob": -2}]
     for candidates in [top, top[:1], [top[0], top[0]]]:
         tokens = [{**top[0], "top_logprobs": candidates}]
         model = ProbeModel({"content": "B", "logprobs": tokens}, count=2)
         result = LogitPSufficient(model).evaluate([], "candidate")
-        assert result.score is None
         if candidates == top:
+            assert result.score == 0.0
+            assert result.metadata["score_source"] == "a_outside_top_k"
+            assert "error" not in result.metadata
             assert result.metadata["upper_bound"] == pytest.approx(math.exp(-2))
         else:
+            assert result.score is None
+            assert result.metadata["error"] == "missing_logprob_a"
             assert "upper_bound" not in result.metadata
 
 
