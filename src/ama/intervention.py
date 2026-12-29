@@ -28,10 +28,13 @@ class _Budget:
             tools = None
         reply = self.model.complete(history, tools=tools)
         self.rounds -= 1
-        for request in reply.get("tool_calls") or []:
-            if self.remaining and tools:
-                self.remaining -= 1
-                self.allowed.add(request["id"])
+        # Let Agent record and validate malformed replies before any tool is invoked.
+        requests = reply.get("tool_calls") if isinstance(reply, dict) else None
+        if tools and isinstance(requests, list):
+            for request in requests[:self.remaining]:
+                if isinstance(request, dict) and isinstance(request.get("id"), str):
+                    self.allowed.add(request["id"])
+            self.remaining = max(0, self.remaining - len(requests))
         return reply
 
 

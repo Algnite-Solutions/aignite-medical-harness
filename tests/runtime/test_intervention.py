@@ -99,6 +99,13 @@ def test_failures_are_saved(tmp_path, snapshot, reply, termination):
     assert trace.metadata["observations"]["t1"]["termination"] == termination
 
 
+@pytest.mark.parametrize("reply", [{"tool_calls": [{}]}, calls([]), {"tool_calls": "bad"}])
+def test_malformed_calls_keep_the_agent_error_and_reply(tmp_path, snapshot, reply):
+    trace, extra, hits = run(tmp_path, snapshot, Replies(reply))
+    assert not hits and extra["termination"] == "api_error"
+    assert trace.messages[-1]["tool_calls"] == reply["tool_calls"]
+
+
 def test_incomplete_snapshot_or_bad_budget(tmp_path, snapshot):
     with pytest.raises(ValueError, match="budgets"):
         run(tmp_path, snapshot, Replies(), budget=-1)
