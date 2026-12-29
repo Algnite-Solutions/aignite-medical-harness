@@ -15,6 +15,11 @@ def write_tables(directory: Path, rows: list[EvaluationResult]) -> None:
             meta = row.metadata
             key = {"run_id": meta["run_id"], "episode_id": row.episode_id,
                    "observation_id": row.observation_id, "turn_index": row.turn_index}
+            if "targets" in meta:
+                for target in meta["targets"]:
+                    facts.write(json.dumps({**key, "protocol": meta["protocol"], **target},
+                                           ensure_ascii=False) + "\n")
+                continue
             sources = {s["id"]: s for s in meta["sources"]}
             for unit in meta["units"]:
                 for fact in unit["facts"]:

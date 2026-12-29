@@ -23,6 +23,7 @@ class AnswerConfig(DimensionConfig):
 
 class GroundingConfig(DimensionConfig):
     prompt_key = "grounding"
+    protocol: Literal["received_atomic_v0", "cited_target_v1"] = "received_atomic_v0"
     structured_output: bool = False
 
 

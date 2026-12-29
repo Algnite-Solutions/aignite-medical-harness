@@ -32,6 +32,7 @@ def run_grounding_eval(
     concurrency: int = 4,
     timeout: float = 120.0,
     structured_output: bool = False,
+    protocol: str = "received_atomic_v0",
     episode_ids: list[str] | None = None,
     limit: int | None = None,
     model_factory: Callable[[], object] | None = None,
@@ -59,7 +60,7 @@ def run_grounding_eval(
         raise ValueError("no trajectories selected")
 
     grounding_cfg = GroundingConfig(enabled=True, judge_model=judge_model,
-                                    structured_output=structured_output)
+                                    protocol=protocol, structured_output=structured_output)
     eval_cfg = EvaluationConfig(grounding=grounding_cfg)
 
     def build_model():
@@ -149,6 +150,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", type=Path, default=Path("ama.json"), help="Model registry JSON")
     parser.add_argument("--concurrency", type=int, default=4, help="Parallel judge workers")
     parser.add_argument("--timeout", type=float, default=120.0, help="Seconds per judge API call")
+    parser.add_argument("--protocol", choices=["received_atomic_v0", "cited_target_v1"],
+                        default="received_atomic_v0", help="cited_target_v1 requires --structured-output")
     parser.add_argument("--structured-output", action="store_true",
                         help="Constrain each response with a per-decision JSON schema on compatible chat models")
     parser.add_argument("--episode-id", action="append", dest="episode_ids",
@@ -164,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
         concurrency=args.concurrency,
         timeout=args.timeout,
         structured_output=args.structured_output,
+        protocol=args.protocol,
         episode_ids=args.episode_ids,
         limit=args.limit,
     )

@@ -12,6 +12,7 @@ from ...trajectory import Trajectory
 from ..base import BaseEvaluation
 from ..llm_judge import LLMJudge
 from ..schemas import EvaluationResult, GroundingConfig
+from . import targets
 from .evidence import EvidenceView, build_statement_units, extract_evidence, judge_payload
 from .exams import exam_inventory, link_facts
 from .judgments import VERDICTS, grounding_format, parse_grounding_units
@@ -23,11 +24,13 @@ UNIT_VERDICTS = (*VERDICTS, "not_applicable")
 
 
 class GroundingEvaluation(BaseEvaluation):
-    """One judge call per submitted decision. No targets, importer or answer rubric."""
+    """Evaluate submitted decisions using the configured evidence and scoring protocol."""
 
     def __init__(self, config: GroundingConfig | None = None, *, judge: LLMJudge | None = None) -> None:
         super().__init__(config or GroundingConfig())
         self.judge = judge
+        if self.config.protocol == targets.PROTOCOL and not self.config.structured_output:
+            raise ValueError("cited_target_v1 requires structured_output=true")
         if self.config.structured_output and judge is not None:
             complete = getattr(judge.model, "complete", judge.model)
             try:
@@ -44,6 +47,12 @@ class GroundingEvaluation(BaseEvaluation):
     def snapshot(self) -> dict:
         if self.judge is None:
             return {}
+        if self.config.protocol == targets.PROTOCOL:
+            identity = self.judge.snapshot()
+            for key in ("grading_prompt", "prompt_sha256", "scoring_policy", "prompt"):
+                identity.pop(key, None)
+            return {**identity, "protocol": targets.PROTOCOL, "max_retries": 0,
+                    "structured_output": True, "extractor": targets.EXTRACT, "verifier": targets.VERIFY}
         return {**self.judge.snapshot(), "protocol": PROTOCOL, "max_retries": 0,
                 "structured_output": self.config.structured_output}
 
@@ -108,6 +117,8 @@ class GroundingEvaluation(BaseEvaluation):
 
     def _decision(self, trace: Trajectory, obs: str, termination: str | None,
                   decision: Decision | None, turn: int | None) -> EvaluationResult:
+        if self.config.protocol == targets.PROTOCOL:
+            return targets.evaluate_target(self.judge.model, trace, obs, termination, decision, turn)
         submitted = decision is not None and termination == "completed"
         meta = {"run_id": trace.run_id, "protocol": PROTOCOL, "termination": termination}
         words, units, judged, exams = 0, [], [], {}
@@ -155,4 +166,6 @@ class GroundingEvaluation(BaseEvaluation):
         )
 
     def summarize(self, group: list[EvaluationResult]) -> dict:
+        if self.config.protocol == targets.PROTOCOL:
+            return targets.summarize_targets(group)
         return {**summarize_grounding(group), "protocol": PROTOCOL, "judge_prompt": self.config.judge_prompt}

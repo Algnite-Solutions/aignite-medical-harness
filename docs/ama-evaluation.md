@@ -99,6 +99,13 @@ Check the generation settings in both snapshots. The registry entries have
 different defaults. Use `--config` to control sampling for a paired comparison.
 Compare `metadata.request_sha256` per observation to verify identical messages.
 
+## Grounding protocols
+
+The default `received_atomic_v0` evaluates the submission against received evidence.
+For independent verification of exact reasoning spans against cited lines, see
+[the cited target protocol](cited-target.md). Select `cited_target_v1` with
+structured output enabled. Report the two protocols separately.
+
 ## Grounding v0
 
 `received_atomic_v0` assesses the evidence for observations and clinical inferences.
