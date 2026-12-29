@@ -6,7 +6,7 @@ from typing import Any, ClassVar, Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 Dimension = Literal["answer", "grounding", "confidence"]
-PromptKey = Literal["diagnosis", "grounding", "confidence"]
+PromptKey = Literal["diagnosis", "grounding_extractor", "grounding_verifier", "confidence"]
 
 
 class DimensionConfig(BaseModel):
@@ -22,9 +22,7 @@ class AnswerConfig(DimensionConfig):
 
 
 class GroundingConfig(DimensionConfig):
-    prompt_key = "grounding"
-    protocol: Literal["received_atomic_v0", "cited_target_v1"] = "received_atomic_v0"
-    structured_output: bool = False
+    prompt_key = "grounding_verifier"
 
 
 class ConfidenceConfig(DimensionConfig):

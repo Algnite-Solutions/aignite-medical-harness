@@ -12,10 +12,10 @@ import yaml
 from .schemas import DimensionConfig, PromptKey
 
 RUBRIC_SCORES = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}
-GROUNDING_SCORES = {"supported": 1.0, "unsupported": 0.0, "contradicted": 0.0}
+GROUNDING_SCORES = {"S": 1.0, "U": 0.0, "C": 0.0}
 PROMPT_SCORES: dict[PromptKey, dict[str, float]] = {
     "diagnosis": RUBRIC_SCORES,
-    "grounding": GROUNDING_SCORES,
+    "grounding_verifier": GROUNDING_SCORES,
 }
 JUDGE_MODEL_FIELDS = ("model", "temperature", "max_tokens", "top_p", "top_k", "min_p",
                       "presence_penalty", "repetition_penalty")
@@ -30,7 +30,7 @@ def grading_prompt(key: PromptKey) -> str:
         raise ValueError("cannot load grading_prompts.yaml") from exc
     if (not isinstance(prompts, dict) or set(prompts) != set(get_args(PromptKey))
             or any(not isinstance(value, str) or not value.strip() for value in prompts.values())):
-        raise ValueError("grading_prompts.yaml requires nonempty diagnosis, grounding and confidence prompts")
+        raise ValueError("grading_prompts.yaml requires a nonempty prompt for each registered key")
     if key not in prompts:
         raise ValueError("unknown grading prompt")
     return prompts[key]

@@ -18,8 +18,8 @@ def test_packaged_prompts_are_selected_by_dimension():
     config = EvaluationConfig()
     source = llm_judge.files("ama.evaluation").joinpath("grading_prompts.yaml")
     prompts = yaml.safe_load(source.read_text(encoding="utf-8"))
-    assert set(prompts) == {"diagnosis", "grounding", "confidence"}
-    for name, key in (("answer", "diagnosis"), ("grounding", "grounding"), ("confidence", "confidence")):
+    assert set(prompts) == {"diagnosis", "grounding_extractor", "grounding_verifier", "confidence"}
+    for name, key in (("answer", "diagnosis"), ("grounding", "grounding_verifier"), ("confidence", "confidence")):
         dimension = getattr(config, name)
         assert dimension.prompt_key == key
         assert llm_judge.grading_prompt(key) == prompts[key]
@@ -102,7 +102,7 @@ def test_reserved_dimensions_have_independent_factories_and_do_not_open_targets(
 
     for cls in (GroundingEvaluation, ConfidenceEvaluation):
         monkeypatch.setattr(cls, "evaluate", inspect)
-    report = evaluate_run(run, cfg, judge_models={"grounding": FakeModel()})
+    report = evaluate_run(run, cfg, judge_models={"grounding": lambda messages, *, response_format: pytest.fail("unexpected call")})
     assert observed == [cfg.grounding, cfg.confidence]
     assert observed[0].judge_model == "example" and observed[1].method == "online"
     assert not rows(report, "results.jsonl")

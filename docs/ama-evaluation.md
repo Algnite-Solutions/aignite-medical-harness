@@ -23,7 +23,7 @@ exit code. In a combined assessment, completed dimensions are still saved.
 ```json
 {
   "answer": {"enabled": true, "judge_model": "dgx-qwen36-judge"},
-  "grounding": {"enabled": false, "judge_model": "dgx-qwen36-judge", "structured_output": true},
+  "grounding": {"enabled": false, "judge_model": "dgx-qwen36-judge"},
   "confidence": {"enabled": false}
 }
 ```
@@ -69,7 +69,7 @@ invoking a judge. Each submitted `Decision.answer` is a string.
 
 [grading_prompts.yaml](../src/ama/evaluation/grading_prompts.yaml) contains the
 complete instructions. Answer uses `diagnosis` for OpenQA, Grounding uses
-`grounding` for trajectory evidence verification, and `confidence` is reserved
+`grounding_extractor` and `grounding_verifier` for the two stages, and `confidence` is reserved
 for Confidence. Classification needs no prompt or judge. The dimension chooses
 its prompt key. Omit `task`. The optional `judge_prompt` field accepts only `rubric`.
 
@@ -99,184 +99,57 @@ Check the generation settings in both snapshots. The registry entries have
 different defaults. Use `--config` to control sampling for a paired comparison.
 Compare `metadata.request_sha256` per observation to verify identical messages.
 
-## Grounding protocols
+## Grounding
 
-The default `received_atomic_v0` evaluates the submission against received evidence.
-For independent verification of exact reasoning spans against cited lines, see
-[the cited target protocol](cited-target.md). Select `cited_target_v1` with
-structured output enabled. Report the two protocols separately.
+Grounding measures factual support in the submitted reasoning summary.
+Only evidence cited by the agent and available before its decision is eligible.
+The final answer and reference diagnosis are excluded.
 
-## Grounding v0
-
-`received_atomic_v0` assesses the evidence for observations and clinical inferences.
-Use `ama eval "$RUN" --dimension grounding` when the dataset configuration
-names a Grounding judge. To work without the dataset mount, save the dimension
-configuration above outside the dataset and pass `--eval-config`. To keep a
-shared run read-only, use the second command with a separate private destination.
-
-```bash
-ama eval "$RUN" --dimension grounding --eval-config "$CFG" --timeout 600
-PYTHONPATH=src python scripts/eval_grounding.py --run-dir "$RUN" --out-dir "$PRIVATE" \
-    --judge-model dgx-qwen36-judge --timeout 600 --concurrency 3 --structured-output
+```sh
+ama eval "$RUN" --dimension grounding --eval-config "$CFG"
+PYTHONPATH=src python scripts/eval_grounding.py --run-dir "$RUN" --out-dir "$PRIVATE"
 ```
 
-Repeat `--episode-id` to restrict the batch, or set `--limit` to take its first
-N episodes in manifest order. Workers have separate judge instances. The main
-thread writes results in manifest order. The selection, resolved prompt, model
-settings and protocol version are saved with the assessment.
-
-### Constrained first-pass output
-
-On the tested DGX Qwen3.6 Chat Completions endpoint, set
-`grounding.structured_output` to `true` in the evaluation config or pass
-`--structured-output` to the batch script. The default uses unconstrained text
-generation for compatibility with other backends. The endpoint must support strict JSON Schema,
-including positional array schemas and alternatives. No automatic downgrade
-or second request is made.
-
-The generated schema fixes the number and order of sentence IDs. Each entry
-contains either one or more atomic facts with reasons and source arrays, or
-an empty list with a required explanation. The format never supplies the
-clinical verdict. The same semantic prompt, parser and scoring rules apply
-to both modes. Compare `request_sha256` to verify identical messages,
-`format_sha256` to verify the response format, and `judge_parse_rate` to
-measure valid first responses. Source validity and skipped facts are separate
-diagnostics.
+Use a chat judge with strict JSON schema support. Both stages use the configured model settings. Allow enough
+tokens for extraction. Each summary costs one extraction plus one request per
+located target. The script parallelizes trajectories and processes each
+trajectory's targets in order.
 
 ### What the judge sees
 
-Grounding uses one text request per nonempty submitted decision with readable history. The evaluator numbers the `reasoning_summary`
-sentences. The splitter uses English punctuation and common abbreviations. A single request contains
-the submitted decision, numbered statements and user and tool messages from
-`messages_before(turn_index)`. Tool messages carry the recorded tool name,
-arguments when present and released IDs from `evidence_before`. System messages,
-assistant prose, future results, reference labels and citation validity stay out
-of the judge input. The evaluator never loads targets or calls the tools.
+1. The extractor reads the original reasoning summary alone. It returns
+   ordered block prefixes and typed, verbatim targets. Offsets are zero-based
+   Unicode character positions with an exclusive end. A target must be unique
+   within its recovered block or unique across the full summary. Repeated
+   proposals at the same offset count once. Inspect skipped IDs and block
+   starts in results.jsonl.
+2. Each verifier request marks just one target in the full summary and
+   repeats the focus. It omits the extraction label, other target annotations,
+   submitted final answer and reference diagnosis. Only released, cited
+   text lines and laboratory rows are eligible. A panel citation admits its
+   rows. A row citation admits that row. Images and unresolved IDs are
+   recorded separately. The adapter covers AMA's five-part HPI and the
+   AgentClinic and MIMIC-CDM tool formats.
+3. The verifier independently classifies the target and selects at most one
+   record. S requires full support, C an explicit contradiction, and U covers
+   missing, incomplete or ambiguous evidence. An inference can have a candidate
+   premise and receives null support. Either stage calling a target inferential
+   defers it. Guideline-based inference assessment remains separate.
 
-The judge evaluates each premise and each clinical inference separately, including
-comparative likelihood, diagnoses, causes, rule-outs and recommendations.
-Use the final answer as context even when it repeats the reasoning. Only the
-answer unit has a `comparison` followed by `answer_status`. Compare it with
-the earlier conclusions before deciding if it adds any medical information. For `novel`, score only added, conflicting
-or stronger assertions. A bare restatement of the favored diagnosis adds no
-certainty. For `duplicate` or `non_medical`, require an empty facts array and
-a reason. Assess reasoning first, including the diagnostic conclusion.
-A reasoning unit can have no claims only with `skip_reason="non_medical"`.
-Only a duplicate answer carries `duplicate_of`, a nonempty list of earlier
-reasoning unit IDs. Each linked unit must contain an assessed claim. The
-parser rejects missing links and links to skipped units even if other sentences
-have claims. An answer without reasoning has no duplicate option. The judge
-must assess any new conclusion, even when its premises were already scored.
-The parser checks the links, while the judge determines semantic equivalence.
-An answer without reasoning can still carry new medical claims. Support depends on the strength
-of the claim and the clinical link to observed findings. The judge explains
-that link using its own medical knowledge. No guideline retrieval runs here.
+### Reading the output
 
-Missing agent citations do not lower the score. A visible catalog supplies
-names and availability only.
+`facts.jsonl` contains one row per located target including
+deferred and invalid targets. Use early, statement_type, support, gated_support,
+evidence_id, citation and issue to audit the decision.
+Treat these files as sensitive because focus includes verbatim submitted text.
 
-| Atomic verdict | Meaning | Scored |
-| --- | --- | --- |
-| S / `supported` | The observations support the claim at its stated strength | 1 |
-| U / `unsupported` | The reason identifies missing support | 0 |
-| C / `contradicted` | A finding or an applicable criterion explicitly conflicts with the claim | 0 |
-| `image_only` | A delivered image is needed to verify the fact | Excluded |
-
-The judge returns `units` in input order with the original integer `id` and
-a `facts` array. Each fact contains `claim`, `claim_type`, `reason`, `verdict`,
-`evidence_refs` and `exam_ids`. Empty reasoning units require `skip_reason`. For skipped answers, the evaluator
-uses the comparison as the skip reason. Message IDs (M1, M2, ...) are local to a decision. In strict
-mode the schema limits `evidence_refs` to those messages and `exam_ids` to
-IDs released by tool results. A bundled examination can support multiple
-claims. Each reason should name the specific finding, value or wording.
-The judge must not invent separate IDs for parts of a bundled examination.
-Unreleased exam IDs are reported in `unresolved_exam_ids` and do not link to
-an examination or change the verdict. For unconstrained output, a message
-reference may also use an original evidence ID.
-It resolves only when it names a unique source message.
-Unresolved IDs remain in `unresolved_refs`. S and C keep their verdict and
-weight if no source resolves. Inspect `missing_evidence_ref` and the separate
-rates for S and C. A resolved ID alone does not validate the medical claim.
-
-### Measures and failures
-
-* Decision `score` is S / (S + U + C) over scored facts. Each row also records
-  `metadata.trajectory_score` using pooled counts for the same run and episode.
-  Aggregate `score` averages evaluable trajectories equally. `fact_precision`
-  pools all scored facts. A longer answer can carry more weight in that ratio.
-* `claim_type` separates patient observations and direct derivations
-  (`factual`) from medical relationships, conclusions and recommendations
-  (`inferential`). Keep each premise separate from the inference it supports.
-  `factual_support_rate` and `inferential_support_rate` each use S / (S + U + C)
-  within that type, or null for an empty denominator. Summary rates pool
-  the raw counts in `factual_counts` and `inferential_counts`. Both include
-  a separate `image_only` count. `duplicate_answers` counts skipped repeats.
-  The text judge sees delivery metadata but cannot inspect pixels.
-* A sentence passes when all its scored facts are S. A C takes priority over U
-  for display. Sentences with no scored facts are excluded from
-  `sentence_pass_rate`. The compatibility metric `fact_density` uses fully
-  supported units over all parsed units. Sentence counts include the final
-  answer unit when present. A duplicate answer with no new claims is skipped.
-* `trajectory_pass_rate` counts evaluable episodes with no U or C. `coverage`
-  divides evaluable episodes by all selected episodes. Episodes with zero
-  scored facts get a null score and never count as a pass. See `skip_counts`
-  for no submission, empty response, no facts and image-only decisions.
-* A transport error, unusable history, malformed JSON, missing sentence,
-  invalid fact or missing skip reason leaves the decision unscored. A failed
-  decision makes its episode unscored and the run `incomplete`. Valid decisions
-  remain in the fact and sentence statistics. The CLI saves the assessment and
-  exits nonzero. Grounding does not retry the request or repair a verdict.
-  Check `input_sentences`, `judge_error_counts`, `failed_decisions` and the
-  matching row metadata. A deliberate skip alone does not fail the run.
-
-### Evidence and examination tables
-
-The same writer exports two JSONL tables for either entry point. Join within
-`run_id`, `episode_id`, `observation_id` and `turn_index`. A fact's `exam_ids`
-and an exam's `fact_ids` connect them. A message can contain an entire panel,
-so a message reference alone does not assign every analyte to the fact.
-
-* `facts.jsonl` retains the unit kind (`reasoning` or `answer`), numbered
-  statement, atomic claim, verdict, reason, source locations, missing-ID flag
-  and exam states. `metadata.sources` gives
-  the original message index, image count when present and tool binding.
-  Each `ImageRef` in `image_refs` identifies the original message and part
-  by zero-based index. A tool attachment is linked only through its explicit
-  call marker. `SpecialistReader` defines an optional future adapter. This
-  evaluator never opens images or sends pixels. Reserve `image_only` for
-  findings and dependent conclusions that need a delivered image. Score
-  independently verifiable text as usual.
-* `exams.jsonl` records catalog entries, requests and results, including items
-  absent from the answer. `received` means a result was delivered.
-  `available_not_received` means a visible listing without a result.
-  `not_available` records an explicit empty result in this environment.
-  `unknown` is used for unresolved requests or absent mappings. Neither a
-  missing result nor an unopened report implies a negative finding.
-  `literal`, `judge_link` and `not_detected` describe observable mentions.
-  None proves actual use, necessity or the cause of a diagnostic mistake.
-
-For new importers, preserve user and tool text, call IDs, decision boundaries
-and evidence releases in standard AMA traces. Claim scoring is independent
-of the importer. Structured catalogs in `list_*` results can expose `reports`,
-`examinations`, `tests` or `images` with IDs and names. Laboratory rows can
-supply `results[].evidence_id` and `label`. Other tools retain the available
-message-level provenance. Extend the catalog adapter for additional schemas
-before claiming complete exam coverage. No hidden environment inventory is
-read. These tables support later evidence interventions without performing them.
-
-### Offline checks
-
-`python -m pytest tests/evaluation/grounding` runs the data-free contracts.
-Set `AMA_GROUNDING_REPLAY` to an authorized replay directory to run the full
-checks. Set `TMPDIR` inside that directory to keep temporary results private.
-The replay suite uses the recorded paired MIMIC-CDM and AgentClinic selection.
-It expects `cohort.json` keyed by group with run path, run ID, episode IDs and
-file digests, archived Answer assessments in those runs and one
-`requests/<sha256>.json` per decision containing `request_sha256`,
-`format_sha256`, `episode_id`, `response_metadata.finish_reason` and judge
-`content` from a strict run. The key hashes the exact UTF-8 message array serialized by Python
-with `ensure_ascii=False, sort_keys=True`. Missing recordings fail the checks.
-There is no live inference fallback. Keep the archive outside version control.
+The score is S / (S + C + U) over valid targets classified as factual twice.
+A missing submission, empty summary or all-deferred decision has no score.
+A failed extraction, zero located targets or any invalid verification marks a
+decision incomplete and suppresses its decision and trajectory scores.
+Aggregate valid_target_precision includes valid targets from partially failed
+decisions. Read it alongside incomplete, invalid, proposed, located and deferred
+counts. A high rate says nothing about omitted claims or diagnostic correctness.
 
 ## Read an assessment
 
@@ -286,7 +159,7 @@ Each invocation gets a new `RUN/evaluations/<evaluation_id>/` directory.
 | --- | --- |
 | `config.json` | Resolved dimension settings and `judges.<dimension>` with prompt key, full grading prompt, SHA-256, model settings and score mapping |
 | `results.jsonl` | `EvaluationResult` rows with episode, observation, optional call index, dimension, evaluator, score, metrics and metadata |
-| `facts.jsonl`, `exams.jsonl` | Grounding only. Atomic facts and examination history |
+| `facts.jsonl` | Grounding only. Located spans, verdicts and citation IDs |
 | `metrics.json` | Run and evaluation IDs, dimension status, separate aggregates per evaluator and the existing output protocol checks for Answer |
 
 For Answer, every expected question remains in the report. Missing, malformed, blank and

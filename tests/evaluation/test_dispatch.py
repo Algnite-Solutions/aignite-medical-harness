@@ -99,7 +99,8 @@ def test_confidence_entry_works_with_unmounted_dataset(tmp_path, monkeypatch):
 
 
 def test_all_shares_the_same_trace_and_reports_reserved_dimensions(tmp_path, monkeypatch):
-    run = run_mixed(tmp_path, decision("t1", "yes"), decision("t2", ""))
+    first = dict(json.loads(decision("t1", "yes")), reasoning_summary="Reported pain.")
+    run = run_mixed(tmp_path, json.dumps(first), decision("t2", ""))
     seen = []
 
     for name, cls in DIMENSIONS.items():
@@ -108,7 +109,13 @@ def test_all_shares_the_same_trace_and_reports_reserved_dimensions(tmp_path, mon
             return evaluate(self, trajectory)
         monkeypatch.setattr(cls, "evaluate", capture)
     answer_judge = FakeModel()
-    grounding_judge = FakeModel('{"reason":"supported by E1","verdict":"supported"}')
+
+    class StructuredJudge(FakeModel):
+        def complete(self, history, *, response_format):
+            assert response_format["json_schema"]["strict"]
+            return super().complete(history)
+
+    grounding_judge = StructuredJudge('{"reason":"supported by E1","verdict":"supported"}')
     monkeypatch.setattr(Model, "from_config", lambda *a, **kw: answer_judge)
     cfg = EvaluationConfig(answer={"enabled": True, "judge_model": "demo"},
                            grounding={"enabled": True, "judge_model": "demo"},
