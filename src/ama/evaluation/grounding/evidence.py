@@ -154,8 +154,33 @@ def extract_evidence(
     return EvidenceView(observation_id, turn_index, records, released_ids, cited, unresolved)
 
 
+def _report_lines(body: str, *, structured: bool):
+    """Keep the tool's original line numbers and attach only ancestor headings."""
+    lines = [
+        (number, len(line) - len(line.lstrip()), " ".join(line.split()))
+        for number, line in enumerate(body.strip().splitlines(), 1)
+        if line.strip()
+    ]
+    headings: list[tuple[int, str]] = []
+    for i, (number, indent, text) in enumerate(lines):
+        if structured:
+            # AgentClinic prepends the check name above an unindented result.
+            # Nested sections inside the result use indentation instead.
+            while headings and headings[-1][0] >= indent:
+                headings.pop()
+            if i + 1 < len(lines):
+                nested = lines[i + 1][1] > indent
+                if text.endswith(":") and (i == 0 or nested):
+                    headings.append((-1 if i == 0 else indent, text[:-1]))
+                    continue
+                if text == "-" and nested:
+                    continue
+        yield number, text, [title for _, title in headings]
+
+
 def cited_records(trace, view):
     records, mapping, images = {}, {}, set()
+    seen = set()
     doc = lab = source = 0
     cited = set(view.cited_ids)
     for item in view.evidence:
@@ -172,6 +197,11 @@ def cited_records(trace, view):
             images.update(cited.intersection(ids))
             continue
         text = item["text"].rsplit("Citeable evidence IDs: ", 1)[0].strip()
+        # Deduplicate whole releases, not individual findings within a report.
+        # Still count the original documents/rows so later IDs remain stable.
+        release = (kind, tuple(ids), text)
+        duplicate = kind != "observation" and release in seen
+        seen.add(release)
         if kind == "laboratory_results":
             panel = json.loads(text)
             group = panel["evidence_id"]
@@ -181,7 +211,7 @@ def cited_records(trace, view):
                 if group not in ids or rid not in ids:
                     raise ValueError("invalid panel")
                 citation = rid if rid in cited else group
-                if citation in cited:
+                if citation in cited and not duplicate:
                     records[f"L{lab}"] = [ref] + [
                         row.get(k, "")
                         for k in ("label", "fluid", "category", "value", "ref_range_lower", "ref_range_upper")
@@ -191,6 +221,7 @@ def cited_records(trace, view):
         if len(ids) != 1:
             continue
         cid = ids[0]
+        metadata = {}
         if kind == "observation":
             parts = trace.messages[item["message_index"]]["content"]
             if cid != "hpi" or not isinstance(parts, list) or len(parts) != 5:
@@ -201,6 +232,7 @@ def cited_records(trace, view):
             if report["evidence_id"] != cid:
                 raise ValueError("invalid imaging source")
             kind, text = report["modality"], report["text"]
+            metadata = {k: report[k] for k in ("region", "exam_name") if report.get(k)}
         elif kind not in {
             "microbiology",
             "physical_examination",
@@ -218,10 +250,13 @@ def cited_records(trace, view):
             if not body.strip():
                 continue
             doc += 1
-            if cid in cited:
-                for j, line in enumerate(body.strip().splitlines(), 1):
-                    if line.strip():
-                        key = f"T{doc}.{j}"
-                        records[key] = {"ref": origin, "source": kind, "text": " ".join(line.split())}
-                        mapping[key] = cid
+            if cid not in cited or duplicate:
+                continue
+            structured = item["source"] in {"get_test", "get_examination"}
+            for j, line, headings in _report_lines(body, structured=structured):
+                key = f"T{doc}.{j}"
+                records[key] = {"ref": origin, "source": kind, "text": line, **metadata}
+                if headings:
+                    records[key]["headings"] = headings
+                mapping[key] = cid
     return records, mapping, sorted(images)

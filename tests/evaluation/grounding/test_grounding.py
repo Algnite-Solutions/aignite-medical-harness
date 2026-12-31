@@ -155,6 +155,84 @@ def test_image_attachment_does_not_renumber_tool_sources():
     assert records["L1"][0] == "E2"
 
 
+def tool_records(*calls):
+    items = [{"source": name, "evidence_ids": [cid], "text": body} for name, cid, body in calls]
+    ids = [cid for _, cid, _ in calls]
+    view = evidence.EvidenceView("obs", 0, items, ids, ids, [])
+    records, mapping, _ = evidence.cited_records(trace([]), view)
+    assert len(view.evidence) == len(calls)
+    return records, mapping
+
+
+def test_imaging_site_stays_with_each_line_and_legacy_fields_are_optional():
+    report = {"evidence_id": "i", "modality": "CT", "text": "A\nB"}
+    site = {"region": "Abdomen", "exam_name": "Liver CT"}
+    records, mapping = tool_records(
+        ("imaging", "i", json.dumps({**report, **site})),
+        ("imaging", "i", json.dumps(report)),
+    )
+    for key, line in (("T1.1", "A"), ("T1.2", "B")):
+        assert records[key] == {"ref": "E1", "source": "CT", "text": line, **site}
+        assert mapping[key] == "i"
+    assert records["T2.1"] == {"ref": "E2", "source": "CT", "text": "A"}
+
+
+def test_verifier_receives_one_scoped_finding_with_original_citation():
+    tr = trace(["test-3"])
+    tr.messages[1]["tool_calls"][0]["function"]["name"] = "get_test"
+    tr.messages[2]["content"] = 'Biopsy:\nEndometrial Biopsy:\n  Finding: X\nCiteable evidence IDs: ["test-3"]'
+    tr.events[0]["evidence_ids"] = ["test-3"]
+    ev, requests = evaluator(iter([extract(("X", "factual")), result("T2.3", "S")]))
+    (row,) = ev.evaluate(tr)
+    records = json.loads(requests[1][0])["records"]
+    assert list(records) == ["T2.3"]
+    assert records["T2.3"]["headings"] == ["Biopsy", "Endometrial Biopsy"]
+    assert row.metadata["targets"][0]["citation"] == "test-3"
+
+
+def test_duplicate_tool_releases_keep_first_record_and_original_numbering():
+    call = ("exam_and_test_findings", "exam-findings", "A")
+    records, mapping = tool_records(call, call, (call[0], "other", "A"), (call[0], call[1], "B"))
+    assert mapping == {"T1.1": "exam-findings", "T3.1": "other", "T4.1": "exam-findings"}
+    assert records["T1.1"]["ref"] == "E1"
+    assert records["T4.1"]["ref"] == "E4"
+
+
+def test_repeated_panel_keeps_distinct_rows_even_when_values_match():
+    tr = trace(["panel"])
+    view = evidence.extract_evidence(tr, "obs", 0, ["panel"])
+    panel = view.evidence[-1]
+    panel["text"] = json.dumps({
+        "evidence_id": "panel", "results": [{"evidence_id": i, "value": 2} for i in ("X", "Y")]
+    })
+    view.evidence.append(dict(panel))
+    records, mapping, _ = evidence.cited_records(tr, view)
+    assert list(records) == ["L1", "L2"]
+    assert mapping == {"L1": "panel", "L2": "panel"}
+
+
+@pytest.mark.parametrize("tool", ["get_test", "get_examination"])
+def test_check_result_keeps_its_own_heading_path(tool):
+    body = "Biopsy:\nEndometrial Biopsy:\n  Result: A\n  Details:\n    Finding: B\nOther:\n  Result: C\nNote: D"
+    records, mapping = tool_records((tool, "test-3", body))
+    assert list(records) == ["T1.3", "T1.5", "T1.7", "T1.8"]
+    assert records["T1.3"]["text"] == "Result: A"
+    assert records["T1.3"]["headings"] == ["Biopsy", "Endometrial Biopsy"]
+    assert records["T1.5"]["headings"] == ["Biopsy", "Endometrial Biopsy", "Details"]
+    assert records["T1.7"]["headings"] == ["Biopsy", "Other"]
+    assert records["T1.8"]["headings"] == ["Biopsy"]
+    assert set(mapping.values()) == {"test-3"}
+
+
+def test_unstructured_lines_stay_independent_and_blank_lines_keep_offsets():
+    body = "Test:\nSection:\n\n  -\n    Value: first\nSection B:\n  Value: second"
+    records, _ = tool_records(("get_test", "test", body), ("physical_examination", "exam", "A:\nB"))
+    assert list(records) == ["T1.5", "T1.7", "T2.1", "T2.2"]
+    assert records["T1.5"]["headings"] == ["Test", "Section"]
+    assert records["T1.7"]["headings"] == ["Test", "Section B"]
+    assert "headings" not in records["T2.2"]
+
+
 def test_registered_grounding_requires_a_judge():
     from pathlib import Path
 

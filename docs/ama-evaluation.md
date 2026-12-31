@@ -126,10 +126,14 @@ trajectory's targets in order.
 2. Each verifier request marks just one target in the full summary and
    repeats the focus. It omits the extraction label, other target annotations,
    submitted final answer and reference diagnosis. Only released, cited
-   text lines and laboratory rows are eligible. A panel citation admits its
-   rows. A row citation admits that row. Images and unresolved IDs are
-   recorded separately. The adapter covers AMA's five-part HPI and the
-   AgentClinic and MIMIC-CDM tool formats.
+   text lines and laboratory rows are eligible. AgentClinic test and exam
+   results carry their parent headings. Imaging lines include the report's
+   region and exam name when available. Identical repeat releases from the
+   same tool with the same evidence IDs appear once in the verifier input.
+   The original trajectory and line numbering are preserved.
+   A panel citation admits its rows. A row citation admits that row.
+   Images and unresolved IDs are recorded separately. The adapter covers
+   AMA's five-part HPI and the AgentClinic and MIMIC-CDM tool formats.
 3. The verifier independently classifies the target and selects at most one
    record. S requires full support, C an explicit contradiction, and U covers
    missing, incomplete or ambiguous evidence. An inference can have a candidate
