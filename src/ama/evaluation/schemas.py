@@ -6,7 +6,7 @@ from typing import Any, ClassVar, Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 Dimension = Literal["answer", "grounding", "confidence"]
-PromptKey = Literal["diagnosis", "grounding", "confidence"]
+PromptKey = Literal["diagnosis", "grounding_extractor", "grounding_verifier", "confidence"]
 
 
 class DimensionConfig(BaseModel):
@@ -22,7 +22,7 @@ class AnswerConfig(DimensionConfig):
 
 
 class GroundingConfig(DimensionConfig):
-    prompt_key = "grounding"
+    prompt_key = "grounding_verifier"
 
 
 class ConfidenceConfig(DimensionConfig):
@@ -47,6 +47,11 @@ class EvaluationResult(BaseModel):
     score: float | None = Field(ge=0, le=1)
     metrics: dict[str, Any] = Field(default_factory=dict)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def incomplete(self) -> bool:
+        """A deliberate Grounding skip leaves the score empty without failing the run."""
+        return self.score is None and not (self.dimension == "grounding" and self.metadata.get("skip_reason"))
 
 
 class RateMetric(BaseModel):

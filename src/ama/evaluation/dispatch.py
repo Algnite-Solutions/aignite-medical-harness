@@ -11,6 +11,7 @@ from ..trajectory import TrajectoryReader
 from .answer import AnswerEvaluation
 from .confidence import ConfidenceEvaluation
 from .grounding import GroundingEvaluation
+from .grounding.export import write_tables
 from .schemas import EvaluationConfig
 
 DIMENSIONS = {"answer": AnswerEvaluation, "grounding": GroundingEvaluation,
@@ -46,7 +47,7 @@ def evaluate_run(run_dir: Path, config: EvaluationConfig, *, dimension: str = "a
             continue
         results.extend(rows)
         report.update(evaluation.report_extras(trajectories, manifest))
-        status = "incomplete" if any(r.score is None for r in rows) else "completed"
+        status = "incomplete" if any(r.incomplete for r in rows) else "completed"
         groups = defaultdict(list)
         for row in rows:
             groups[row.evaluator].append(row)
@@ -64,5 +65,7 @@ def evaluate_run(run_dir: Path, config: EvaluationConfig, *, dimension: str = "a
     with (out / "results.jsonl").open("x", encoding="utf-8") as stream:
         for result in results:
             stream.write(result.model_dump_json() + "\n")
+    if "grounding" in selected:
+        write_tables(out, results)
     write_json(out / "metrics.json", report)
     return out

@@ -14,16 +14,16 @@ ama eval "$RUN" --dimension all
 ```
 
 For a dimension-based `eval.json`, omitting `--dimension` means `all`. This selects
-only enabled entries. Naming a dimension explicitly selects it alone. Grounding
-and Confidence each have their own registered `BaseEvaluation` subclass. Both
-are reserved for future algorithms. Requesting either writes `not_implemented`,
-produces no rows for that dimension and returns a nonzero exit code. In a combined
-assessment, completed answers are still saved.
+only enabled entries. Naming a dimension explicitly selects it alone. Answer,
+Grounding and Confidence each have their own registered `BaseEvaluation` subclass.
+Confidence is reserved for future algorithms; requesting an unimplemented dimension
+writes `not_implemented`, produces no rows for that dimension and returns a nonzero
+exit code. In a combined assessment, completed dimensions are still saved.
 
 ```json
 {
   "answer": {"enabled": true, "judge_model": "dgx-qwen36-judge"},
-  "grounding": {"enabled": false},
+  "grounding": {"enabled": false, "judge_model": "dgx-qwen36-judge"},
   "confidence": {"enabled": false}
 }
 ```
@@ -65,13 +65,13 @@ invoking a judge. Each submitted `Decision.answer` is a string.
   evidence verification to Grounding. History, tool outputs, citations and images
   stay out of the grading request.
 
-## One rubric for both judges
+## Grading prompts and the Answer rubric
 
 [grading_prompts.yaml](../src/ama/evaluation/grading_prompts.yaml) contains the
-complete instructions. Answer uses `diagnosis` for OpenQA. The other entries,
-`grounding` and `confidence`, are reserved for their respective dimensions.
-Classification needs no prompt or judge. The dimension chooses its prompt key.
-Omit `task`. The optional `judge_prompt` field accepts only `rubric`.
+complete instructions. Answer uses `diagnosis` for OpenQA, Grounding uses
+`grounding_extractor` and `grounding_verifier` for the two stages, and `confidence` is reserved
+for Confidence. Classification needs no prompt or judge. The dimension chooses
+its prompt key. Omit `task`. The optional `judge_prompt` field accepts only `rubric`.
 
 | Verdict | Meaning | Score |
 | --- | --- | ---: |
@@ -79,7 +79,7 @@ Omit `task`. The optional `judge_prompt` field accepts only `rubric`.
 | `partial` | Correct core diagnosis with missing or imprecise important details | 0.5 |
 | `incorrect` | Wrong primary diagnosis or direct contradiction | 0 |
 
-The judge returns a JSON verdict and reason. The evaluator computes `score`
+The Answer judge returns a JSON verdict and reason. The evaluator computes `score`
 using the weights above. `strict_accuracy` counts only `correct` and uses the
 same denominator. For example, 77 correct, 8 partial and 15 incorrect give
 a mean of 0.81 and a strict accuracy of 0.77.
@@ -99,6 +99,62 @@ Check the generation settings in both snapshots. The registry entries have
 different defaults. Use `--config` to control sampling for a paired comparison.
 Compare `metadata.request_sha256` per observation to verify identical messages.
 
+## Grounding
+
+Grounding measures factual support in the submitted reasoning summary.
+Only evidence cited by the agent and available before its decision is eligible.
+The final answer and reference diagnosis are excluded.
+
+```sh
+ama eval "$RUN" --dimension grounding --eval-config "$CFG"
+PYTHONPATH=src python scripts/eval_grounding.py --run-dir "$RUN" --out-dir "$PRIVATE"
+```
+
+Use a chat judge with strict JSON schema support. Both stages use the configured model settings. Allow enough
+tokens for extraction. Each summary costs one extraction plus one request per
+located target. The script parallelizes trajectories and processes each
+trajectory's targets in order.
+
+### What the judge sees
+
+1. The extractor reads the original reasoning summary alone. It returns
+   ordered block prefixes and typed, verbatim targets. Offsets are zero-based
+   Unicode character positions with an exclusive end. A target must be unique
+   within its recovered block or unique across the full summary. Repeated
+   proposals at the same offset count once. Inspect skipped IDs and block
+   starts in results.jsonl.
+2. Each verifier request marks just one target in the full summary and
+   repeats the focus. It omits the extraction label, other target annotations,
+   submitted final answer and reference diagnosis. Only released, cited
+   text lines and laboratory rows are eligible. AgentClinic test and exam
+   results carry their parent headings. Imaging lines include the report's
+   region and exam name when available. Identical repeat releases from the
+   same tool with the same evidence IDs appear once in the verifier input.
+   The original trajectory and line numbering are preserved.
+   A panel citation admits its rows. A row citation admits that row.
+   Images and unresolved IDs are recorded separately. The adapter covers
+   AMA's five-part HPI and the AgentClinic and MIMIC-CDM tool formats.
+3. The verifier independently classifies the target and selects at most one
+   record. S requires full support, C an explicit contradiction, and U covers
+   missing, incomplete or ambiguous evidence. An inference can have a candidate
+   premise and receives null support. Either stage calling a target inferential
+   defers it. Guideline-based inference assessment remains separate.
+
+### Reading the output
+
+`facts.jsonl` contains one row per located target including
+deferred and invalid targets. Use early, statement_type, support, gated_support,
+evidence_id, citation and issue to audit the decision.
+Treat these files as sensitive because focus includes verbatim submitted text.
+
+The score is S / (S + C + U) over valid targets classified as factual twice.
+A missing submission, empty summary or all-deferred decision has no score.
+A failed extraction, zero located targets or any invalid verification marks a
+decision incomplete and suppresses its decision and trajectory scores.
+Aggregate valid_target_precision includes valid targets from partially failed
+decisions. Read it alongside incomplete, invalid, proposed, located and deferred
+counts. A high rate says nothing about omitted claims or diagnostic correctness.
+
 ## Read an assessment
 
 Each invocation gets a new `RUN/evaluations/<evaluation_id>/` directory.
@@ -107,16 +163,17 @@ Each invocation gets a new `RUN/evaluations/<evaluation_id>/` directory.
 | --- | --- |
 | `config.json` | Resolved dimension settings and `judges.<dimension>` with prompt key, full grading prompt, SHA-256, model settings and score mapping |
 | `results.jsonl` | `EvaluationResult` rows with episode, observation, optional call index, dimension, evaluator, score, metrics and metadata |
+| `facts.jsonl` | Grounding only. Located spans, verdicts and citation IDs |
 | `metrics.json` | Run and evaluation IDs, dimension status, separate aggregates per evaluator and the existing output protocol checks for Answer |
 
-Every expected question remains in the report. Missing, malformed, blank and
+For Answer, every expected question remains in the report. Missing, malformed, blank and
 unexecuted answers score zero. A judge transport failure or an invalid response
 after one parsing retry leaves `score` null. Such cases lower coverage and make
 the assessment `incomplete` with a nonzero exit code. Inspect `judge_errors` and
 `judge_parse_rate` alongside the mean. Rates include `num`, `den` and `value`,
 with null values for empty denominators. The CLI reports aggregates only.
 Keep all assessment files, especially judge explanations, with the restricted run.
-For judged rows, `metadata.native_verdict` stores the returned category.
+For judged Answer rows, `metadata.native_verdict` stores the returned category.
 Use `ama.evaluation.score_verdict(native_verdict, policy)` to apply an alternate
 mapping to saved verdicts offline. The policy maps the three verdicts to scores.
 
